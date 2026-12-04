@@ -4,6 +4,10 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ## [Unreleased]
 
+### Fixed
+
+- The `WorktreeRemove` hook no longer refuses a removal because the session being deleted is still exiting: it waits up to 10 seconds for it. Deleting sessions from agent view also needs the hook in your settings, see [Sessions deleted from agent view](docs/worktrees.md#sessions-deleted-from-agent-view).
+
 ## [0.1.0] - 2026-11-22
 
 ### Added

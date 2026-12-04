@@ -32,6 +32,35 @@ Claude Code does not merge a plugin's hook with the same hook declared in settin
 
 Headless sessions (`claude -p`) never fire `WorktreeRemove`: their worktrees stay until you remove them by hand.
 
+## Sessions deleted from agent view
+
+Claude Code does not run a plugin's `WorktreeRemove` hook when you delete a session from agent view (`claude agents`). Without the hook in your settings, the deletion keeps the worktree and says:
+
+```text
+not removed · worktree not removed — no WorktreeRemove hook is enabled here (hooks are disabled, or the repo defines only WorktreeCreate)
+```
+
+Declare the hook in `~/.claude/settings.json`, then restart `claude agents`:
+
+```json
+{
+  "hooks": {
+    "WorktreeRemove": [
+      { "hooks": [{ "type": "command", "command": "ds hook worktree-remove", "timeout": 180 }] }
+    ]
+  }
+}
+```
+
+Do not add `WorktreeCreate` for this: the plugin already creates the worktrees of your sessions. In a session, both `WorktreeRemove` copies run, which is supported (see above). Agent view runs only yours.
+
+The deletion then removes the worktree, with these refusals:
+
+- Another live Claude Code session has the worktree as its working directory: agent view refuses by itself and names the session. Stop it (`claude stop <id>`), then delete again.
+- `ds` refuses (unsaved work, another program or session using the worktree): agent view shows `the WorktreeRemove hook exited 1` followed by the message of `ds`, shortened in the middle, so the command to run can be cut off. `ds ls` gives the reason and the command.
+
+To remove a worktree that agent view keeps, run `ds worktree rm <path>` from a terminal, then delete the session in agent view.
+
 ## Worktree lifecycle
 
 With the plugin, a Claude Code session in a worktree goes like this:
@@ -89,7 +118,7 @@ When the user asks an agent to remove its own worktree, the agent calls `ExitWor
 
 ## Worktrees in use (Linux only)
 
-Another Claude Code session can work in the same worktree (`claude -w <name>` reopens it), and closing one session must not delete what the other still uses. Before anything is stopped or deleted, and again right before `git worktree remove` (stopping can take seconds, and `ds worktree rm` may wait at a prompt), removal looks for processes of somebody else running in the worktree: same user, working directory in the worktree, not `ds` or one of its ancestors. When it finds any, nothing is deleted (the worktree, its data and its slot stay), the message lists them as `pid (name)` and the exit code is 1; Claude Code then keeps the worktree. For the hook, the closing session's own processes are not counted: its `claude` process (taken from `CLAUDE_PID` when that is an ancestor of `ds`, else the nearest ancestor named `claude`; without either, nothing counts as the session's own) and everything below it, such as its MCP servers and subagents. Servers of the instance started by another session do count. Orphaned daemons (an `adb` server, an ssh master: parent process 1 or `systemd`) never count, but a `claude` process always does. For `ds worktree rm`, the instance's own processes are shown in the preview and stopped after confirmation, so only the other processes count. `ds worktree rm --force <name>` skips the check; the hook has no way to skip it.
+Another Claude Code session can work in the same worktree (`claude -w <name>` reopens it), and closing one session must not delete what the other still uses. Before anything is stopped or deleted, and again right before `git worktree remove` (stopping can take seconds, and `ds worktree rm` may wait at a prompt), removal looks for processes of somebody else running in the worktree: same user, working directory in the worktree, not `ds` or one of its ancestors. When it finds any, nothing is deleted (the worktree, its data and its slot stay), the message lists them as `pid (name)` and the exit code is 1; Claude Code then keeps the worktree. For the hook, the closing session's own processes are not counted: its `claude` process (taken from `CLAUDE_PID` when that is an ancestor of `ds`, else the nearest ancestor named `claude`; without either, nothing counts as the session's own) and everything below it, such as its MCP servers and subagents. Servers of the instance started by another session do count. The session being deleted from agent view can still be exiting when the hook starts, and it is not an ancestor of `ds`: so once a `claude` process or another session's lease is among what refuses, the hook checks again for up to 10 seconds before it gives up. A session that is still there after that keeps the worktree. Orphaned daemons (an `adb` server, an ssh master: parent process 1 or `systemd`) never count, but a `claude` process always does. For `ds worktree rm`, the instance's own processes are shown in the preview and stopped after confirmation, so only the other processes count. `ds worktree rm --force <name>` skips the check; the hook has no way to skip it.
 
 Processes alone miss a session that entered the worktree with a `cd`: its `claude` stays in the main checkout (Claude Code puts the Bash working directory back after each command that leaves the project), and once idle it may have only containers running. So `ds up`, `ds run` and `ds reset`, run in a linked worktree under a Claude Code session (found the same way as above, and named `claude`: `ds doctor` warns when it is not), also leave a lease: a file in the state folder named after that session's `claude` pid and start time, holding its session id. The lease lives as long as that `claude` process, so it covers `/clear` and the session's subagents, and it never expires (an expiry would delete the data of an idle session, the case it protects). At both checks, a live lease (the pid runs, is named `claude` and started at the same time) of another session refuses the removal like a foreign process, and the message names the session; dead leases are deleted. The closing session's own lease does not count for the hook; for `ds worktree rm` every live lease counts, including from a `! ds worktree rm` typed inside a session, and the `ds worktree rm` preview lists the live leases on its `In use` line (`session <id>`, else `claude <pid>`) and refuses before asking for the confirmation, like a foreign process; the check is repeated after the confirmation, because a lease can appear in between. `--force` skips this check too. A removal deletes the worktree's leases, creating a worktree clears any left at its path, and `ds prune` deletes the dead ones. Still invisible: containers started without ds (`docker compose up` by hand) and agents other than Claude Code. A session whose very first `ds up` in the worktree lands while another session is removing it, after the last check, loses the stack it was starting.
 

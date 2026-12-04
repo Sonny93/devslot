@@ -7,6 +7,11 @@
 //!    an editor) runs in it, no other Claude Code session holds a lease on
 //!    it (see `session_leases`), and, when a session closes it, it holds no
 //!    unsaved work: only `ds worktree rm` from a terminal may delete that;
+//!
+//!    The hook can start while the session being deleted is still exiting
+//!    (Claude Code's agent view does not wait for it): once a `claude`
+//!    process or another session's lease is among what refuses, it checks
+//!    again for [`SESSION_EXIT_GRACE`] before giving up;
 //! 2. the instance's processes are stopped (only the ones that belong to it),
 //!    then the check for somebody else's processes runs again, because
 //!    stopping can take seconds and a person can wait at a prompt;
@@ -16,6 +21,7 @@
 //! 5. the branch is deleted when it is merged.
 
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use thiserror::Error;
@@ -47,6 +53,9 @@ const NO_WORK_SHOWN: UnsavedWork = UnsavedWork {
 };
 /// Claude Code kills the removal hook after 180 seconds; the checks stop before that.
 const HOOK_REMOVAL_BUDGET: Duration = Duration::from_secs(150);
+/// How long the hook waits for a session that is still exiting.
+const SESSION_EXIT_GRACE: Duration = Duration::from_secs(10);
+const SESSION_EXIT_POLL: Duration = Duration::from_millis(250);
 const REMOVE_COMMAND: &str = "worktree remove";
 /// Why a worktree is kept when another creation or removal of it is running.
 pub const BUSY_REASON: &str = "another creation or removal of this worktree was running";
@@ -149,6 +158,16 @@ impl RemovalFailure {
             Self::Checkout(_) => "it could not be examined".to_owned(),
             Self::ChangedSincePreview(_) => "it changed while it was being removed".to_owned(),
             Self::Busy(_) => BUSY_REASON.to_owned(),
+        }
+    }
+
+    fn names_a_session(&self) -> bool {
+        match self {
+            Self::InUse { processes, .. } => {
+                processes.iter().any(|process| process.comm == CLAUDE_COMM)
+            }
+            Self::SessionsActive { .. } => true,
+            _ => false,
         }
     }
 
@@ -369,6 +388,9 @@ pub struct RemovalContext<'a> {
     /// unsaved work stop there, and a count that cannot finish refuses the
     /// removal. `None` for `ds worktree rm`.
     pub deadline: Option<Deadline>,
+    /// How long the first check of use waits for a session that is still
+    /// exiting; zero checks once.
+    pub session_exit_grace: Duration,
 }
 
 /// Removes the worktree at `path` (canonical) for the `WorktreeRemove` hook:
@@ -389,6 +411,7 @@ pub fn remove_linked_worktree(
         is_forced: false,
         shown_work: Some(NO_WORK_SHOWN),
         deadline: Some(Deadline::starting_now(HOOK_REMOVAL_BUDGET)),
+        session_exit_grace: SESSION_EXIT_GRACE,
     };
     remove_prepared(&prepared, &context)
 }
@@ -409,6 +432,7 @@ pub fn remove_from_terminal(
         is_forced,
         shown_work: Some(shown_work),
         deadline: None,
+        session_exit_grace: Duration::ZERO,
     };
     remove_prepared(prepared, &context)
 }
@@ -420,7 +444,7 @@ pub fn remove_prepared(
 ) -> Result<(), RemovalFailure> {
     let removal = &prepared.removal;
     ensure_listed_and_unlocked(removal)?;
-    ensure_not_in_use(prepared, context)?;
+    ensure_not_in_use_once_sessions_exited(prepared, context)?;
     ensure_session_closes_no_unsaved_work(removal, context)?;
     stop_processes(prepared, context.processes);
     ensure_not_in_use(prepared, context)?;
@@ -485,6 +509,33 @@ fn ensure_not_in_use(
     ensure_no_other_session(prepared, context)
 }
 
+/// Like [`ensure_not_in_use`], checking again for at most the grace of
+/// `context` once a session was seen among what refuses: it may be exiting. The
+/// wait then goes on whatever still refuses, because the children of a session
+/// can outlive it for a moment.
+fn ensure_not_in_use_once_sessions_exited(
+    prepared: &PreparedRemoval,
+    context: &RemovalContext,
+) -> Result<(), RemovalFailure> {
+    let grace = Deadline::starting_now(context.session_exit_grace);
+    let mut has_seen_a_session = false;
+    loop {
+        let Err(failure) = ensure_not_in_use(prepared, context) else {
+            return Ok(());
+        };
+        if grace.is_exhausted() {
+            return Err(failure);
+        }
+        has_seen_a_session = has_seen_a_session
+            || failure.names_a_session()
+            || !other_sessions_holding(prepared, context).is_empty();
+        if !has_seen_a_session {
+            return Err(failure);
+        }
+        thread::sleep(grace.remaining().min(SESSION_EXIT_POLL));
+    }
+}
+
 fn ensure_no_foreign_process(
     prepared: &PreparedRemoval,
     context: &RemovalContext,
@@ -508,23 +559,29 @@ fn ensure_no_other_session(
     prepared: &PreparedRemoval,
     context: &RemovalContext,
 ) -> Result<(), RemovalFailure> {
-    let path = &prepared.removal.path;
-    let Some(key) = WorktreeKey::of(path) else {
-        return Ok(());
-    };
-    let sessions = live_other_sessions(
-        context.state_directory,
-        &key,
-        context.processes,
-        context.requester,
-    );
+    let sessions = other_sessions_holding(prepared, context);
     if sessions.is_empty() {
         return Ok(());
     }
     Err(RemovalFailure::SessionsActive {
-        path: path.clone(),
+        path: prepared.removal.path.clone(),
         sessions,
     })
+}
+
+fn other_sessions_holding(
+    prepared: &PreparedRemoval,
+    context: &RemovalContext,
+) -> Vec<SessionLease> {
+    let Some(key) = WorktreeKey::of(&prepared.removal.path) else {
+        return Vec::new();
+    };
+    live_other_sessions(
+        context.state_directory,
+        &key,
+        context.processes,
+        context.requester,
+    )
 }
 
 /// The live leases of the worktree of `key` held by sessions other than
@@ -981,6 +1038,7 @@ mod tests {
             is_forced,
             shown_work: None,
             deadline: None,
+            session_exit_grace: Duration::ZERO,
         }
     }
 
@@ -1097,6 +1155,136 @@ mod tests {
             shown_work: Some(NO_WORK_SHOWN),
             ..removal_context(runner, processes, HOOK, false, state_directory)
         }
+    }
+
+    fn waiting_hook_context<'a>(
+        runner: &'a FakeComposeRunner,
+        processes: &'a FakeProcesses,
+        state_directory: &'a Path,
+        session_exit_grace: Duration,
+    ) -> RemovalContext<'a> {
+        RemovalContext {
+            session_exit_grace,
+            ..hook_context(runner, processes, state_directory)
+        }
+    }
+
+    #[test]
+    fn should_remove_the_worktree_when_the_claude_process_exits_while_the_hook_waits() {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(vec![other_session(), other_session()]);
+
+        remove_prepared(
+            &fixture.prepared,
+            &waiting_hook_context(
+                &runner,
+                &processes,
+                fixture.state_directory(),
+                Duration::from_secs(30),
+            ),
+        )
+        .unwrap();
+
+        assert!(!fixture.is_listed());
+    }
+
+    #[test]
+    fn should_refuse_a_hook_when_the_claude_process_outlives_the_grace() {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(vec![other_session(); 100]);
+
+        let failure = remove_prepared(
+            &fixture.prepared,
+            &waiting_hook_context(
+                &runner,
+                &processes,
+                fixture.state_directory(),
+                Duration::from_millis(300),
+            ),
+        )
+        .unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::InUse { .. }));
+        assert!(processes.foreign_answers.borrow().len() < 99);
+        assert_nothing_changed(&fixture, &runner);
+    }
+
+    #[test]
+    fn should_keep_waiting_when_a_child_outlives_the_exiting_claude_process() {
+        let fixture = fixture();
+        let runner = runner();
+        let child = vec![ProcessSummary {
+            pid: 12,
+            comm: "node".to_owned(),
+        }];
+        let processes = FakeProcesses::answering(vec![other_session(), child]);
+
+        remove_prepared(
+            &fixture.prepared,
+            &waiting_hook_context(
+                &runner,
+                &processes,
+                fixture.state_directory(),
+                Duration::from_secs(30),
+            ),
+        )
+        .unwrap();
+
+        assert!(!fixture.is_listed());
+    }
+
+    #[test]
+    fn should_wait_when_a_program_runs_beside_the_lease_of_another_session() {
+        let fixture = fixture();
+        fixture.write_lease(session_process(7), Some("abc-1"));
+        let runner = runner();
+        let program = vec![ProcessSummary {
+            pid: 12,
+            comm: "node".to_owned(),
+        }];
+        let processes =
+            FakeProcesses::answering(vec![program]).with_live_sessions(vec![session_process(7)]);
+
+        let failure = remove_prepared(
+            &fixture.prepared,
+            &waiting_hook_context(
+                &runner,
+                &processes,
+                fixture.state_directory(),
+                Duration::from_millis(300),
+            ),
+        )
+        .unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::SessionsActive { .. }));
+        assert_nothing_changed(&fixture, &runner);
+    }
+
+    #[test]
+    fn should_refuse_a_hook_at_once_when_no_claude_process_uses_the_worktree() {
+        let fixture = fixture();
+        let runner = runner();
+        let editor = vec![ProcessSummary {
+            pid: 12,
+            comm: "nvim".to_owned(),
+        }];
+        let processes = FakeProcesses::answering(vec![editor]);
+
+        let failure = remove_prepared(
+            &fixture.prepared,
+            &waiting_hook_context(
+                &runner,
+                &processes,
+                fixture.state_directory(),
+                Duration::from_secs(30),
+            ),
+        )
+        .unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::InUse { .. }));
+        assert_nothing_changed(&fixture, &runner);
     }
 
     fn assert_nothing_changed(fixture: &Fixture, runner: &FakeComposeRunner) {
