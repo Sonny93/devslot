@@ -23,7 +23,7 @@ In middleware mode, Vite has no environment variable for its HMR port. Add one l
 server: { ws: { port: Number(process.env.VITE_HMR_PORT) || undefined } }
 ```
 
-Before Vite 8, use `server: { hmr: { port: Number(process.env.VITE_HMR_PORT) || undefined } }`. AdonisJS projects that use `@adonisjs/assembler` need nothing: it sets `VITE_HMR_PORT` for the dev server itself, and `ds doctor` does not warn.
+Before Vite 8, use `server: { hmr: { port: Number(process.env.VITE_HMR_PORT) || undefined } }`. AdonisJS projects on `@adonisjs/assembler` 8.6.1 or later need nothing: it reads `VITE_HMR_PORT` from the environment or the `.env` files, passes it to the dev server, and takes a free port when that one is busy. Earlier 8.x releases ignore the value (see [Known limitations](../README.md#known-limitations)). `ds doctor` does not warn about a project that depends on the assembler.
 
 ### Standalone Vite server
 

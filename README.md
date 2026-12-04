@@ -143,7 +143,7 @@ This repository runs several instances of its dev stack on one machine, one per 
 
 ## Known limitations
 
-- **Two Adonis servers started in the same second can share HMR port 24678.** `@adonisjs/assembler` 8 picks the HMR port itself (24678 when free, else a random free port) and ignores `VITE_HMR_PORT` from `.env`, so the slot value is not used. Started one after the other, instances get distinct ports. Workaround: start them a few seconds apart.
+- **AdonisJS apps use their HMR slot port only from `@adonisjs/assembler` 8.6.1.** Earlier 8.x releases ignore `VITE_HMR_PORT` and pick the port themselves (24678 when free, else a random free port), so two servers started in the same second can both take 24678. Upgrade the assembler, or start the servers a few seconds apart.
 - **A refused worktree removal is silent in Claude Code.** When the `WorktreeRemove` hook refuses (another session uses the worktree, it holds uncommitted changes or commits found nowhere else, or another creation or removal of it is running), Claude Code does not show the hook's message (agent view shows a shortened one): `ExitWorktree` only reports that the worktree was kept, and the worktree stays. `ds ls` gives the reason and lists these worktrees; remove them with `ds worktree rm <name>` from a terminal (it shows the work, and needs `--force` to delete it).
 - **Deleting a session from agent view keeps its worktree** unless you declare the `WorktreeRemove` hook in your settings. See [Sessions deleted from agent view](docs/worktrees.md#sessions-deleted-from-agent-view).
 - **Sessions started with `claude -p` keep their worktree.** Claude Code never fires `WorktreeRemove` for them, so the worktree, its instance and its data stay until you run `ds worktree rm <name>`.
