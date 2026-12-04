@@ -56,6 +56,11 @@ const HOOK_REMOVAL_BUDGET: Duration = Duration::from_secs(150);
 /// How long the hook waits for a session that is still exiting.
 const SESSION_EXIT_GRACE: Duration = Duration::from_secs(10);
 const SESSION_EXIT_POLL: Duration = Duration::from_millis(250);
+/// What the refusals of the hook start with. Agent view shows about the first
+/// 60 characters of the message, `ds:` prefix included.
+const CLOSE_SESSION_FIRST: &str = "close the other Claude session, then delete again";
+const STOP_PROGRAMS_FIRST: &str = "stop the programs left here, then delete again";
+const UNSAVED_WORK_FIRST: &str = "unsaved work, kept: get the command with ds ls";
 const REMOVE_COMMAND: &str = "worktree remove";
 /// Why a worktree is kept when another creation or removal of it is running.
 pub const BUSY_REASON: &str = "another creation or removal of this worktree was running";
@@ -71,22 +76,26 @@ pub enum RemovalFailure {
     Locked(PathBuf),
     /// Another session or program runs in the worktree: nothing was deleted
     /// or forgotten (instance processes may already be stopped).
-    #[error("{}", describe_in_use(.path, .processes))]
+    #[error("{}", describe_use_refusal(.path, .processes, &[], *.requester))]
     InUse {
         /// The worktree.
         path: PathBuf,
         /// The processes of somebody else that run in it.
         processes: Vec<ProcessSummary>,
+        /// Whoever asked, which decides what the message tells them to do.
+        requester: Requester,
     },
     /// Another Claude Code session holds a lease on the worktree (it ran
     /// `ds up`, `ds run` or `ds reset` there): nothing was deleted or
     /// forgotten (instance processes may already be stopped).
-    #[error("{}", describe_sessions_active(.path, .sessions))]
+    #[error("{}", describe_use_refusal(.path, &[], .sessions, *.requester))]
     SessionsActive {
         /// The worktree.
         path: PathBuf,
         /// The sessions that hold it.
         sessions: Vec<SessionLease>,
+        /// Whoever asked, which decides what the message tells them to do.
+        requester: Requester,
     },
     /// Git refused, or could not run.
     #[error(transparent)]
@@ -163,9 +172,7 @@ impl RemovalFailure {
 
     fn names_a_session(&self) -> bool {
         match self {
-            Self::InUse { processes, .. } => {
-                processes.iter().any(|process| process.comm == CLAUDE_COMM)
-            }
+            Self::InUse { processes, .. } => has_claude_process(processes),
             Self::SessionsActive { .. } => true,
             _ => false,
         }
@@ -183,30 +190,80 @@ impl RemovalFailure {
     }
 }
 
-fn describe_in_use(path: &Path, processes: &[ProcessSummary]) -> String {
+/// The refusal for a worktree that somebody else still uses.
+fn describe_use_refusal(
+    path: &Path,
+    processes: &[ProcessSummary],
+    sessions: &[SessionLease],
+    requester: Requester,
+) -> String {
+    match requester {
+        Requester::Session { .. } => describe_use_in_session(path, processes, sessions),
+        Requester::Terminal => describe_use_needing(path, processes, sessions, "--force"),
+    }
+}
+
+/// The refusal of the hook for a worktree in use: the way out first and the
+/// command to copy last, because agent view cuts the middle of the message.
+fn describe_use_in_session(
+    path: &Path,
+    processes: &[ProcessSummary],
+    sessions: &[SessionLease],
+) -> String {
+    let (action, state) = if holds_a_session(processes, sessions) {
+        (CLOSE_SESSION_FIRST, "Still using")
+    } else {
+        (STOP_PROGRAMS_FIRST, "Still running in")
+    };
     format!(
-        "{path} is in use by {}; nothing was deleted (the worktree, its data and its slot are kept). Close {}, or run ds worktree rm --force {path} from a terminal.",
-        describe_users(processes),
-        if processes.len() == 1 { "it" } else { "them" },
-        path = path.display(),
+        "{action}. {state} this worktree: {}. Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force {}",
+        join_users(processes, sessions),
+        path.display()
     )
 }
 
-/// `another Claude Code session (session a, claude 12)`.
-pub fn describe_sessions(sessions: &[SessionLease]) -> String {
+/// The refusal a terminal gets for a worktree in use, naming `options` as what
+/// to pass to remove it anyway.
+pub fn describe_use_needing(
+    path: &Path,
+    processes: &[ProcessSummary],
+    sessions: &[SessionLease],
+    options: &str,
+) -> String {
     format!(
-        "another Claude Code session ({})",
-        join_descriptions(sessions)
+        "{}. Nothing was deleted; pass {options} to delete it anyway",
+        describe_use(&path.display().to_string(), processes, sessions)
     )
 }
 
-fn describe_sessions_active(path: &Path, sessions: &[SessionLease]) -> String {
-    format!(
-        "{path} is in use by {}; nothing was deleted (the worktree, its data and its slot are kept). Close {}, or run ds worktree rm --force {path} from a terminal: without --force, ds worktree rm is refused too, even typed inside a session.",
-        describe_sessions(sessions),
-        if sessions.len() == 1 { "it" } else { "them" },
-        path = path.display(),
-    )
+/// Who still uses `place` and what to do about them.
+fn describe_use(place: &str, processes: &[ProcessSummary], sessions: &[SessionLease]) -> String {
+    let users = join_users(processes, sessions);
+    if !holds_a_session(processes, sessions) {
+        return format!("programs still run in {place} ({users}): stop them");
+    }
+    let pronoun = if processes.len() + sessions.len() == 1 {
+        "it"
+    } else {
+        "them"
+    };
+    format!("another Claude Code session still uses {place} ({users}): close {pronoun}")
+}
+
+fn join_users(processes: &[ProcessSummary], sessions: &[SessionLease]) -> String {
+    let lists: Vec<String> = [join_summaries(processes), join_descriptions(sessions)]
+        .into_iter()
+        .filter(|list| !list.is_empty())
+        .collect();
+    lists.join(", ")
+}
+
+fn holds_a_session(processes: &[ProcessSummary], sessions: &[SessionLease]) -> bool {
+    !sessions.is_empty() || has_claude_process(processes)
+}
+
+fn has_claude_process(processes: &[ProcessSummary]) -> bool {
+    processes.iter().any(|process| process.comm == CLAUDE_COMM)
 }
 
 /// What a worktree holds that removing it would lose.
@@ -240,7 +297,7 @@ pub fn describe_unsaved_work(path: &Path, work: &UnsavedWork) -> String {
 /// the worktree anyway.
 pub fn describe_unsaved_work_needing(path: &Path, work: &UnsavedWork, options: &str) -> String {
     format!(
-        "{} has {} uncommitted change(s) and {} commit(s) found nowhere else; nothing was removed, pass {options} to remove it anyway",
+        "{} has {} uncommitted change(s) and {} commit(s) found nowhere else: nothing was deleted, pass {options} to delete it anyway",
         path.display(),
         work.uncommitted_changes,
         work.unreachable_commits
@@ -251,10 +308,10 @@ pub fn describe_unsaved_work_needing(path: &Path, work: &UnsavedWork, options: &
 /// it: the way out is `ds worktree rm` from a terminal, not `--force`.
 pub fn describe_unsaved_work_in_session(path: &Path, work: &UnsavedWork) -> String {
     format!(
-        "{path} has {} uncommitted change(s) and {} commit(s) found nowhere else; nothing was deleted. Run ds worktree rm {path} from a terminal to review the work and remove the worktree anyway.",
+        "{UNSAVED_WORK_FIRST}. This worktree has {} uncommitted change(s) and {} commit(s) found nowhere else; nothing was deleted. To review the work and delete it, from a terminal: ds worktree rm {}",
         work.uncommitted_changes,
         work.unreachable_commits,
-        path = path.display(),
+        path.display()
     )
 }
 
@@ -284,7 +341,7 @@ pub fn count_unsaved_work_within(
 /// Code session when one of them is its `claude` process.
 pub fn describe_users(processes: &[ProcessSummary]) -> String {
     let list = join_summaries(processes);
-    if processes.iter().any(|process| process.comm == CLAUDE_COMM) {
+    if has_claude_process(processes) {
         return format!("another Claude Code session ({list})");
     }
     list
@@ -550,6 +607,7 @@ fn ensure_no_foreign_process(
     Err(RemovalFailure::InUse {
         path: path.clone(),
         processes,
+        requester: context.requester,
     })
 }
 
@@ -566,6 +624,7 @@ fn ensure_no_other_session(
     Err(RemovalFailure::SessionsActive {
         path: prepared.removal.path.clone(),
         sessions,
+        requester: context.requester,
     })
 }
 
@@ -1338,8 +1397,9 @@ mod tests {
 
         let message = failure.to_string();
         assert!(message.contains("1 uncommitted change(s) and 0 commit(s) found nowhere else"));
-        assert!(message.contains(&format!(
-            "ds worktree rm {} from a terminal",
+        assert!(message.starts_with("unsaved work, kept: get the command with ds ls. "));
+        assert!(message.ends_with(&format!(
+            "To review the work and delete it, from a terminal: ds worktree rm {}",
             path.display()
         )));
         assert!(!message.contains("--force"));
@@ -1581,8 +1641,13 @@ mod tests {
 
         let message = failure.to_string();
         assert!(matches!(failure, RemovalFailure::SessionsActive { .. }));
-        assert!(message.contains("another Claude Code session (claude 5)"));
-        assert!(message.contains("without --force, ds worktree rm is refused too"));
+        assert_eq!(
+            message,
+            format!(
+                "another Claude Code session still uses {} (claude 5): close it. Nothing was deleted; pass --force to delete it anyway",
+                fixture.prepared.removal.path.display()
+            )
+        );
         assert!(fixture.is_listed());
     }
 
@@ -1648,42 +1713,98 @@ mod tests {
         assert!(!fixture.is_listed());
     }
 
-    #[test]
-    fn should_list_the_users_and_say_how_to_force_when_the_worktree_is_in_use() {
-        let failure = RemovalFailure::InUse {
+    fn in_use(comms: &[&str], requester: Requester) -> RemovalFailure {
+        let processes = (1..)
+            .zip(comms)
+            .map(|(pid, comm)| ProcessSummary {
+                pid,
+                comm: (*comm).to_owned(),
+            })
+            .collect();
+        RemovalFailure::InUse {
             path: PathBuf::from("/x/feat"),
-            processes: vec![
-                ProcessSummary {
-                    pid: 1234,
-                    comm: "claude".to_owned(),
-                },
-                ProcessSummary {
-                    pid: 5678,
-                    comm: "nvim".to_owned(),
-                },
-            ],
-        };
+            processes,
+            requester,
+        }
+    }
+
+    #[test]
+    fn should_say_to_close_the_session_first_and_end_with_the_command_when_a_hook_finds_a_claude() {
+        let failure = in_use(&["claude"], HOOK);
 
         assert_eq!(
             failure.to_string(),
-            "/x/feat is in use by another Claude Code session (1234 (claude), 5678 (nvim)); nothing was deleted (the worktree, its data and its slot are kept). Close them, or run ds worktree rm --force /x/feat from a terminal."
+            "close the other Claude session, then delete again. Still using this worktree: 1 (claude). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
         );
     }
 
     #[test]
-    fn should_not_name_a_claude_session_when_only_other_programs_use_the_worktree() {
-        let failure = RemovalFailure::InUse {
+    fn should_say_to_close_them_when_a_terminal_finds_a_claude_and_another_program() {
+        let failure = in_use(&["claude", "nvim"], Requester::Terminal);
+
+        assert_eq!(
+            failure.to_string(),
+            "another Claude Code session still uses /x/feat (1 (claude), 2 (nvim)): close them. Nothing was deleted; pass --force to delete it anyway"
+        );
+    }
+
+    #[test]
+    fn should_keep_the_action_within_what_agent_view_shows_when_a_hook_refuses() {
+        const SHOWN_BY_AGENT_VIEW: usize = 60;
+        let unsaved = RemovalFailure::UnsavedWorkInSession {
             path: PathBuf::from("/x/feat"),
-            processes: vec![ProcessSummary {
-                pid: 5678,
-                comm: "nvim".to_owned(),
+            work: NO_WORK_SHOWN,
+        };
+        let refusals = [
+            ("ds: ", in_use(&["claude"], HOOK), CLOSE_SESSION_FIRST),
+            ("ds: ", in_use(&["nvim"], HOOK), STOP_PROGRAMS_FIRST),
+            ("ds: error: ", unsaved, UNSAVED_WORK_FIRST),
+        ];
+
+        for (prefix, failure, action) in refusals {
+            let shown: String = format!("{prefix}{failure}")
+                .chars()
+                .take(SHOWN_BY_AGENT_VIEW)
+                .collect();
+
+            assert!(shown.starts_with(&format!("{prefix}{action}")), "{shown}");
+        }
+    }
+
+    #[test]
+    fn should_say_to_stop_the_programs_first_when_a_hook_finds_no_claude() {
+        let failure = in_use(&["nvim"], HOOK);
+
+        assert_eq!(
+            failure.to_string(),
+            "stop the programs left here, then delete again. Still running in this worktree: 1 (nvim). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
+        );
+    }
+
+    #[test]
+    fn should_say_to_close_the_session_first_and_end_with_the_command_when_a_hook_finds_a_lease() {
+        let failure = RemovalFailure::SessionsActive {
+            path: PathBuf::from("/x/feat"),
+            sessions: vec![SessionLease {
+                session: session_process(7),
+                session_id: Some("abc-1".to_owned()),
             }],
+            requester: HOOK,
         };
 
-        assert!(
-            failure
-                .to_string()
-                .starts_with("/x/feat is in use by 5678 (nvim); nothing")
+        assert_eq!(
+            failure.to_string(),
+            "close the other Claude session, then delete again. Still using this worktree: session abc-1. Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
+        );
+    }
+
+    #[test]
+    fn should_name_the_path_and_end_with_the_force_option_when_a_terminal_finds_programs() {
+        let failure = in_use(&["nvim"], Requester::Terminal);
+
+        assert_eq!(
+            failure.to_string(),
+            "programs still run in /x/feat (1 (nvim)): stop them. Nothing was deleted; pass --force to delete it anyway"
         );
     }
 

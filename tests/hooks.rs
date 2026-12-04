@@ -966,8 +966,8 @@ fn should_refuse_and_keep_everything_when_the_worktree_has_uncommitted_changes()
         run.stderr
             .contains("1 uncommitted change(s) and 0 commit(s) found nowhere else")
     );
-    assert!(run.stderr.contains(&format!(
-        "ds worktree rm {} from a terminal",
+    assert!(run.stderr.trim_end().ends_with(&format!(
+        "from a terminal: ds worktree rm {}",
         path.display()
     )));
     assert!(!run.stderr.contains("--force"));

@@ -57,7 +57,7 @@ Do not add `WorktreeCreate` for this: the plugin already creates the worktrees o
 The deletion then removes the worktree, with these refusals:
 
 - Another live Claude Code session has the worktree as its working directory: agent view refuses by itself and names the session. Stop it (`claude stop <id>`), then delete again.
-- `ds` refuses (unsaved work, another program or session using the worktree): agent view shows `the WorktreeRemove hook exited 1` followed by the message of `ds`, shortened in the middle, so the command to run can be cut off. `ds ls` gives the reason and the command.
+- `ds` refuses (unsaved work, another program or session using the worktree): agent view shows `the WorktreeRemove hook exited 1` followed by the message of `ds`, shortened in the middle. The message starts with what to do, short enough to stay visible, and ends with the command with the full path, which a narrow terminal cuts off; `ds ls` gives the reason and, for unsaved work, the command to run.
 
 To remove a worktree that agent view keeps, run `ds worktree rm <path>` from a terminal, then delete the session in agent view.
 

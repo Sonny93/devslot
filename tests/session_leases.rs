@@ -172,7 +172,7 @@ fn should_refuse_worktree_rm_and_keep_everything_when_a_live_session_holds_the_l
     assert_eq!(run.status, 1, "{}", run.stderr);
     assert!(
         run.stderr
-            .contains("another Claude Code session (session abc-123)")
+            .contains("(session abc-123): close it. Nothing was deleted")
     );
     assert!(run.stderr.contains("pass --force"));
     assert!(

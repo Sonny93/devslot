@@ -10,9 +10,9 @@ use std::time::Duration;
 use super::hook::worktree_create::{target_path, validate_name};
 use super::machine::{Machine, locate_checkout};
 use super::worktree_removal::{
-    PreparedRemoval, RemovalFailure, UnsavedWork, count_unsaved_work, describe_sessions,
-    describe_unsaved_work_needing, describe_users, ensure_listed_and_unlocked, live_other_sessions,
-    prepare_removal, remove_from_terminal,
+    PreparedRemoval, RemovalFailure, UnsavedWork, count_unsaved_work,
+    describe_unsaved_work_needing, describe_use_needing, ensure_listed_and_unlocked,
+    live_other_sessions, prepare_removal, remove_from_terminal,
 };
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeRmArguments;
@@ -373,20 +373,14 @@ fn refusal_without_force(preview: &Preview, is_forced: bool, options: &str) -> O
 }
 
 fn in_use_reason(preview: &Preview, options: &str) -> Option<String> {
-    let users: Vec<String> = [
-        (!preview.in_use.is_empty()).then(|| describe_users(&preview.in_use)),
-        (!preview.sessions.is_empty()).then(|| describe_sessions(&preview.sessions)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if users.is_empty() {
+    if preview.in_use.is_empty() && preview.sessions.is_empty() {
         return None;
     }
-    Some(format!(
-        "{} is in use by {}; nothing was removed, close them or pass {options} to remove it anyway",
-        preview.path.display(),
-        users.join(", ")
+    Some(describe_use_needing(
+        &preview.path,
+        &preview.in_use,
+        &preview.sessions,
+        options,
     ))
 }
 
@@ -574,7 +568,25 @@ mod tests {
     fn should_name_the_session_in_the_reason_when_a_session_holds_the_worktree() {
         let reason = in_use_reason(&held_by_session(Some("abc-1")), FORCE_OPTION).unwrap();
 
-        assert!(reason.contains("in use by another Claude Code session (session abc-1);"));
+        assert!(reason.starts_with(
+            "another Claude Code session still uses /wt/app/feat (session abc-1): close it."
+        ));
+    }
+
+    #[test]
+    fn should_not_send_the_person_to_a_terminal_when_it_refuses_from_one() {
+        let mut busy = held_by_session(Some("abc-1"));
+        busy.uncommitted_changes = 1;
+
+        let reasons = [
+            in_use_reason(&busy, FORCE_OPTION).unwrap(),
+            unsaved_work_reason(&busy, FORCE_OPTION).unwrap(),
+        ];
+
+        for reason in reasons {
+            assert!(!reason.contains("from a terminal"));
+            assert!(!reason.contains("delete the worktree again"));
+        }
     }
 
     #[test]
@@ -645,8 +657,11 @@ mod tests {
     fn should_name_the_other_claude_session_when_it_is_what_blocks() {
         let reason = in_use_reason(&in_use_by_claude(), FORCE_OPTION).unwrap();
 
-        assert!(reason.contains("another Claude Code session (1234 (claude))"));
-        assert!(reason.contains("--force"));
+        assert!(
+            reason
+                .starts_with("another Claude Code session still uses /wt/app/feat (1234 (claude))")
+        );
+        assert!(reason.ends_with("pass --force to delete it anyway"));
     }
 
     fn dirty_preview() -> Preview {
@@ -661,7 +676,7 @@ mod tests {
 
         let reason = in_use_reason(&in_use_by_claude(), options).unwrap();
 
-        assert!(reason.contains("pass --force --yes to remove it anyway"));
+        assert!(reason.contains("pass --force --yes to delete it anyway"));
     }
 
     #[test]
@@ -671,7 +686,7 @@ mod tests {
 
         let reason = unsaved_work_reason(&dirty_preview(), options).unwrap();
 
-        assert!(reason.contains("pass --force --yes to remove it anyway"));
+        assert!(reason.contains("pass --force --yes to delete it anyway"));
     }
 
     #[test]
@@ -681,8 +696,8 @@ mod tests {
         let in_use = in_use_reason(&in_use_by_claude(), options).unwrap();
         let unsaved = unsaved_work_reason(&dirty_preview(), options).unwrap();
 
-        assert!(in_use.contains("pass --force to remove it anyway"));
-        assert!(unsaved.contains("pass --force to remove it anyway"));
+        assert!(in_use.contains("pass --force to delete it anyway"));
+        assert!(unsaved.contains("pass --force to delete it anyway"));
     }
 
     #[test]
@@ -692,7 +707,7 @@ mod tests {
         let in_use = in_use_reason(&in_use_by_claude(), options).unwrap();
         let unsaved = unsaved_work_reason(&dirty_preview(), options).unwrap();
 
-        assert!(in_use.contains("pass --force to remove it anyway"));
-        assert!(unsaved.contains("pass --force to remove it anyway"));
+        assert!(in_use.contains("pass --force to delete it anyway"));
+        assert!(unsaved.contains("pass --force to delete it anyway"));
     }
 }
