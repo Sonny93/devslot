@@ -151,7 +151,8 @@ fn resolve_symbolic_destination(
         return Ok(None);
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let Some(tracking) = text.trim().strip_prefix(REMOTE_REFERENCE_PREFIX) else {
+    let name = text.lines().last().unwrap_or_default().trim();
+    let Some(tracking) = name.strip_prefix(REMOTE_REFERENCE_PREFIX) else {
         return Ok(Some(PushDestination::Unusable));
     };
     Ok(Some(destination_from_tracking(tracking, base, remotes)))

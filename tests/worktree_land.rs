@@ -1153,3 +1153,27 @@ fn should_keep_the_remote_branch_when_it_has_a_commit_the_rebased_branch_lacks()
     );
     assert_eq!(remote.branch_commit(FEATURE), extra);
 }
+
+#[test]
+fn should_push_to_the_upstream_remote_when_several_remotes_exist_and_the_base_tracks_one() {
+    let sandbox = sandbox();
+    let first = sandbox.connect();
+    let second = sandbox.add_remote("second");
+    let branch = sandbox.main_branch();
+    git_run(
+        &sandbox.main_path(),
+        &["push", "-q", "-u", "origin", &branch],
+    );
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let second_before = second.branch_commit(&branch);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        first.branch_commit(&branch),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(second.branch_commit(&branch), second_before);
+}
