@@ -24,6 +24,7 @@ pub mod ensure_cache;
 pub mod env_sync;
 pub mod environment;
 pub mod error;
+pub mod git_remote;
 pub mod git_worktree;
 pub mod glob_match;
 pub mod global_config;

@@ -234,12 +234,28 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    run_git_with_environment(directory, arguments, &[], timeout)
+}
+
+/// Like [`run_git_within`], with `environment` added to the variables git
+/// starts with.
+pub(crate) fn run_git_with_environment<I, S>(
+    directory: &Path,
+    arguments: I,
+    environment: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<CapturedOutput, CheckoutError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let mut command = Command::new(GIT_PROGRAM);
     command
         .args(DISABLE_FSMONITOR_ARGUMENTS)
         .args(arguments)
         .current_dir(directory)
-        .env("LC_ALL", "C");
+        .env("LC_ALL", "C")
+        .envs(environment.iter().copied());
     capture_with_timeout(command, timeout).map_err(|failure| match failure {
         CaptureFailure::Io(error) => CheckoutError::GitUnavailable(error),
         CaptureFailure::TimedOut => CheckoutError::GitTimedOut {

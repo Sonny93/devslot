@@ -8,6 +8,7 @@ pub mod env;
 pub mod hook;
 pub mod info;
 pub mod isolation_gate;
+pub mod land_publication;
 pub mod launch;
 pub mod ls;
 pub mod machine;

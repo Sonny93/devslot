@@ -8,6 +8,8 @@ pub const ERROR: u8 = 1;
 pub const USAGE: u8 = 2;
 /// The tool itself failed: Docker or git unavailable, unreadable file, timeout.
 pub const TOOL_FAILURE: u8 = 2;
+/// `worktree land`: the base was fast-forwarded locally but not pushed.
+pub const BASE_NOT_PUSHED: u8 = 3;
 /// `run`: the command was found but could not be executed.
 pub const COMMAND_NOT_EXECUTABLE: u8 = 126;
 /// `run`: the command was not found.
@@ -213,7 +215,7 @@ pub fn describe_worktree_land_exit_codes() -> String {
     format_codes(&[
         (
             SUCCESS,
-            "the branch was fast-forwarded, or there was nothing to land",
+            "the base was fast-forwarded and pushed, or pushing is disabled ([land] push = false), or there is no remote, or there was nothing to land",
         ),
         (
             ERROR,
@@ -221,7 +223,11 @@ pub fn describe_worktree_land_exit_codes() -> String {
         ),
         (
             TOOL_FAILURE,
-            "the tool itself failed (git unavailable or timed out), or invalid usage",
+            "the tool itself failed before the fast-forward (git unavailable or timed out, unreadable devslot.toml), or invalid usage",
+        ),
+        (
+            BASE_NOT_PUSHED,
+            "the base was fast-forwarded locally but not pushed (refused, unreachable, several remotes and none chosen); the branch is pushed instead when possible, nothing is deleted",
         ),
     ])
 }

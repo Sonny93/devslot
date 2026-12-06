@@ -113,3 +113,14 @@ The flow that works:
 This needs the request on the registered URL to keep its URL. When another instance (often the main checkout) listens there and redirects on a state mismatch, the code is lost. So in development only, when its state cookie is absent, the app should show the callback URL instead of redirecting, so it can be reopened on the instance host.
 
 The files `devslot.toml` and `devslot.local.toml` are described in [Configuration](configuration.md).
+
+## Work through pull requests or a protected branch
+
+`ds worktree land` pushes the base branch after the fast-forward. When the project does not push to its base directly (pull requests, a protected `main`), set `push = false` once:
+
+```toml
+[land]
+push = false
+```
+
+`ds worktree land` then only fast-forwards the local base and pushes nothing, the branch included (exit 0, `base=disabled`). The agent pushes the work branch itself and says that a pull request is to open. Put the key in `devslot.local.toml` instead to apply it on one machine only. See [Worktrees](worktrees.md#push-and-remote-branch).

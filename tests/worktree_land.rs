@@ -145,7 +145,7 @@ fn should_move_the_main_branch_forward_when_the_worktree_has_commits() {
     assert_eq!(
         run.stdout,
         format!(
-            "{} moved from {} to {} (2 commits)\n",
+            "{} moved from {} to {} (2 commits)\nland: base=no-remote branch=no-remote remote-branch=kept(no-remote)\n",
             sandbox.main_branch(),
             &before.main[..7],
             &before.worktree[..7]
@@ -635,4 +635,521 @@ fn should_refuse_when_a_file_named_like_a_pathspec_magic_is_ignored_in_the_main_
     let before = sandbox.heads(&worktree);
 
     assert_would_overwrite_and_untouched(&sandbox, &worktree, &before, (":", b"my ignored data\n"));
+}
+
+const FEATURE: &str = "feature-x";
+
+/// A bare repository standing in for the remote of the project.
+struct Remote {
+    directory: tempfile::TempDir,
+}
+
+impl Remote {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        git_run(directory.path(), &["init", "-q", "--bare"]);
+        Self { directory }
+    }
+
+    fn path(&self) -> &Path {
+        self.directory.path()
+    }
+
+    fn branch_commit(&self, branch: &str) -> String {
+        let reference = format!("refs/heads/{branch}");
+        git_command(self.path(), &["rev-parse", "--verify", "-q", &reference])
+            .output()
+            .map(|output| String::from_utf8(output.stdout).unwrap().trim().to_owned())
+            .unwrap()
+    }
+
+    fn install_hook(&self, name: &str, script: &str) {
+        let hooks = self.path().join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        support::install_executable(&hooks.join(name), script);
+    }
+}
+
+impl Sandbox {
+    fn add_remote(&self, name: &str) -> Remote {
+        let remote = Remote::new();
+        let path = remote.path().display().to_string();
+        git_run(&self.main_path(), &["remote", "add", name, &path]);
+        remote
+    }
+
+    /// Adds `origin` and publishes the main branch there.
+    fn connect(&self) -> Remote {
+        let remote = self.add_remote("origin");
+        let branch = self.main_branch();
+        git_run(&self.main_path(), &["push", "-q", "origin", &branch]);
+        remote
+    }
+
+    fn write_local_config(&self, text: &str) {
+        std::fs::write(self.main_path().join("devslot.local.toml"), text).unwrap();
+    }
+
+    fn land_with_remote(&self, worktree: &Path) -> Run {
+        self.land_in(worktree, &[])
+    }
+}
+
+fn land_line(run: &Run) -> String {
+    run.stdout
+        .lines()
+        .find(|line| line.starts_with("land: "))
+        .unwrap_or_else(|| panic!("no land: line in {:?}", run.stdout))
+        .to_owned()
+}
+
+fn push_branch_to(worktree: &Path, remote: &str, branch: &str) {
+    let refspec = format!("HEAD:refs/heads/{branch}");
+    git_run(worktree, &["push", "-q", remote, &refspec]);
+}
+
+#[test]
+fn should_push_the_base_without_a_remote_branch_when_the_branch_is_not_on_the_remote() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=absent"
+    );
+    assert_eq!(
+        remote.branch_commit(&sandbox.main_branch()),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_delete_the_merged_remote_branch_and_leave_the_other_remote_branches_alone() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    push_branch_to(&worktree, "origin", "neighbour");
+    commit_file(&worktree, "two.txt", "2\n");
+    let neighbour = remote.branch_commit("neighbour");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=deleted"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+    assert_eq!(remote.branch_commit("neighbour"), neighbour);
+    assert_eq!(
+        remote.branch_commit(&sandbox.main_branch()),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_another_branch_has_it_as_its_base() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    git_run(
+        &sandbox.main_path(),
+        &["config", "branch.child.devslotBase", FEATURE],
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(in-use)"
+    );
+    assert_ne!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_another_branch_follows_it_as_its_upstream() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    let upstream = format!("refs/heads/{FEATURE}");
+    git_run(
+        &sandbox.main_path(),
+        &["config", "branch.follower.merge", &upstream],
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(in-use)"
+    );
+    assert_ne!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_it_has_a_commit_the_pushed_base_lacks() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    git_run(&worktree, &["reset", "-q", "--hard", "HEAD~1"]);
+    commit_file(&worktree, "other.txt", "other\n");
+    let before = remote.branch_commit(FEATURE);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-merged)"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), before);
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_it_moves_between_the_read_and_the_deletion() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    let first_commit = git_output(&worktree, &["rev-parse", "HEAD"]);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    let mover = sandbox.root.path().join("move-remote-branch.sh");
+    support::install_executable(
+        &mover,
+        &format!(
+            "#!/bin/sh\ngit-upload-pack \"$@\"\nstatus=$?\ngit --git-dir '{}' update-ref refs/heads/{FEATURE} {first_commit}\nexit $status\n",
+            remote.path().display()
+        ),
+    );
+    git_run(
+        &sandbox.main_path(),
+        &[
+            "config",
+            "remote.origin.uploadpack",
+            &mover.display().to_string(),
+        ],
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(lease)"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), first_commit);
+}
+
+#[test]
+fn should_exit_3_and_push_the_branch_when_the_remote_refuses_the_base() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let base_before = remote.branch_commit(&sandbox.main_branch());
+    remote.install_hook(
+        "pre-receive",
+        &format!(
+            "#!/bin/sh\nwhile read old new ref; do\n  [ \"$ref\" = refs/heads/{} ] && exit 1\ndone\nexit 0\n",
+            sandbox.main_branch()
+        ),
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 3, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=not-pushed(rejected) branch=pushed remote-branch=kept(base-not-pushed)"
+    );
+    assert!(run.stderr.contains("[land] push = false"), "{}", run.stderr);
+    assert_eq!(remote.branch_commit(&sandbox.main_branch()), base_before);
+    assert_eq!(
+        remote.branch_commit(FEATURE),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
+fn should_succeed_when_the_remote_base_already_holds_the_branch_after_a_refusal() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let tip = git_output(&worktree, &["rev-parse", "HEAD"]);
+    commit_file(&worktree, "later.txt", "later\n");
+    let base_reference = format!("HEAD:refs/heads/{}", sandbox.main_branch());
+    git_run(&worktree, &["push", "-q", "origin", &base_reference]);
+    git_run(&worktree, &["reset", "-q", "--hard", &tip]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        land_line(&run).starts_with("land: base=pushed "),
+        "{}",
+        run.stdout
+    );
+    assert_ne!(remote.branch_commit(&sandbox.main_branch()), tip);
+}
+
+#[test]
+fn should_exit_3_when_the_remote_base_moved_without_the_branch() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let source = remote.path().display().to_string();
+    let target = elsewhere.path().join("clone");
+    let base = sandbox.main_branch();
+    git_run(
+        elsewhere.path(),
+        &["clone", "-q", "-b", &base, &source, "clone"],
+    );
+    commit_file(&target, "theirs.txt", "theirs\n");
+    git_run(&target, &["push", "-q", "origin", "HEAD"]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 3, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=not-pushed(non-fast-forward) branch=pushed remote-branch=kept(base-not-pushed)"
+    );
+}
+
+#[test]
+fn should_push_nothing_and_exit_3_when_several_remotes_have_no_push_default() {
+    let sandbox = sandbox();
+    let first = sandbox.connect();
+    let second = sandbox.add_remote("second");
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let first_before = first.branch_commit(&sandbox.main_branch());
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 3, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=not-pushed(ambiguous-remote) branch=not-pushed(ambiguous-remote) remote-branch=kept(base-not-pushed)"
+    );
+    assert!(
+        run.stderr.contains("git config remote.pushDefault <name>"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(first.branch_commit(&sandbox.main_branch()), first_before);
+    assert_eq!(second.branch_commit(&sandbox.main_branch()), "");
+}
+
+#[test]
+fn should_push_to_the_push_default_when_several_remotes_exist() {
+    let sandbox = sandbox();
+    let first = sandbox.connect();
+    let second = sandbox.add_remote("second");
+    git_run(
+        &sandbox.main_path(),
+        &["config", "remote.pushDefault", "second"],
+    );
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let first_before = first.branch_commit(&sandbox.main_branch());
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        second.branch_commit(&sandbox.main_branch()),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(first.branch_commit(&sandbox.main_branch()), first_before);
+}
+
+#[test]
+fn should_push_nothing_when_land_push_is_false() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    sandbox.write_local_config("[land]\npush = false\n");
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let base_before = remote.branch_commit(&sandbox.main_branch());
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=disabled branch=disabled remote-branch=kept(disabled)"
+    );
+    assert_eq!(remote.branch_commit(&sandbox.main_branch()), base_before);
+    assert_eq!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_ignore_a_land_push_key_added_by_the_branch_being_landed() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "devslot.toml", "[land]\npush = false\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        land_line(&run).starts_with("land: base=pushed "),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(
+        remote.branch_commit(&sandbox.main_branch()),
+        git_output(&worktree, &["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_it_is_not_named_like_the_worktree_folder() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    git_run(&worktree, &["branch", "-m", "renamed"]);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", "renamed");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-named-like-worktree)"
+    );
+    assert_ne!(remote.branch_commit("renamed"), "");
+}
+
+#[test]
+fn should_print_a_parsable_land_line_without_git_text_when_the_remote_is_unreachable() {
+    let sandbox = sandbox();
+    sandbox.connect();
+    let missing = sandbox.root.path().join("missing-remote.git");
+    git_run(
+        &sandbox.main_path(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            &missing.display().to_string(),
+        ],
+    );
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 3, "{}", run.stderr);
+    assert_eq!(
+        run.stdout.lines().last().unwrap(),
+        "land: base=not-pushed(network) branch=not-pushed(network) remote-branch=kept(base-not-pushed)"
+    );
+    assert!(!run.stdout.contains("missing-remote"), "{}", run.stdout);
+    assert!(!run.stderr.contains("missing-remote"), "{}", run.stderr);
+}
+
+#[test]
+fn should_announce_the_commits_of_the_base_pushed_with_the_branch() {
+    let sandbox = sandbox();
+    let _remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    commit_file(&sandbox.main_path(), "main-only.txt", "main\n");
+    let base = sandbox.main_branch();
+    git_run(&worktree, &["rebase", "-q", &base]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("(1 commit of ")
+            && run.stdout.contains("outside this branch pushed too)"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn should_keep_a_same_named_remote_branch_that_only_lags_behind_the_base() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created("staging");
+    push_branch_to(&worktree, "origin", "staging");
+    let lagging = remote.branch_commit("staging");
+    commit_file(&worktree, "one.txt", "1\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-merged)"
+    );
+    assert_eq!(remote.branch_commit("staging"), lagging);
+}
+
+#[test]
+fn should_delete_the_remote_branch_when_it_was_pushed_before_a_rebase() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    commit_file(&sandbox.main_path(), "base.txt", "b\n");
+    git_run(&worktree, &["rebase", &sandbox.main_branch()]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=deleted"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_it_has_a_commit_the_rebased_branch_lacks() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let reviewed = git_output(&worktree, &["rev-parse", "HEAD"]);
+    commit_file(&worktree, "extra.txt", "x\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    let extra = remote.branch_commit(FEATURE);
+    git_run(&worktree, &["reset", "--hard", &reviewed]);
+    commit_file(&sandbox.main_path(), "base.txt", "b\n");
+    git_run(&worktree, &["rebase", &sandbox.main_branch()]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-merged)"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), extra);
 }

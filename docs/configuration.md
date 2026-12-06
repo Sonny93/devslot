@@ -25,6 +25,9 @@ port = "WEB_PORT"          # the managed port variable that is the app opened in
 
 [write]
 enabled = true             # false: nothing is written to .env
+
+[land]
+push = true                # false: ds worktree land fast-forwards locally and pushes nothing (pull request or protected branch)
 ```
 
 ## Per-instance host and `[web] port`

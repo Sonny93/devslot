@@ -1,7 +1,7 @@
 //! The project configuration: `devslot.toml` overridden by `devslot.local.toml`.
 //!
 //! Only the keys devslot reads are modeled (`[compose]`, `[ports]`, `[env]`,
-//! `run`, `[write]` and `[web]`); other keys are accepted and ignored.
+//! `run`, `[write]`, `[web]` and `[land]`); other keys are accepted and ignored.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -101,6 +101,13 @@ struct RawConfig {
     write: RawWrite,
     #[serde(default)]
     web: RawWeb,
+    #[serde(default)]
+    land: RawLand,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawLand {
+    push: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -181,6 +188,9 @@ pub struct ProjectConfig {
     /// `[web] port`: the variable of the web port opened on the host of the
     /// instance; the local file wins. Always a variable name, never a host.
     pub web_port: Option<String>,
+    /// `[land] push`: whether `ds worktree land` pushes the base; the local
+    /// file wins. `None` means the default, which is to push.
+    pub land_push: Option<bool>,
 }
 
 impl ProjectConfig {
@@ -241,6 +251,9 @@ impl ProjectConfig {
             }
             if layer.write.enabled.is_some() {
                 config.write_enabled = layer.write.enabled;
+            }
+            if layer.land.push.is_some() {
+                config.land_push = layer.land.push;
             }
             if let Some(RawWebPort::Variable(name)) = layer.web.port {
                 config.web_port = Some(name);
@@ -515,6 +528,42 @@ mod tests {
             ProjectConfig::load(root.path()).unwrap().write_enabled,
             Some(false)
         );
+    }
+
+    #[test]
+    fn should_give_no_land_push_setting_when_no_file_sets_it() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), CONFIG_FILE, "run = \"x\"\n");
+
+        assert_eq!(ProjectConfig::load(root.path()).unwrap().land_push, None);
+    }
+
+    #[test]
+    fn should_let_the_local_land_push_setting_win_over_the_committed_one() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), CONFIG_FILE, "[land]\npush = false\n");
+        write(root.path(), LOCAL_CONFIG_FILE, "[land]\npush = true\n");
+
+        assert_eq!(
+            ProjectConfig::load(root.path()).unwrap().land_push,
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_land_push_value_that_is_not_a_boolean() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), CONFIG_FILE, "[land]\npush = \"no\"\n");
+
+        let error = ProjectConfig::load(root.path()).unwrap_err();
+
+        assert!(matches!(
+            error,
+            ConfigError::Parse {
+                file: CONFIG_FILE,
+                ..
+            }
+        ));
     }
 
     #[test]

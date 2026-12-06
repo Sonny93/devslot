@@ -1,24 +1,30 @@
 //! `ds worktree land [--onto <branch>]`: fast-forwards the branch checked out
-//! in the main checkout onto the branch of the current linked worktree. It
-//! only ever fast-forwards: when the base moved, the worktree is rebased by
-//! hand first. It never forces, stashes, resets or pushes.
+//! in the main checkout onto the branch of the current linked worktree, then
+//! pushes it (unless `[land] push = false`). It only ever fast-forwards: when
+//! the base moved, the worktree is rebased by hand first. It never forces,
+//! stashes or resets. It prints a `land:` line that says what was pushed and
+//! deleted on the remote.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use super::land_publication::{Publication, PublishRequest, PushPlan, publish};
 use super::machine::locate_checkout;
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeLandArguments;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
 use crate::error::ToolError;
+use crate::git_remote::commit_id;
 use crate::git_worktree::{
     WorktreeGitError, added_paths, base_config_key, commits_between, current_branch,
     fast_forward_onto, is_ancestor, is_tracked_file_in_index, operation_in_progress, read_config,
     short_commit, worktree_status,
 };
+use crate::project_config::ProjectConfig;
 
 const HEAD: &str = "HEAD";
 const MAX_LISTED_PATHS: usize = 10;
@@ -118,13 +124,19 @@ enum Landing {
     },
 }
 
+/// What a landing did: the local fast-forward, then the publication.
+struct LandReport {
+    landing: Landing,
+    publication: Publication,
+    worktree: LinkedWorktree,
+    target: String,
+    previous_base: String,
+}
+
 /// Lands the branch of the worktree the current folder belongs to.
 pub fn run_worktree_land(arguments: &WorktreeLandArguments) -> Result<u8, ToolError> {
     match land(arguments.onto.as_deref()) {
-        Ok(landing) => {
-            write_stdout(&render_landing(&landing))?;
-            Ok(exit_code::SUCCESS)
-        }
+        Ok(report) => print_report(&report),
         Err(LandFailure::Refused(refusal)) => {
             eprintln!("ds: error: {refusal}");
             Ok(exit_code::ERROR)
@@ -133,7 +145,32 @@ pub fn run_worktree_land(arguments: &WorktreeLandArguments) -> Result<u8, ToolEr
     }
 }
 
-fn land(onto: Option<&str>) -> Result<Landing, LandFailure> {
+fn print_report(report: &LandReport) -> Result<u8, ToolError> {
+    let request = PublishRequest {
+        worktree_root: &report.worktree.root,
+        main_root: &report.worktree.main_root,
+        branch: &report.worktree.branch,
+        target: &report.target,
+        previous_base: &report.previous_base,
+    };
+    let mut standard_error = std::io::stderr();
+    let _ = write!(
+        standard_error,
+        "{}",
+        report.publication.describe_problems(&request)
+    );
+    let _ = standard_error.flush();
+    let text = format!(
+        "{}{}{}",
+        render_landing(&report.landing),
+        report.publication.describe_published(&request),
+        report.publication.land_line()
+    );
+    write_stdout(&text)?;
+    Ok(report.publication.exit_code())
+}
+
+fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     let worktree = locate_linked_worktree()?;
     let target = resolve_target(&worktree, onto)?;
     ensure_committed(&worktree)?;
@@ -142,16 +179,70 @@ fn land(onto: Option<&str>) -> Result<Landing, LandFailure> {
     if !is_ancestor(&worktree.root, &target_reference, HEAD)? {
         return Err(Refusal::BaseMoved { target }.into());
     }
-    let commit_count = commits_between(&worktree.root, (&target_reference, HEAD), None)?;
-    if commit_count == 0 {
-        return Ok(Landing::NothingToLand { target });
+    ensure_no_untracked_overwrite_when_needed(&worktree, &target_reference)?;
+    let plan = prepare_push_plan(&worktree, &target)?;
+    let previous_base = commit_id(&worktree.root, &target_reference)?;
+    let landing = fast_forward(&worktree, &target)?;
+    let request = PublishRequest {
+        worktree_root: &worktree.root,
+        main_root: &worktree.main_root,
+        branch: &worktree.branch,
+        target: &target,
+        previous_base: &previous_base,
+    };
+    let publication = publish(&plan, &request);
+    Ok(LandReport {
+        landing,
+        publication,
+        worktree,
+        target,
+        previous_base,
+    })
+}
+
+/// The push policy comes from the main checkout, read before the
+/// fast-forward: after it, `devslot.toml` there is the one of the branch.
+fn prepare_push_plan(worktree: &LinkedWorktree, target: &str) -> Result<PushPlan, LandFailure> {
+    let config = ProjectConfig::load(&worktree.main_root)
+        .map_err(|error| LandFailure::Tool(error.into()))?;
+    let is_push_enabled = config.land_push.unwrap_or(true);
+    PushPlan::prepare(is_push_enabled, &worktree.root, target).map_err(LandFailure::from)
+}
+
+fn ensure_no_untracked_overwrite_when_needed(
+    worktree: &LinkedWorktree,
+    target_reference: &str,
+) -> Result<(), LandFailure> {
+    if commits_to_land(worktree, target_reference)? == 0 {
+        return Ok(());
     }
-    ensure_no_untracked_overwrite(&worktree, &target_reference)?;
+    ensure_no_untracked_overwrite(worktree, target_reference)
+}
+
+fn commits_to_land(
+    worktree: &LinkedWorktree,
+    target_reference: &str,
+) -> Result<usize, LandFailure> {
+    Ok(commits_between(
+        &worktree.root,
+        (target_reference, HEAD),
+        None,
+    )?)
+}
+
+fn fast_forward(worktree: &LinkedWorktree, target: &str) -> Result<Landing, LandFailure> {
+    let target_reference = format!("refs/heads/{target}");
+    let commit_count = commits_to_land(worktree, &target_reference)?;
+    if commit_count == 0 {
+        return Ok(Landing::NothingToLand {
+            target: target.to_owned(),
+        });
+    }
     let old_commit = short_commit(&worktree.main_root, &target_reference)?;
     fast_forward_onto(&worktree.main_root, &worktree.branch)?;
     let new_commit = short_commit(&worktree.main_root, &target_reference)?;
     Ok(Landing::Landed {
-        target,
+        target: target.to_owned(),
         old_commit,
         new_commit,
         commit_count,
