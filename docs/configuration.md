@@ -85,7 +85,7 @@ Where it shows up: the section "Open from your computer (Tunneler)" of `ds info`
 
 An invalid value never breaks anything else: `ds info` prints an error on stderr that names `[tunneler] host`, the file and the reason, then the report without the hint and exits 0; the SessionStart context tells the agent the value is invalid; `ds doctor` reports an error (`tunneler_host_invalid`). The worktree guard, `ds up` and the other commands go on as before. A global config that cannot be read at all gives a warning on stderr in `ds info` and no hint.
 
-One alias serves every computer, so each of them must name the server the same way in its SSH config. The long link needs a version of Tunneler that has the `devslot` command, the short link one that accepts `tunneler://ds/` (see the [changelog](../CHANGELOG.md) for the version).
+One alias serves every computer, so each of them must name the server the same way in its SSH config. The long link needs a version of Tunneler that has the `devslot` command, the short link Tunneler 0.8.0 or later.
 
 ## Worktree guard
 

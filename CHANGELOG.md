@@ -6,7 +6,7 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
-- With a `[tunneler] host`, the link of `ds info` (`tunneler.url` in `--json`, text, session start) is now the short form `tunneler://ds/<host>/<hash>` when the hash at the end of the instance name is unique on the machine, and still the long `tunneler://devslot/<host>/<instance>` otherwise. It needs a version of Tunneler that accepts `tunneler://ds/` links: update Tunneler first, older versions refuse the short link. The `tunneler.command` is unchanged.
+- With a `[tunneler] host`, the link of `ds info` (`tunneler.url` in `--json`, text, session start) is now the short form `tunneler://ds/<host>/<hash>` when the hash at the end of the instance name is unique on the machine, and still the long `tunneler://devslot/<host>/<instance>` otherwise. It needs Tunneler 0.8.0 or later, which accepts `tunneler://ds/` links: update Tunneler first, older versions refuse the short link. The `tunneler.command` is unchanged.
 
 ### Fixed
 
