@@ -4,6 +4,10 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ## [Unreleased]
 
+### Changed
+
+- With a `[tunneler] host`, the link of `ds info` (`tunneler.url` in `--json`, text, session start) is now the short form `tunneler://ds/<host>/<hash>` when the hash at the end of the instance name is unique on the machine, and still the long `tunneler://devslot/<host>/<instance>` otherwise. It needs a version of Tunneler that accepts `tunneler://ds/` links: update Tunneler first, older versions refuse the short link. The `tunneler.command` is unchanged.
+
 ### Fixed
 
 - The `WorktreeRemove` hook no longer refuses a removal because the session being deleted is still exiting: it waits up to 10 seconds for it. Deleting sessions from agent view also needs the hook in your settings, see [Sessions deleted from agent view](docs/worktrees.md#sessions-deleted-from-agent-view).

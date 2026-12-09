@@ -256,6 +256,7 @@ fn registered_info_of(
         instance,
         &config,
         tunneler_host,
+        &registry,
         ServicesState::Unknown,
     )
     .ok()

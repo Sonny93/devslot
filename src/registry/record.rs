@@ -140,6 +140,15 @@ impl Registry {
             .any(|instance| instance.name == name && normalize_path(&instance.path) != own)
     }
 
+    /// The names of the instances other than the one at `path`.
+    pub fn other_names(&self, path: &Path) -> impl Iterator<Item = &str> {
+        let own = normalize_path(path);
+        self.instances
+            .iter()
+            .filter(move |instance| normalize_path(&instance.path) != own)
+            .map(|instance| instance.name.as_str())
+    }
+
     /// Whether another instance than the one at `path` already has `host`.
     pub fn host_is_taken_by_other(&self, host: &str, path: &Path) -> bool {
         let own = normalize_path(path);

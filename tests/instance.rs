@@ -289,7 +289,7 @@ fn should_give_the_tunneler_command_and_link_in_info_json_when_the_host_is_confi
         info["tunneler"],
         serde_json::json!({
             "command": format!("tunneler devslot vega {name}"),
-            "url": format!("tunneler://devslot/vega/{name}"),
+            "url": format!("tunneler://ds/vega/{}", name.rsplit('-').next().unwrap()),
         })
     );
 }
@@ -305,7 +305,7 @@ fn should_print_the_tunneler_section_in_info_text_when_the_host_is_configured() 
         run.stdout
             .contains("\nOpen from your computer (Tunneler)\n  tunneler devslot vega ")
     );
-    assert!(run.stdout.contains("\n  tunneler://devslot/vega/"));
+    assert!(run.stdout.contains("\n  tunneler://ds/vega/"));
 }
 
 #[test]

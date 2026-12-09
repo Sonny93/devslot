@@ -11,7 +11,13 @@ pub const MAX_HOST_LENGTH: usize = 64;
 /// The longest an instance name may be to get a hint.
 pub const MAX_INSTANCE_LENGTH: usize = 255;
 
+/// The shortest hash the short link may carry.
+pub const MIN_CODE_LENGTH: usize = 4;
+/// The longest hash the short link may carry.
+pub const MAX_CODE_LENGTH: usize = 16;
+
 const LINK_PREFIX: &str = "tunneler://devslot";
+const SHORT_LINK_PREFIX: &str = "tunneler://ds";
 const COMMAND_PREFIX: &str = "tunneler devslot";
 const SEGMENT_SEPARATORS: [char; 3] = ['.', '_', '-'];
 const UNRESERVED_SEPARATORS: &[u8] = b"-._~";
@@ -53,17 +59,47 @@ pub struct TunnelerHint {
 }
 
 /// The hint for the instance `instance_name`; `None` when the name is outside
-/// the bounds shared with Tunneler.
-pub fn tunneler_hint(host: &TunnelerHost, instance_name: &str) -> Option<TunnelerHint> {
+/// the bounds shared with Tunneler. The link is the short form
+/// `tunneler://ds/<host>/<hash>` when the hash of the name is not the hash of
+/// any of `other_names`, the long form otherwise. The command always carries
+/// the full name.
+pub fn tunneler_hint<'names>(
+    host: &TunnelerHost,
+    instance_name: &str,
+    other_names: impl IntoIterator<Item = &'names str>,
+) -> Option<TunnelerHint> {
     check_segment(instance_name, MAX_INSTANCE_LENGTH).ok()?;
-    Some(TunnelerHint {
-        command: format!("{COMMAND_PREFIX} {} {instance_name}", host.0),
-        url: format!(
-            "{LINK_PREFIX}/{}/{}",
-            percent_encode(&host.0),
+    let encoded_host = percent_encode(&host.0);
+    let url = match short_code(instance_name) {
+        Some(code) if is_code_unique(code, other_names) => {
+            format!("{SHORT_LINK_PREFIX}/{encoded_host}/{code}")
+        }
+        _ => format!(
+            "{LINK_PREFIX}/{encoded_host}/{}",
             percent_encode(instance_name)
         ),
+    };
+    Some(TunnelerHint {
+        command: format!("{COMMAND_PREFIX} {} {instance_name}", host.0),
+        url,
     })
+}
+
+/// The hash of an instance name: its last segment, after the last `-`, when
+/// it holds 4 to 16 lowercase hexadecimal digits.
+fn short_code(instance_name: &str) -> Option<&str> {
+    let (_, code) = instance_name.rsplit_once('-')?;
+    let is_bounded = (MIN_CODE_LENGTH..=MAX_CODE_LENGTH).contains(&code.len());
+    let is_hexadecimal = code
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    (is_bounded && is_hexadecimal).then_some(code)
+}
+
+fn is_code_unique<'names>(code: &str, other_names: impl IntoIterator<Item = &'names str>) -> bool {
+    other_names
+        .into_iter()
+        .all(|name| name.rsplit_once('-').is_none_or(|(_, other)| other != code))
 }
 
 fn check_segment(value: &str, maximum: usize) -> Result<(), String> {
@@ -142,34 +178,87 @@ mod tests {
 
     #[test]
     fn should_give_the_command_and_the_link_when_the_name_is_plain() {
-        let hint = tunneler_hint(&host("vega"), "web-shop-098a").unwrap();
+        let hint = tunneler_hint(&host("vega"), "web-shop-098a", []).unwrap();
 
         assert_eq!(hint.command, "tunneler devslot vega web-shop-098a");
-        assert_eq!(hint.url, "tunneler://devslot/vega/web-shop-098a");
+        assert_eq!(hint.url, "tunneler://ds/vega/098a");
+    }
+
+    fn url_of(name: &str, others: &[&str]) -> String {
+        tunneler_hint(&host("vega"), name, others.iter().copied())
+            .unwrap()
+            .url
+    }
+
+    #[test]
+    fn should_give_the_short_link_when_no_other_instance_shares_the_hash() {
+        assert_eq!(
+            url_of("web-shop-098a", &["api-1b2c", "web-shop-098a-x", "plain"]),
+            "tunneler://ds/vega/098a"
+        );
+    }
+
+    #[test]
+    fn should_give_the_long_link_when_another_instance_shares_the_hash() {
+        assert_eq!(
+            url_of("web-shop-098a", &["api-098a"]),
+            "tunneler://devslot/vega/web-shop-098a"
+        );
+    }
+
+    #[test]
+    fn should_give_the_long_link_when_the_last_segment_is_not_hexadecimal() {
+        assert_eq!(url_of("web-shop", &[]), "tunneler://devslot/vega/web-shop");
+        assert_eq!(url_of("web-098A", &[]), "tunneler://devslot/vega/web-098A");
+        assert_eq!(url_of("web-098g", &[]), "tunneler://devslot/vega/web-098g");
+    }
+
+    #[test]
+    fn should_give_the_long_link_when_the_hash_is_outside_four_to_sixteen_digits() {
+        let longest = format!("web-{}", "a".repeat(MAX_CODE_LENGTH));
+        let too_long = format!("web-{}", "a".repeat(MAX_CODE_LENGTH + 1));
+
+        assert_eq!(
+            (
+                url_of("web-abc", &[]),
+                url_of(&longest, &[]),
+                url_of(&too_long, &[]),
+            ),
+            (
+                "tunneler://devslot/vega/web-abc".to_owned(),
+                format!("tunneler://ds/vega/{}", "a".repeat(MAX_CODE_LENGTH)),
+                format!("tunneler://devslot/vega/{too_long}"),
+            )
+        );
+    }
+
+    #[test]
+    fn should_give_the_long_link_when_the_name_has_no_dash() {
+        assert_eq!(url_of("a098", &[]), "tunneler://devslot/vega/a098");
     }
 
     #[test]
     fn should_give_no_hint_when_the_name_has_a_character_outside_the_set() {
-        assert_eq!(tunneler_hint(&host("vega"), "web shop"), None);
+        assert_eq!(tunneler_hint(&host("vega"), "web shop", []), None);
     }
 
     #[test]
     fn should_give_no_hint_when_the_name_starts_with_a_dash() {
-        assert_eq!(tunneler_hint(&host("vega"), "-web"), None);
+        assert_eq!(tunneler_hint(&host("vega"), "-web", []), None);
     }
 
     #[test]
     fn should_give_no_hint_when_the_name_is_too_long() {
         let name = "a".repeat(MAX_INSTANCE_LENGTH + 1);
 
-        assert_eq!(tunneler_hint(&host("vega"), &name), None);
+        assert_eq!(tunneler_hint(&host("vega"), &name, []), None);
     }
 
     #[test]
     fn should_give_a_hint_when_the_name_has_the_longest_length() {
         let name = "a".repeat(MAX_INSTANCE_LENGTH);
 
-        assert!(tunneler_hint(&host("vega"), &name).is_some());
+        assert!(tunneler_hint(&host("vega"), &name, []).is_some());
     }
 
     #[test]

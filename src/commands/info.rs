@@ -14,7 +14,7 @@ use crate::environment::{build_environment, compose_file_paths};
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::project_config::ProjectConfig;
-use crate::registry::record::InstanceRecord;
+use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{InfoPort, InfoReport, REPORT_VERSION, RegisteredInfo, UnregisteredInfo};
 use crate::services_state::ServicesState;
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
@@ -31,6 +31,7 @@ pub fn run_info(as_json: bool) -> Result<u8, ToolError> {
             &checkout,
             instance,
             tunneler_host_of(&machine.paths.config_file).as_ref(),
+            &registry,
             &DockerRunner::from_environment(),
         )?)),
         None => InfoReport::Unregistered(UnregisteredInfo {
@@ -81,21 +82,31 @@ fn registered_info(
     checkout: &Checkout,
     instance: &InstanceRecord,
     tunneler_host: Option<&TunnelerHost>,
+    registry: &Registry,
     runner: &dyn ComposeRunner,
 ) -> Result<RegisteredInfo, ToolError> {
     let config = ProjectConfig::load(&checkout.root)?;
     let services =
         ServicesState::of(&runner.containers(&status_target(checkout, instance, &config)?));
-    describe_registered(checkout, instance, &config, tunneler_host, services)
+    describe_registered(
+        checkout,
+        instance,
+        &config,
+        tunneler_host,
+        registry,
+        services,
+    )
 }
 
 /// What is known about a registered checkout, with `services` as its state
-/// and a Tunneler hint when `tunneler_host` is given.
+/// and a Tunneler hint when `tunneler_host` is given; `registry` tells whether
+/// the short link of the instance is unambiguous.
 pub fn describe_registered(
     checkout: &Checkout,
     instance: &InstanceRecord,
     config: &ProjectConfig,
     tunneler_host: Option<&TunnelerHost>,
+    registry: &Registry,
     services: ServicesState,
 ) -> Result<RegisteredInfo, ToolError> {
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
@@ -126,7 +137,9 @@ pub fn describe_registered(
         compose_file_origin,
         ports: ports.iter().map(|port| info_port(instance, port)).collect(),
         services,
-        tunneler: tunneler_host.and_then(|host| tunneler_hint(host, &instance.name)),
+        tunneler: tunneler_host.and_then(|host| {
+            tunneler_hint(host, &instance.name, registry.other_names(&instance.path))
+        }),
     })
 }
 
@@ -278,9 +291,16 @@ mod tests {
         let checkout = Checkout::locate(checkout_root.path()).unwrap();
         let config = ProjectConfig::default();
         let describe = |instance: &InstanceRecord| {
-            describe_registered(&checkout, instance, &config, None, ServicesState::Unknown)
-                .unwrap()
-                .app_url
+            describe_registered(
+                &checkout,
+                instance,
+                &config,
+                None,
+                &Registry::default(),
+                ServicesState::Unknown,
+            )
+            .unwrap()
+            .app_url
         };
 
         assert_eq!(
@@ -304,6 +324,7 @@ mod tests {
             &record,
             &ProjectConfig::default(),
             None,
+            &Registry::default(),
             ServicesState::Unknown,
         )
         .unwrap();
@@ -324,6 +345,7 @@ mod tests {
             &instance(None),
             &ProjectConfig::default(),
             None,
+            &Registry::default(),
             ServicesState::Unknown,
         )
         .unwrap();
@@ -371,6 +393,7 @@ mod tests {
             &instance(Some("PORT")),
             &config,
             None,
+            &Registry::default(),
             ServicesState::Unknown,
         )
         .unwrap();
@@ -392,6 +415,7 @@ mod tests {
             &instance(None),
             &ProjectConfig::default(),
             Some(&host),
+            &Registry::default(),
             ServicesState::Unknown,
         )
         .unwrap();
@@ -399,6 +423,52 @@ mod tests {
         assert_eq!(
             report.tunneler.map(|hint| hint.command),
             Some("tunneler devslot vega app-3f2a".to_owned())
+        );
+    }
+
+    fn tunneler_url_with(neighbour: InstanceRecord) -> Option<String> {
+        let checkout_root = tempfile::tempdir().unwrap();
+        let checkout = Checkout::locate(checkout_root.path()).unwrap();
+        let host = TunnelerHost::parse("vega").unwrap();
+        let registry = Registry {
+            instances: vec![instance(None), neighbour],
+            ..Registry::default()
+        };
+
+        describe_registered(
+            &checkout,
+            &instance(None),
+            &ProjectConfig::default(),
+            Some(&host),
+            &registry,
+            ServicesState::Unknown,
+        )
+        .unwrap()
+        .tunneler
+        .map(|hint| hint.url)
+    }
+
+    fn neighbour(name: &str) -> InstanceRecord {
+        InstanceRecord {
+            path: PathBuf::from("/work/other"),
+            name: name.to_owned(),
+            ..instance(None)
+        }
+    }
+
+    #[test]
+    fn should_report_the_short_link_when_the_other_instances_end_with_another_hash() {
+        assert_eq!(
+            tunneler_url_with(neighbour("api-9c1d")).as_deref(),
+            Some("tunneler://ds/vega/3f2a")
+        );
+    }
+
+    #[test]
+    fn should_report_the_long_link_when_another_instance_ends_with_the_same_hash() {
+        assert_eq!(
+            tunneler_url_with(neighbour("api-3f2a")).as_deref(),
+            Some("tunneler://devslot/vega/app-3f2a")
         );
     }
 }
