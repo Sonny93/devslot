@@ -108,6 +108,16 @@ impl ProcRoot {
         std::fs::read_to_string(self.process_file(pid, "cgroup")).unwrap_or_default()
     }
 
+    /// The working directory of `pid` as the kernel names it (symlinks already
+    /// resolved), with the ` (deleted)` mark removed. No path lookup is made, so
+    /// a hung network mount cannot block it. `None` when unreadable.
+    pub fn working_directory_unresolved(&self, pid: i32) -> Option<PathBuf> {
+        let target = std::fs::read_link(self.process_file(pid, "cwd")).ok()?;
+        let bytes = target.as_os_str().as_bytes();
+        let stripped = bytes.strip_suffix(DELETED_SUFFIX).unwrap_or(bytes);
+        Some(PathBuf::from(OsStr::from_bytes(stripped)))
+    }
+
     /// The working directory of `pid`, canonical when it still exists, with
     /// the ` (deleted)` mark of the kernel removed. `None` when unreadable.
     pub fn working_directory(&self, pid: i32) -> Option<PathBuf> {

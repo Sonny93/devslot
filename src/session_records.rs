@@ -47,12 +47,23 @@ struct StoredRecord {
     cwd: PathBuf,
 }
 
+/// Whether `character` could hide or reorder text on a screen: a control
+/// character, a zero-width one or a bidirectional override or isolate.
+pub fn is_hidden_character(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+        )
+}
+
 /// `text` without control characters or surrounding blanks, cut to
 /// [`MAX_TITLE_CHARACTERS`]; `None` when nothing is left.
 pub fn clean_title(text: &str) -> Option<String> {
     let cleaned: String = text
         .chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| !is_hidden_character(*character))
         .collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
@@ -263,6 +274,11 @@ mod tests {
         let read = live(state.path(), ALWAYS_ALIVE);
         assert_eq!(read[0].id, None);
         assert_eq!(read[0].title.as_deref(), Some("tunnels[31mrouges"));
+    }
+
+    #[test]
+    fn should_drop_the_characters_that_reorder_or_hide_text_from_a_title() {
+        assert_eq!(clean_title("a\u{202E}b\u{200B}c"), Some("abc".to_owned()));
     }
 
     #[test]

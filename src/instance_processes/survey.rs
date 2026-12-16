@@ -51,7 +51,7 @@ fn claude_process(root: &ProcRoot, own_uid: u32, pid: i32) -> Option<ClaudeProce
             pid,
             start_time: stat.start_time,
         },
-        cwd: root.working_directory(pid)?,
+        cwd: root.working_directory_unresolved(pid)?,
     })
 }
 

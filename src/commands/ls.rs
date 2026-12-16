@@ -31,7 +31,7 @@ use crate::report::{
     REPORT_VERSION,
 };
 use crate::session_leases::{self, SessionLease};
-use crate::session_records::{self, SessionRecord};
+use crate::session_records::{self, SessionRecord, is_hidden_character};
 use crate::worktree_lock::WorktreeKey;
 
 /// The most listeners listed for one instance.
@@ -250,7 +250,7 @@ fn is_foreign(listener: &ListenerProcess, ports: &[u16], unit: &str) -> bool {
 
 fn sanitize(text: &str) -> String {
     text.chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| !is_hidden_character(*character))
         .collect()
 }
 

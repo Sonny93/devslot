@@ -7,6 +7,8 @@ use std::io::Read as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
+use crate::session_records::is_hidden_character;
+
 const MAX_FILE_BYTES: u64 = 1024;
 const MAX_BRANCH_CHARACTERS: usize = 200;
 const GIT_ENTRY: &str = ".git";
@@ -38,7 +40,7 @@ fn git_directory_of(checkout: &Path) -> Option<PathBuf> {
 
 fn branch_name_of(head: &str) -> Option<String> {
     let name = head.lines().next()?.strip_prefix(BRANCH_PREFIX)?.trim_end();
-    if name.is_empty() || name.chars().any(char::is_control) {
+    if name.is_empty() || name.chars().any(is_hidden_character) {
         return None;
     }
     Some(name.chars().take(MAX_BRANCH_CHARACTERS).collect())
@@ -144,6 +146,13 @@ mod tests {
     #[test]
     fn should_give_no_branch_when_the_name_holds_a_control_character() {
         let checkout = checkout_with_head("ref: refs/heads/a\u{1b}[31mb\n");
+
+        assert_eq!(current_branch(checkout.path()), None);
+    }
+
+    #[test]
+    fn should_give_no_branch_when_the_name_holds_a_bidirectional_override() {
+        let checkout = checkout_with_head("ref: refs/heads/a\u{202E}b\n");
 
         assert_eq!(current_branch(checkout.path()), None);
     }
