@@ -9,13 +9,16 @@ use crate::app_unit::{
     PathSources, SystemdUserManager, UnitManager, UnitSpec, fingerprint_of,
     mise_data_directory_from_environment, unit_name,
 };
+use crate::checkout::Checkout;
 use crate::cli::args::UpArguments;
 use crate::cli::exit_code;
 use crate::cli::style::{ColorChoice, Style};
 use crate::commands::app_launch::{AppLaunch, SystemListeningPorts, Waiting, launch_app};
 use crate::commands::docker_step::checked_step;
 use crate::commands::isolation_gate::is_model_isolated;
-use crate::commands::machine::{InstanceContext, Machine, load_instance_context, locate_checkout};
+use crate::commands::machine::{
+    InstanceContext, Machine, Target, load_instance_context, resolve_target,
+};
 use crate::commands::registering::{announce, register_checkout, registration_or_exit_code};
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
 use crate::effective_port::effective_ports;
@@ -66,10 +69,21 @@ pub struct UpPlan<'a> {
 
 /// Registers the checkout, starts its services, then runs the app.
 pub fn run_up(color: ColorChoice, arguments: &UpArguments) -> Result<u8, ToolError> {
-    let checkout = locate_checkout()?;
+    match resolve_target(arguments.target.instance.as_deref())? {
+        Target::Checkout(checkout) => up_checkout(color, arguments, &checkout),
+        Target::Refused(code) => Ok(code),
+    }
+}
+
+/// Registers `checkout`, starts its services, then runs the app.
+pub fn up_checkout(
+    color: ColorChoice,
+    arguments: &UpArguments,
+    checkout: &Checkout,
+) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
     let global = GlobalConfig::load(&machine.paths.config_file)?;
-    let outcome = register_checkout(&checkout, &machine, &global, Intent::Explicit)?;
+    let outcome = register_checkout(checkout, &machine, &global, Intent::Explicit)?;
     let style = Style::for_stderr(color);
     let registration =
         match registration_or_exit_code(outcome, &machine, style, REFUSAL_CLOSING_LINE) {
@@ -77,8 +91,8 @@ pub fn run_up(color: ColorChoice, arguments: &UpArguments) -> Result<u8, ToolErr
             Err(code) => return Ok(code),
         };
     announce(&registration, style);
-    session_leases::record_current_session(machine.paths.state_directory(), &checkout);
-    let context = load_instance_context(&checkout, &registration.instance)?;
+    session_leases::record_current_session(machine.paths.state_directory(), checkout);
+    let context = load_instance_context(checkout, &registration.instance)?;
     let manager = SystemdUserManager::new();
     let wants_app = runs_app(&context, arguments);
     if wants_app && !manager.is_reachable() {
@@ -97,10 +111,10 @@ pub fn run_up(color: ColorChoice, arguments: &UpArguments) -> Result<u8, ToolErr
         env_settings: &context.config.env,
     };
     let outcome = start_services(&DockerRunner::from_environment(), &SystemPortProbe, &plan)?;
-    if matches!(
-        outcome,
-        UpOutcome::PortsBusy | UpOutcome::Failed | UpOutcome::NotIsolated
-    ) {
+    if outcome == UpOutcome::PortsBusy {
+        return Ok(exit_code::PORT_BUSY);
+    }
+    if matches!(outcome, UpOutcome::Failed | UpOutcome::NotIsolated) {
         return Ok(exit_code::ERROR);
     }
     if !wants_app {

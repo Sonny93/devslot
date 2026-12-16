@@ -137,7 +137,7 @@ pub enum Command {
     Doctor(DoctorArguments),
     /// Stop the processes and the services of this checkout's instance, keeping its data
     #[command(after_help = down_help())]
-    Down,
+    Down(InstanceArguments),
     /// Register this checkout and write its .env block if needed, without starting anything
     #[command(after_help = ensure_help())]
     Ensure,
@@ -164,7 +164,7 @@ pub enum Command {
     Rm(ConfirmationArguments),
     /// Stop the app of this checkout's instance and start it again with the current config
     #[command(after_help = restart_help())]
-    Restart,
+    Restart(InstanceArguments),
     /// Print the output of the app of this checkout's instance
     #[command(after_help = logs_help())]
     Logs(LogsArguments),
@@ -246,6 +246,9 @@ pub enum HookEvent {
 /// The arguments of `ds up`.
 #[derive(Debug, Args)]
 pub struct UpArguments {
+    /// The instance to act on, by name, from any folder (default: the one of the current checkout)
+    #[command(flatten)]
+    pub target: InstanceArguments,
     /// Start the services only, without running the run key of devslot.toml
     #[arg(long)]
     pub no_run: bool,
@@ -254,9 +257,40 @@ pub struct UpArguments {
     pub no_wait: bool,
 }
 
+/// The longest instance name `--instance` accepts.
+pub const INSTANCE_NAME_MAX_LENGTH: usize = 255;
+
+/// Which instance a command acts on.
+#[derive(Debug, Args, Default, Clone)]
+pub struct InstanceArguments {
+    /// The name of a registered instance (see ds ls), to act on it from any folder instead of the current checkout
+    #[arg(long, value_name = "NAME", value_parser = parse_instance_name)]
+    pub instance: Option<String>,
+}
+
+/// Whether `name` can be an instance name: `[a-z0-9_-]{1,255}`.
+pub fn is_valid_instance_name(name: &str) -> bool {
+    (1..=INSTANCE_NAME_MAX_LENGTH).contains(&name.len())
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+        })
+}
+
+fn parse_instance_name(value: &str) -> Result<String, String> {
+    if is_valid_instance_name(value) {
+        return Ok(value.to_owned());
+    }
+    Err(format!(
+        "an instance name has 1 to {INSTANCE_NAME_MAX_LENGTH} characters among a-z, 0-9, _ and -"
+    ))
+}
+
 /// The arguments of `ds logs`.
 #[derive(Debug, Args)]
 pub struct LogsArguments {
+    /// The instance to act on, by name, from any folder (default: the one of the current checkout)
+    #[command(flatten)]
+    pub target: InstanceArguments,
     /// Keep printing what the app writes
     #[arg(short, long)]
     pub follow: bool,

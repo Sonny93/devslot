@@ -133,8 +133,10 @@ pub enum SharedService {}
 /// The verbs and fields this `ds` offers to a client of `ds ls --json`: a
 /// client ignores the ones it does not know. `"app"`: the `app` field, and
 /// `ds up` starts the app in the background; `"logs"`: `ds logs`; `"restart"`:
-/// `ds restart`; `"sessions"`: the `sessions` and `other_listeners` fields.
-pub const CAPABILITIES: [&str; 4] = ["app", "logs", "restart", "sessions"];
+/// `ds restart`; `"instance"`: `--instance <name>` of `ds up`, `ds down`,
+/// `ds restart` and `ds logs`; `"sessions"`: the `sessions` and
+/// `other_listeners` fields.
+pub const CAPABILITIES: [&str; 5] = ["app", "instance", "logs", "restart", "sessions"];
 
 /// Where the app of an instance is, as systemd tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

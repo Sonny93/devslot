@@ -10,6 +10,10 @@ pub const USAGE: u8 = 2;
 pub const TOOL_FAILURE: u8 = 2;
 /// `worktree land`: the base was fast-forwarded locally but not pushed.
 pub const BASE_NOT_PUSHED: u8 = 3;
+/// `up`, `down`, `restart`, `logs` with `--instance`: no registered instance has that name.
+pub const UNKNOWN_INSTANCE: u8 = 4;
+/// `up`, `restart`: a port of the instance is used by another program.
+pub const PORT_BUSY: u8 = 5;
 /// `up`, `restart`: the app stopped right after it started.
 pub const APP_FAILED: u8 = 6;
 /// `up`, `restart`: the systemd user manager cannot be reached from this process.
@@ -99,11 +103,19 @@ pub fn describe_up_exit_codes() -> String {
         ),
         (
             ERROR,
-            "ds refused to start: the checks found an error, no slot is free, a port is used by another program, or the services did not start",
+            "ds refused to start: the checks found an error, no slot is free, the services did not start, or the folder of the --instance is gone",
         ),
         (
             TOOL_FAILURE,
             "the tool itself failed (Docker or git unavailable, registry locked, unreadable file), or invalid usage",
+        ),
+        (
+            UNKNOWN_INSTANCE,
+            "no instance has the name given to --instance",
+        ),
+        (
+            PORT_BUSY,
+            "a port of the instance is used by another program",
         ),
         (
             APP_FAILED,
@@ -125,11 +137,19 @@ pub fn describe_restart_exit_codes() -> String {
         ),
         (
             ERROR,
-            "nothing to restart (no run key), or ds refused to start",
+            "nothing to restart (no run key), the folder of the --instance is gone, or ds refused to start",
         ),
         (
             TOOL_FAILURE,
             "the tool itself failed (Docker, git or systemd unavailable, registry locked, unreadable file), or invalid usage",
+        ),
+        (
+            UNKNOWN_INSTANCE,
+            "no instance has the name given to --instance",
+        ),
+        (
+            PORT_BUSY,
+            "a port of the instance is used by another program",
         ),
         (
             APP_FAILED,
@@ -149,7 +169,11 @@ pub fn describe_logs_exit_codes() -> String {
         (ERROR, "this checkout is not registered"),
         (
             TOOL_FAILURE,
-            "the tool itself failed, or journalctl failed (its own exit code is passed through)",
+            "the tool itself failed, or invalid usage (also a --instance name with characters outside a-z, 0-9, _ and -); once journalctl runs, its own exit code is passed through",
+        ),
+        (
+            UNKNOWN_INSTANCE,
+            "no instance has the name given to --instance",
         ),
     ])
 }
@@ -213,11 +237,15 @@ pub fn describe_down_exit_codes() -> String {
         ),
         (
             ERROR,
-            "this checkout is not registered, the app or a process is still running, or Compose failed",
+            "this checkout is not registered, the folder of the --instance is gone, the app or a process is still running, or Compose failed",
         ),
         (
             TOOL_FAILURE,
             "the tool itself failed (Docker unavailable, unreadable config or registry), or invalid usage",
+        ),
+        (
+            UNKNOWN_INSTANCE,
+            "no instance has the name given to --instance",
         ),
     ])
 }
@@ -374,9 +402,17 @@ mod tests {
         let description = describe_up_exit_codes();
 
         assert!(
-            [SUCCESS, ERROR, TOOL_FAILURE, APP_FAILED, NO_SERVICE_MANAGER]
-                .iter()
-                .all(|code| description.contains(&format!("  {code}  ")))
+            [
+                SUCCESS,
+                ERROR,
+                TOOL_FAILURE,
+                UNKNOWN_INSTANCE,
+                PORT_BUSY,
+                APP_FAILED,
+                NO_SERVICE_MANAGER
+            ]
+            .iter()
+            .all(|code| description.contains(&format!("  {code}  ")))
         );
         assert!(!description.contains("  126  "));
         assert!(!description.contains("  127  "));

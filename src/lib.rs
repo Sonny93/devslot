@@ -102,14 +102,14 @@ pub fn run() -> ExitCode {
 fn execute(cli: &Cli) -> Result<u8, ToolError> {
     match &cli.command {
         Command::Doctor(arguments) => run_doctor_command(cli.color, arguments.json),
-        Command::Down => run_down(),
+        Command::Down(arguments) => run_down(arguments),
         Command::Ensure => run_ensure(cli.color),
         Command::Env(arguments) => run_env(arguments.format),
         Command::Hook(arguments) => Ok(run_hook(arguments.event)),
         Command::Info(arguments) => run_info(arguments.json),
         Command::Internal(arguments) => run_internal(&arguments.action),
         Command::Logs(arguments) => run_logs(arguments),
-        Command::Restart => run_restart(cli.color),
+        Command::Restart(arguments) => run_restart(cli.color, arguments),
         Command::Ls(arguments) => run_ls(arguments.json),
         Command::Prune(arguments) => run_prune(arguments.yes.into()),
         Command::Reset(arguments) => run_reset(arguments.service.as_deref()),

@@ -4,9 +4,10 @@
 use std::path::Path;
 
 use crate::app_unit::{SystemdUserManager, UnitManager, forget_fingerprint, unit_name};
+use crate::cli::args::InstanceArguments;
 use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
-use crate::commands::machine::{Machine, load_instance_context, locate_checkout};
+use crate::commands::machine::{Machine, Target, load_instance_context, resolve_target};
 use crate::commands::worktree_removal::scope_of;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
 use crate::error::ToolError;
@@ -15,8 +16,11 @@ use crate::instance_processes::{InstanceScope, ProcessControl, ProcessMarker, Sy
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered; nothing to stop";
 
 /// Stops the processes, then the services, of the instance of the current checkout.
-pub fn run_down() -> Result<u8, ToolError> {
-    let checkout = locate_checkout()?;
+pub fn run_down(arguments: &InstanceArguments) -> Result<u8, ToolError> {
+    let checkout = match resolve_target(arguments.instance.as_deref())? {
+        Target::Checkout(checkout) => checkout,
+        Target::Refused(code) => return Ok(code),
+    };
     let machine = Machine::from_process()?;
     let registry = machine.store.read()?;
     let Some(instance) = registry.find(&checkout.root) else {

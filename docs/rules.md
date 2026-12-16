@@ -9,6 +9,8 @@
 
 ## The listing
 
+- `capabilities` announces `"instance"` when `--instance` is accepted.
+- `--instance <name>` of `ds up`, `ds down`, `ds restart` and `ds logs` is for people and remote clients: a session only acts on its own instance, and the `PreToolUse` hook refuses any `ds` command with `--instance` from an agent.
 - `ds ls --json` stays version 1 and only grows: a client ignores the keys and the `capabilities` it does not know.
 - `app` is omitted when the checkout has no `run` key, `null` when systemd could not answer, and `stopped` with `since: null` when systemd does not hold the unit (after a reboot).
 - `starting` means the unit is active and nothing of it listens on the configured web port yet.

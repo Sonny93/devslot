@@ -343,6 +343,18 @@ impl Project {
         Run::from(command.output().unwrap())
     }
 
+    /// Like [`Project::run_in`], with extra environment variables.
+    pub fn run_in_with(
+        &self,
+        directory: &Path,
+        arguments: &[&str],
+        environment: &[(&str, &str)],
+    ) -> Run {
+        let mut command = self.command(arguments, environment);
+        command.current_dir(directory);
+        Run::from(command.output().unwrap())
+    }
+
     /// Runs `ds` with `arguments` as the child of `session_program` (a symlink
     /// to a shell, named `claude`), the way a Claude Code session runs it.
     pub fn run_under_session(

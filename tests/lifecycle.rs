@@ -913,7 +913,7 @@ fn should_refuse_to_start_when_another_program_holds_a_service_port() {
 
     let run = project.run(&["up"]);
 
-    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(run.status, 5, "{}", run.stderr);
     assert!(run.stderr.contains(&format!(
         "ds: error: port {port} (DB_PORT) is used by another program"
     )));
@@ -1903,4 +1903,154 @@ fn should_rewrite_the_block_and_report_the_refusal_once_when_the_refresh_is_refu
     assert!(project.read(".env").contains("COMPOSE_PROJECT_NAME="));
     assert_eq!(second.status, 0, "{}", second.stderr);
     assert_eq!(second.stderr, "");
+}
+
+const ROOT_DIRECTORY: &str = "/";
+
+fn registered_project_running_an_app() -> (Project, String) {
+    let project = Project::from_scenario("template");
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.initialize_git_and_commit(".env\n");
+    project.run(&["up", "--no-run"]);
+    let name = name_of(&project);
+    (project, name)
+}
+
+#[test]
+fn should_start_the_app_of_a_named_instance_from_another_folder() {
+    let (project, name) = registered_project_running_an_app();
+
+    let run = project.run_in(Path::new(ROOT_DIRECTORY), &["up", "--instance", &name]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(format!("devslot-app-{name}.service"), "active".to_owned())]
+    );
+}
+
+#[test]
+fn should_stop_the_app_of_a_named_instance_from_another_folder() {
+    let (project, name) = registered_project_running_an_app();
+    project.run(&["up"]);
+
+    let run = project.run_in(Path::new(ROOT_DIRECTORY), &["down", "--instance", &name]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(project.machine().systemd_units(), vec![]);
+}
+
+#[test]
+fn should_start_the_app_again_of_a_named_instance_from_another_folder() {
+    let (project, name) = registered_project_running_an_app();
+    project.run(&["up"]);
+    let calls_before = project.machine().systemd_calls().len();
+
+    let run = project.run_in(Path::new(ROOT_DIRECTORY), &["restart", "--instance", &name]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(project.machine().systemd_calls().len() > calls_before);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(format!("devslot-app-{name}.service"), "active".to_owned())]
+    );
+}
+
+#[test]
+fn should_print_the_journal_of_a_named_instance_from_another_folder() {
+    let (project, name) = registered_project_running_an_app();
+    let journal = project.machine().write_scratch("journal.txt", "hello\n");
+
+    let run = project.run_in_with(
+        Path::new(ROOT_DIRECTORY),
+        &["logs", "--instance", &name],
+        &[("SYSTEMD_FAKE_JOURNAL", journal.to_str().unwrap())],
+    );
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "hello\n");
+}
+
+#[test]
+fn should_exit_4_when_the_named_instance_is_unknown() {
+    let (project, _) = registered_project_running_an_app();
+
+    for verb in ["up", "down", "restart", "logs"] {
+        let run = project.run_in(Path::new(ROOT_DIRECTORY), &[verb, "--instance", "nobody"]);
+
+        assert_eq!(run.status, 4, "{verb}: {}", run.stderr);
+        assert!(run.stderr.contains("no instance is named nobody"), "{verb}");
+    }
+    assert_eq!(project.machine().systemd_units(), vec![]);
+}
+
+#[test]
+fn should_exit_2_before_anything_runs_when_the_instance_name_is_invalid() {
+    let (project, _) = registered_project_running_an_app();
+    let too_long = "a".repeat(256);
+
+    for name in ["Bad Name", "../x", "a.b", "", too_long.as_str()] {
+        for verb in ["up", "down", "restart", "logs"] {
+            let run = project.run_in(Path::new(ROOT_DIRECTORY), &[verb, "--instance", name]);
+
+            assert_eq!(run.status, 2, "{verb} {name:?}: {}", run.stderr);
+        }
+    }
+    assert_eq!(project.machine().systemd_units(), vec![]);
+}
+
+#[test]
+fn should_exit_1_and_point_to_prune_when_the_folder_of_the_named_instance_is_gone() {
+    let (project, name) = registered_project_running_an_app();
+    let worktree = project.add_worktree("gone");
+    worktree.run(&["up", "--no-run"]);
+    let worktree_name = name_of(&worktree);
+    let path = worktree.path().to_path_buf();
+    std::fs::remove_dir_all(&path).unwrap();
+
+    for verb in ["up", "down", "restart"] {
+        let run = project.run_in(
+            Path::new(ROOT_DIRECTORY),
+            &[verb, "--instance", &worktree_name],
+        );
+
+        assert_eq!(run.status, 1, "{verb}: {}", run.stderr);
+        assert!(run.stderr.contains("run ds prune"), "{verb}");
+    }
+    assert!(project.machine().instance_names().contains(&name));
+}
+
+#[test]
+fn should_exit_5_when_a_port_of_the_named_instance_is_used_by_another_program() {
+    let project = git_project();
+    project
+        .machine()
+        .write_global_config("[slots]\nfirst_port = 16000\nlast_port = 16999\nsize = 10\n");
+    project.run(&["run", "--", "true"]);
+    let name = name_of(&project);
+    let port: u16 = environment_of(&project)["DB_PORT"].parse().unwrap();
+    let _listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+
+    let run = project.run_in(Path::new(ROOT_DIRECTORY), &["up", "--instance", &name]);
+
+    assert_eq!(run.status, 5, "{}", run.stderr);
+}
+
+#[test]
+fn should_leave_the_other_instances_alone_when_down_targets_one_by_name() {
+    let (project, name) = registered_project_running_an_app();
+    let worktree = project.add_worktree("other");
+    worktree.run(&["up"]);
+    project.run(&["up"]);
+
+    let run = project.run_in(Path::new(ROOT_DIRECTORY), &["down", "--instance", &name]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(
+            format!("devslot-app-{}.service", name_of(&worktree)),
+            "active".to_owned()
+        )]
+    );
 }

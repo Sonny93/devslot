@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(printed["version"], json!(1));
         assert_eq!(
             printed["capabilities"],
-            json!(["app", "logs", "restart", "sessions"])
+            json!(["app", "instance", "logs", "restart", "sessions"])
         );
         assert_eq!(printed["shared"], json!([]));
         assert_eq!(

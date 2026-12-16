@@ -361,7 +361,7 @@ fn should_keep_the_deleting_reason_for_ds_rm_even_in_a_covered_main_checkout() {
 
     let run = bash(&project, project.path(), "ds rm --yes");
 
-    assert!(denial_reason(&run).starts_with("ds rm, ds prune and ds worktree rm delete data"));
+    assert!(denial_reason(&run).contains("ds rm, ds prune and ds worktree rm delete data"));
 }
 
 #[test]

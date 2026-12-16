@@ -2,13 +2,14 @@
 //! current checkout, and the environment of a registered instance.
 
 use crate::checkout::Checkout;
+use crate::cli::exit_code;
 use crate::compose::runner::ComposeTarget;
 use crate::compose::selection::select_dev_compose;
 use crate::environment::{InstanceEnvironment, build_environment, compose_file_paths};
 use crate::error::ToolError;
 use crate::paths::DevslotPaths;
 use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
-use crate::registry::record::InstanceRecord;
+use crate::registry::record::{InstanceRecord, Registry, normalize_path};
 use crate::registry::store::RegistryStore;
 
 /// The devslot files of this machine.
@@ -33,6 +34,57 @@ impl Machine {
 pub fn locate_checkout() -> Result<Checkout, ToolError> {
     let directory = std::env::current_dir().map_err(ToolError::CurrentDirectory)?;
     Ok(Checkout::locate(&directory)?)
+}
+
+const UNKNOWN_INSTANCE_MESSAGE: &str = "ds: error: no instance is named";
+const GONE_FOLDER_MESSAGE: &str = "the folder of this instance is gone; run ds prune";
+
+/// Which checkout a command acts on.
+#[derive(Debug)]
+pub enum Target {
+    /// The checkout to act on.
+    Checkout(Checkout),
+    /// The command was refused and said why; this is its exit code.
+    Refused(u8),
+}
+
+/// The checkout of the instance called `instance`, or the one that holds the
+/// current folder when no name is given. A name that no instance has, or whose
+/// folder is gone, is refused with a message on stderr.
+pub fn resolve_target(instance: Option<&str>) -> Result<Target, ToolError> {
+    let Some(name) = instance else {
+        return locate_checkout().map(Target::Checkout);
+    };
+    let machine = Machine::from_process()?;
+    let registry = machine.store.read()?;
+    let Some(record) = registry.instances.iter().find(|record| record.name == name) else {
+        eprintln!("{UNKNOWN_INSTANCE_MESSAGE} {name}; ds ls lists the instances");
+        return Ok(Target::Refused(exit_code::UNKNOWN_INSTANCE));
+    };
+    if !record.path.is_dir() {
+        eprintln!("ds: error: {name}: {GONE_FOLDER_MESSAGE}");
+        return Ok(Target::Refused(exit_code::ERROR));
+    }
+    let checkout = Checkout::locate(&record.path)?;
+    if normalize_path(&checkout.root) != normalize_path(&record.path) {
+        eprintln!("ds: error: {name}: {GONE_FOLDER_MESSAGE}");
+        return Ok(Target::Refused(exit_code::ERROR));
+    }
+    Ok(Target::Checkout(checkout))
+}
+
+/// The registered instance called `name`, or the exit code of the refusal
+/// (message printed) when there is none. For commands that need no checkout.
+pub fn find_instance_by_name(registry: &Registry, name: &str) -> Result<InstanceRecord, u8> {
+    registry
+        .instances
+        .iter()
+        .find(|record| record.name == name)
+        .cloned()
+        .ok_or_else(|| {
+            eprintln!("{UNKNOWN_INSTANCE_MESSAGE} {name}; ds ls lists the instances");
+            exit_code::UNKNOWN_INSTANCE
+        })
 }
 
 /// The environment of `instance` with every `[env]` value, for the processes

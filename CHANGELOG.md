@@ -10,7 +10,11 @@ All notable changes to devslot are written here for the people who use it. The f
 
 - `ds ls --json` gains a `capabilities` list and, per instance, `branch`, `app` (state, since, memory, failure), `sessions` (live Claude Code sessions with their id and title) and `other_listeners`; `ds ls` prints an `APP` column. The `SessionStart` hook records each session for it.
 
+- `--instance <name>` on `ds up`, `ds down`, `ds restart` and `ds logs`: act on a registered instance from any folder, for remote clients. Exit 4 for an unknown name, 5 for a port used by another program. The hook refuses `--instance` from agents; `ds ls --json` lists `"instance"` in `capabilities`.
+
 ### Changed
+
+- **Breaking:** `ds up` and `ds restart` exit 5 instead of 1 when a port of the instance is used by another program.
 
 - **Breaking:** `ds up` starts the `run` key in the background, in a systemd user unit, and returns, instead of running it in the foreground. The app survives the session, uses the tool versions of the project's `mise.toml`, and is stopped by `ds down`, `ds rm`, `ds prune` and the removal of its worktree. `ds up` no longer exits with the code of the app (126 and 127 are gone); without a systemd user manager it exits 7: use `ds up --no-run`. The environment of the caller no longer reaches the app: put its variables in `.env` or `[env]`.
 

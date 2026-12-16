@@ -21,11 +21,13 @@ const INTERNAL_SUBCOMMAND: &str = "internal";
 const WORKTREE_SUBCOMMAND: &str = "worktree";
 const WORKTREE_REMOVE_ACTION: &str = "rm";
 const COMMAND_SEPARATOR: &str = "--";
+const INSTANCE_OPTION: &str = "--instance";
+const INSTANCE_OPTION_PREFIX: &str = "--instance=";
 const COLOR_OPTION: &str = "--color";
 const COLOR_OPTION_PREFIX: &str = "--color=";
 
-/// Whether `command` runs `ds rm`, `ds prune`, `ds worktree rm` or any
-/// `ds hook` command (Claude Code runs the hooks itself, never through the
+/// Whether `command` runs `ds rm`, `ds prune`, `ds worktree rm`, any
+/// `ds hook` command, or any `ds` command with `--instance` (Claude Code runs the hooks itself, never through the
 /// Bash tool, so only an agent calling one by hand is blocked): `ds` as a whole word, at the
 /// start of the command or after a separator, a wrapper such as `sudo`,
 /// `env`, `timeout` or `xargs`, a variable assignment, a shell keyword, or a
@@ -129,6 +131,9 @@ fn is_destructive_words(words: &[String]) -> bool {
     if !is_ds_program(&words[start]) {
         return false;
     }
+    if has_instance_option(&words[start + 1..]) {
+        return true;
+    }
     let mut rest = words[start + 1..].iter().map(String::as_str);
     match subcommand_of(&mut rest) {
         Some(subcommand) if DESTRUCTIVE_SUBCOMMANDS.contains(&subcommand) => true,
@@ -137,6 +142,15 @@ fn is_destructive_words(words: &[String]) -> bool {
         Some(RUN_SUBCOMMAND) => is_destructive_words(&nested_command(rest)),
         _ => false,
     }
+}
+
+/// Whether the arguments of a `ds` command, up to a `--`, name `--instance`:
+/// it is for people and remote clients, an agent only acts on its own instance.
+fn has_instance_option(arguments: &[String]) -> bool {
+    arguments
+        .iter()
+        .take_while(|word| word.as_str() != COMMAND_SEPARATOR)
+        .any(|word| word == INSTANCE_OPTION || word.starts_with(INSTANCE_OPTION_PREFIX))
 }
 
 fn program_index(words: &[String]) -> Option<usize> {
@@ -190,6 +204,33 @@ mod tests {
     fn should_deny_ds_rm_and_ds_prune_when_they_stand_alone() {
         for command in ["ds rm", "ds rm --yes", "ds prune", "ds prune --yes"] {
             assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_deny_a_ds_command_with_the_instance_option() {
+        for command in [
+            "ds up --instance app-3f2a",
+            "ds down --instance=app-3f2a",
+            "ds --color never restart --instance app-3f2a",
+            "cd /tmp && ds logs -f --instance app-3f2a",
+            "timeout 5 ds up --no-wait --instance x",
+            "ds run -- ds up --instance x",
+            "bash -c 'ds up --instance x'",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_allow_the_instance_option_of_another_program() {
+        for command in [
+            "ds up",
+            "ds run -- other --instance x",
+            "ls --instance x",
+            "ds logs -n 20",
+        ] {
+            assert!(!is_destructive_ds_command(command), "{command}");
         }
     }
 
