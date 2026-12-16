@@ -16,11 +16,11 @@ Run several instances of the same dev stack on one machine: each checkout or wor
 - Data isolation: a mistake lets one instance wipe or read another instance's database.
 - Secrets: devslot reads `.env` files that hold credentials, and its output is read by agents and can end up in transcripts or logs. No `.env` value is ever printed.
 - Untrusted checkouts: `ds doctor` and the automatic registration hook run on repos the user may not have reviewed (fresh clones, agent sessions). Reading a repo must never run code from it.
-- Other work on the machine: devslot never stops or removes containers, volumes or compose projects it did not create for the current checkout. Removing a worktree (`ds worktree rm`, the `WorktreeRemove` hook) acts on that worktree's instance, stops only its processes, and refuses while another session or program uses the worktree, or when a closing session would delete uncommitted changes or commits found nowhere else. `ds worktree land` deletes a remote branch only when it is the branch of its own worktree and every condition of the [Worktrees](docs/worktrees.md#land-the-work-on-the-main-checkout) section holds: the remote branch of another worktree, or one pushed from elsewhere, is never deleted.
+- Other work on the machine: devslot never stops or removes containers, volumes or compose projects it did not create for the current checkout. The app it starts runs in one systemd user unit per instance, `devslot-app-<instance>.service`, and only `devslot-app-*` units are ever stopped. Removing a worktree (`ds worktree rm`, the `WorktreeRemove` hook) acts on that worktree's instance, stops only its app and processes, and refuses while another session or program uses the worktree, or when a closing session would delete uncommitted changes or commits found nowhere else. `ds worktree land` deletes a remote branch only when it is the branch of its own worktree and every condition of the [Worktrees](docs/worktrees.md#land-the-work-on-the-main-checkout) section holds: the remote branch of another worktree, or one pushed from elsewhere, is never deleted.
 
 **Non-goals.**
 - Production or remote deployment: devslot is a dev tool.
-- Services shared between instances and background processes. A host per instance (`<name>.localhost`) exists, opt-in through `[web] port`; named URLs through a proxy do not.
+- Services shared between instances. devslot starts the app in a systemd user unit and stops it, but it never stays resident and supervises nothing itself: restarting a crashed app is up to the project. A host per instance (`<name>.localhost`) exists, opt-in through `[web] port`; named URLs through a proxy do not.
 - Remapping ports written as literals in a compose file: they are reported, not managed.
 - Windows and macOS: the code stays portable, nothing is tested there.
 
@@ -28,13 +28,14 @@ Run several instances of the same dev stack on one machine: each checkout or wor
 - A repo works the same with or without devslot: after a clone or a `ds rm`, the default ports work.
 - The only write in a project is a delimited block at the end of `.env` (plus creating `.env` when it is missing), announced with the file path. devslot refuses to write into a `.env` that git does not ignore. The worktree hooks and `ds worktree rm` also create git worktrees (in the worktrees folder) and remove linked worktrees and their branches; a branch is deleted only when it is named like the worktree folder and merged.
 - `ds worktree land` is the one command that moves a branch of the main checkout: it runs `git merge --ff-only` there, so it updates that checkout's files and runs the repository's `post-merge` hook (the repository's own code, run by git). It never forces, stashes or resets. After the fast-forward it pushes the base (never forced; it runs the repository's `pre-push` hook, git's own code), unless `[land] push = false` or there is no remote, and it deletes the worktree's branch on the remote only when the base was pushed, that remote branch holds work of the branch and is merged into it, it is named like the worktree folder and no other local branch uses it. It refuses when the branch adds a path that already exists in the main checkout untracked or ignored, so it overwrites no file git does not track there.
+- The app of an instance belongs to the instance, not to the session that started it: it survives the session and stops with `ds down`, `ds rm`, `ds prune` or the removal of its worktree. It gets the tool versions of the project's `mise.toml` through the mise shims, whoever launched it, and a memory ceiling that a committed `devslot.toml` can never set.
 - One change to a project is recommended, never required: writing published ports as `${VAR:-default}`.
 - Integrations (Tunneler, proxies, process managers) are optional.
 
 
 ## Install
 
-Requires Linux x86_64, Docker with the Compose plugin and git. Download the package for your distribution from the [releases page](https://github.com/Sonny93/devslot/releases) (`<v>` is the version):
+Requires Linux x86_64, Docker with the Compose plugin, git and a systemd user manager (`systemctl --user`) to run the app; `ds up --no-run` needs none. Download the package for your distribution from the [releases page](https://github.com/Sonny93/devslot/releases) (`<v>` is the version):
 
 ```sh
 sudo apt install ./devslot_<v>_amd64.deb                  # Debian, Ubuntu
@@ -127,8 +128,8 @@ The plugin's skill gives Claude Code these rules. For other agents (Codex, Curso
 
 This repository runs several instances of its dev stack on one machine, one per checkout, through devslot (`ds`). Other agents work on the same machine.
 
-- Start the services with `ds up --no-run`. Plain `ds up` also runs the `run` key in the foreground and does not return: run it as a background command, only to get the app too. Run a command with the instance environment with `ds run -- <command>`.
-- Stop the app and the services with `ds down`: it also stops the processes this instance started earlier, even in another turn, and keeps the data.
+- `ds up` starts the services, then the app (the `run` key) in the background as a systemd unit, and returns: it waits for the web port to answer, up to 60 s, so give Bash an explicit timeout of 240000 ms; it exits 6 with the last log lines when the app fails to start. Start the services only with `ds up --no-run`. Read the app's output with `ds logs` (`-f` follows, `-n <lines>`), and apply a change of `devslot.toml`, `.env` or `[env]` with `ds restart`. When you hand the work back for review, leave the environment running. Run a command with the instance environment with `ds run -- <command>`.
+- Stop the app and the services with `ds down`: it stops the app's unit and every other process this instance started earlier, even in another turn, and keeps the data.
 - Read ports and URLs with `ds info --json`. Never guess or hardcode them: 3333, 5432 and 24678 are the defaults of other instances. When it has `app_url`, open that one (the instance's own host keeps cookies apart). When you give the user a URL of this instance, also give the `tunneler` command and link that `ds info --json` gives, when it has them (they open the instance from the user's computer). A service's own CLI runs with `ds run -- docker compose -f <dev compose> exec <service> <cli>`.
 - devslot never changes the project: when the app hardcodes a port or a URL or needs several processes, the project declares it in `devslot.toml` (`run`, `[ports] extra`, `[env]`, `[web] port`); `ds doctor` says what to change (see [Make a project work with devslot](https://github.com/Sonny93/devslot/blob/main/docs/project-setup.md)). Never work around it by running on the default ports.
 - Reset the data with `ds reset` (everything) or `ds reset <service>`.

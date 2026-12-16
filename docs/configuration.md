@@ -5,7 +5,7 @@ Reference of the configuration files of devslot. Priority: `devslot.local.toml`,
 `devslot.toml` at the repository root (committed or not), overridden on your machine by `devslot.local.toml` (ignored by git):
 
 ```toml
-# App command, run by ds up (not ds up --no-run) in the foreground after the services.
+# App command, started by ds up (not ds up --no-run) in the background after the services.
 run = "node ace serve --hmr"
 
 [compose]
@@ -28,6 +28,9 @@ enabled = true             # false: nothing is written to .env
 
 [land]
 push = true                # false: ds worktree land fast-forwards locally and pushes nothing (pull request or protected branch)
+
+[app]
+memory_max = "2G"           # devslot.local.toml only: the memory ceiling of this app
 ```
 
 ## Per-instance host and `[web] port`
@@ -67,6 +70,19 @@ host = "vega"       # the SSH alias of this server on your computer; absent mean
 ```
 
 The registry of the machine is `~/.local/state/devslot/registry.toml`. `XDG_CONFIG_HOME` moves the global config (`devslot/config.toml`, default `~/.config`) and `XDG_STATE_HOME` moves the registry (`devslot/registry.toml`, default `~/.local/state`).
+
+## The app: memory and `PATH`
+
+The global config has an `[app]` table for the apps that `ds up` starts:
+
+```toml
+[app]
+memory_max = "25%"        # ceiling of one app (default 25%)
+memory_max_total = "60%"  # ceiling of all apps together (default 60%)
+path = ["~/.local/share/mise/shims", "~/.local/bin"]   # replaces the default PATH of the app
+```
+
+A memory value is a percentage (`25%`) or a size (`2G`, `512M`). `devslot.local.toml` may set `[app] memory_max` for one checkout; `devslot.toml` may not, because it comes with the repository and would let it choose how much memory it takes: `ds up` refuses the file and names the key. `path` entries are absolute or start with `~/`. Without `path`, the app gets the existing mise and asdf shims directories, `~/.local/bin`, then the `PATH` of the systemd user manager: see [The app](commands.md#the-app).
 
 ## Open an instance from your computer (Tunneler)
 

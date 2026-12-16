@@ -46,6 +46,7 @@ mod agent_rules_tests {
     const NEXT_SECTION_HEADING: &str = "\n```\n\n## ";
     const DELETING_COMMANDS: [&str; 3] = ["ds rm", "ds prune", "ds worktree rm"];
     const STARTING_COMMAND: &str = "ds up --no-run";
+    const APP_COMMANDS: [&str; 2] = ["ds logs", "ds restart"];
     const LANDING_COMMAND: &str = "ds worktree land";
     const EXITING_TOOL: &str = "ExitWorktree";
     const TUNNELER_COMMAND: &str = "tunneler";
@@ -76,6 +77,7 @@ mod agent_rules_tests {
     fn should_name_the_same_commands_in_the_four_copies_of_the_agent_rules() {
         let all_commands = [STARTING_COMMAND, LANDING_COMMAND]
             .into_iter()
+            .chain(APP_COMMANDS)
             .chain(DELETING_COMMANDS)
             .collect::<Vec<_>>();
         let mut problems = missing(

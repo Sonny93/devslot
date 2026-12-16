@@ -9,8 +9,8 @@ devslot gives each checkout or worktree of a project its own slot of ports and i
 
 ## Rules
 
-- Start the services with `ds up --no-run`. Plain `ds up` then runs the `run` key of `devslot.toml` in the foreground and does not return: use it only as a background command, when you also want the app. To run a command with the instance environment, use `ds run -- <command>`.
-- Stop the app and the services with `ds down`: it also stops the processes this instance started earlier, even in another turn, and keeps the data.
+- `ds up` starts the services, then the app (the `run` key of `devslot.toml`) in the background as a systemd unit, and returns: it waits for the web port to answer, up to 60 s, so give Bash an explicit timeout of 240000 ms; it exits 6 with the last log lines when the app fails to start. Start the services only with `ds up --no-run`. Read the app's output with `ds logs` (`-f` follows, `-n <lines>`), and apply a change of `devslot.toml`, `.env` or `[env]` with `ds restart`. When you hand the work back for review, leave the environment running. To run a command with the instance environment, use `ds run -- <command>`.
+- Stop the app and the services with `ds down`: it stops the app's unit and every other process this instance started earlier, even in another turn, and keeps the data.
 - Read ports and URLs with `ds info --json`. Never guess or hardcode them: 3333, 5432 and 24678 are the defaults of other instances.
 - Reset the data with `ds reset` (everything) or `ds reset <service>` (one service). It deletes the data and starts the services again.
 - Never run `ds rm`, `ds prune`, `ds worktree rm`, `docker compose down -v`, `docker volume rm` or remove containers by hand: that can delete another agent's data. Ask the user when something has to be removed.
