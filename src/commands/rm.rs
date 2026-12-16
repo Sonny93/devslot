@@ -66,7 +66,17 @@ fn remove_registered(
     if !delete_data(&DockerRunner::from_environment(), &instance.name)? {
         return Ok(exit_code::ERROR);
     }
-    Ok(finish_registered(checkout, machine, instance))
+    let code = finish_registered(checkout, machine, instance);
+    stop_app_started_again(&units, &instance.name);
+    Ok(code)
+}
+
+/// A `ds up` that ran while the data was deleted may have started the app
+/// again; once the entry is forgotten `launch-app` refuses, so this stop is final.
+fn stop_app_started_again(units: &dyn UnitManager, name: &str) {
+    if let Err(error) = stop_app(units, Path::new(SYSTEM_CGROUP_ROOT), name) {
+        eprintln!("ds: warning: the app of {name} runs again and could not be stopped ({error})");
+    }
 }
 
 /// Stops the app of the instance before its entry is forgotten: no app

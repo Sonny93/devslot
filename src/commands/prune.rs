@@ -50,7 +50,11 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
     let units = SystemdUserManager::new();
     let listed_units = listed_app_units(&units);
     let registry = machine.store.read()?;
-    let orphan_units = orphan_units_of(listed_units, &registry);
+    let orphan_units = if machine.paths.registry_file.is_file() {
+        orphan_units_of(listed_units, &registry)
+    } else {
+        Vec::new()
+    };
     let gone_instances: Vec<InstanceRecord> = registry
         .instances
         .iter()
@@ -67,7 +71,7 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
         return Ok(exit_code::SUCCESS);
     }
     list_gone(&gone_instances, &gone_paths, &orphan_units);
-    if let Some(code) = refuse_unless_confirmed(&gone_instances, policy) {
+    if let Some(code) = refuse_unless_confirmed(&gone_instances, &orphan_units, policy) {
         return Ok(code);
     }
     let runner = DockerRunner::from_environment();
@@ -161,13 +165,18 @@ pub fn stop_orphan_units(units: &dyn UnitManager, orphans: &[String]) -> usize {
     failures
 }
 
-fn refuse_unless_confirmed(instances: &[InstanceRecord], policy: ConfirmationPolicy) -> Option<u8> {
-    if instances.is_empty() {
+fn refuse_unless_confirmed(
+    instances: &[InstanceRecord],
+    orphan_units: &[String],
+    policy: ConfirmationPolicy,
+) -> Option<u8> {
+    if instances.is_empty() && orphan_units.is_empty() {
         return None;
     }
     let prompt = format!(
-        "Delete the containers and volumes of these {} instances and forget them? [y/N] ",
-        instances.len()
+        "Delete the containers and volumes of {} instances, forget them and stop {} apps no instance owns? [y/N] ",
+        instances.len(),
+        orphan_units.len()
     );
     exit_code_unless_confirmed(COMMAND_NAME, policy, &prompt)
 }

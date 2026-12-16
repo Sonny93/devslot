@@ -1472,6 +1472,42 @@ fn should_stop_the_apps_of_gone_instances_and_of_no_instance_when_prune_runs() {
 }
 
 #[test]
+fn should_keep_the_app_of_no_instance_when_prune_has_no_terminal_and_no_yes() {
+    let (alive, _gone) = two_registered_projects();
+    alive
+        .machine()
+        .put_unit("devslot-app-nobody-0000.service", "active");
+
+    alive.run(&["prune"]);
+
+    assert_eq!(
+        alive.machine().systemd_units(),
+        vec![(
+            "devslot-app-nobody-0000.service".to_owned(),
+            "active".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn should_keep_every_app_when_prune_runs_with_a_registry_that_does_not_exist() {
+    let project = git_project();
+    project
+        .machine()
+        .put_unit("devslot-app-elsewhere-0000.service", "active");
+
+    project.run(&["prune", "--yes"]);
+
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(
+            "devslot-app-elsewhere-0000.service".to_owned(),
+            "active".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn should_say_there_is_nothing_to_prune_when_every_folder_exists() {
     let (alive, _gone) = two_registered_projects();
 
