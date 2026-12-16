@@ -291,3 +291,57 @@ fn should_write_no_lease_when_ds_run_is_started_by_a_session_in_the_main_checkou
             .exists()
     );
 }
+
+#[test]
+fn should_name_a_live_session_with_its_id_and_title_in_ds_ls_when_it_was_recorded_at_start() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let linked = Project::linked_at(&sandbox.main, &path);
+    assert_eq!(linked.run(&["run", "--", "true"]).status, 0);
+    let input = json!({
+        "session_id": "sess_42",
+        "session_title": "Refonte des tunnels",
+        "hook_event_name": "SessionStart",
+        "cwd": path,
+    })
+    .to_string();
+    let session = linked.spawn_hook_under_session(
+        &sandbox.fake_program(SHELL_PROGRAM),
+        "session-start",
+        &input,
+    );
+    assert_comm_is_claude(session.id());
+    let records = sandbox.main.machine().state_directory().join("sessions");
+    wait_until_listed(&records);
+
+    let listed = linked.run(&["ls", "--json"]);
+    kill(session);
+
+    assert_eq!(listed.status, 0, "{}", listed.stderr);
+    let report: serde_json::Value = serde_json::from_str(&listed.stdout).unwrap();
+    let instance = report["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|instance| instance["path"] == path.to_str().unwrap())
+        .unwrap();
+    let sessions = instance["sessions"].as_array().unwrap();
+    assert!(
+        sessions.contains(&json!({"id": "sess_42", "title": "Refonte des tunnels"})),
+        "{sessions:?}"
+    );
+}
+
+fn wait_until_listed(folder: &Path) {
+    let started = Instant::now();
+    while started.elapsed() < COMM_WAIT_LIMIT {
+        if std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()) {
+            return;
+        }
+        std::thread::sleep(COMM_POLL_INTERVAL);
+    }
+    panic!(
+        "the session start hook wrote no record in {}",
+        folder.display()
+    );
+}

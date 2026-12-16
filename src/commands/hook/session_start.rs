@@ -18,10 +18,12 @@ use crate::commands::machine::Machine;
 use crate::deadline::Deadline;
 use crate::git_worktree::list_worktrees;
 use crate::global_config::{GlobalConfig, home_from_environment};
+use crate::instance_processes::{claude_pid_from_environment, current_session, is_session_alive};
 use crate::kept_worktrees;
 use crate::project_config::ProjectConfig;
 use crate::report::RegisteredInfo;
 use crate::services_state::ServicesState;
+use crate::session_records::{self, SessionRecord};
 use crate::tunneler::{TunnelerHost, TunnelerSetting};
 use crate::worktree_guard::{GuardStatus, guard_status};
 
@@ -75,6 +77,10 @@ impl BuildKind {
 #[derive(Debug, Deserialize)]
 struct SessionStartInput {
     cwd: PathBuf,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    session_title: Option<String>,
 }
 
 /// Reads the hook input from stdin and prints what the agent should know.
@@ -93,6 +99,9 @@ pub fn run_session_start() -> Result<u8, HookFailure> {
                 .map(Path::new),
         ),
     );
+    if let Ok(machine) = &machine {
+        record_session(machine.paths.state_directory(), &input);
+    }
     let tunneler_host = tunneler_host_of(&global);
     let info = machine
         .as_ref()
@@ -102,6 +111,21 @@ pub fn run_session_start() -> Result<u8, HookFailure> {
         write_stdout(&text)?;
     }
     Ok(exit_code::SUCCESS)
+}
+
+/// Records the session for `ds ls`. Silent on failure: a session that cannot
+/// be named is still a session.
+fn record_session(state_directory: &Path, input: &SessionStartInput) {
+    let Some(session) = current_session(claude_pid_from_environment()) else {
+        return;
+    };
+    let record = SessionRecord {
+        session,
+        id: input.session_id.clone(),
+        title: input.session_title.clone(),
+        cwd: input.cwd.clone(),
+    };
+    let _ = session_records::write(state_directory, &record, &is_session_alive);
 }
 
 fn load_global_config(machine: &Result<Machine, String>) -> Result<GlobalConfig, String> {

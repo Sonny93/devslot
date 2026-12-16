@@ -15,12 +15,22 @@ const LISTEN_STATE: &str = "0A";
 const TCP_TABLES: [&str; 2] = ["net/tcp", "net/tcp6"];
 const LOCAL_ADDRESS_COLUMN: usize = 1;
 const STATE_COLUMN: usize = 3;
+const UID_COLUMN: usize = 7;
 const INODE_COLUMN: usize = 9;
 const UID_PREFIX: &str = "Uid:";
 const DEAD_STATES: [char; 2] = ['Z', 'X'];
 /// Fields 6 to 21 of `stat` sit between the process group (field 5) and the
 /// start time (field 22): 16 tokens to skip.
 const START_TIME_TOKENS_AFTER_GROUP: usize = 16;
+
+/// A TCP socket in the listen state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListeningSocket {
+    /// The local port.
+    pub port: u16,
+    /// The socket inode, which the `fd` links of the holder name.
+    pub inode: u64,
+}
 
 /// What `/proc/<pid>/stat` says about the family of a process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +149,30 @@ impl ProcRoot {
             .collect()
     }
 
+    /// The sockets that listen on TCP on one of `ports`, IPv4 or IPv6, opened
+    /// by the user `uid` (the `uid` column of the kernel table).
+    pub fn listening_sockets(&self, ports: &[u16], uid: u32) -> Vec<ListeningSocket> {
+        TCP_TABLES
+            .iter()
+            .filter_map(|table| std::fs::read_to_string(self.path.join(table)).ok())
+            .flat_map(|text| parse_listening_sockets(&text, ports, uid))
+            .collect()
+    }
+
+    /// The sockets of `inodes` that `pid` holds; empty when its `fd` folder
+    /// cannot be read (another user's process).
+    pub fn held_sockets(&self, pid: i32, inodes: &HashSet<u64>) -> HashSet<u64> {
+        let Ok(entries) = std::fs::read_dir(self.process_file(pid, "fd")) else {
+            return HashSet::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .filter_map(|link| socket_inode(link.as_os_str().as_bytes()))
+            .filter(|inode| inodes.contains(inode))
+            .collect()
+    }
+
     /// Whether `pid` holds one of the sockets `inodes`.
     pub fn holds_socket(&self, pid: i32, inodes: &HashSet<u64>) -> bool {
         if inodes.is_empty() {
@@ -189,6 +223,21 @@ fn parse_listening_inodes(text: &str, ports: &[u16]) -> Vec<u64> {
 }
 
 fn listening_inode(line: &str, ports: &[u16]) -> Option<u64> {
+    listening_socket(line, ports).map(|(socket, _)| socket.inode)
+}
+
+fn parse_listening_sockets(text: &str, ports: &[u16], uid: u32) -> Vec<ListeningSocket> {
+    text.lines()
+        .skip(1)
+        .filter_map(|line| listening_socket(line, ports))
+        .filter(|(_, owner)| *owner == uid)
+        .map(|(socket, _)| socket)
+        .collect()
+}
+
+/// The listening socket a line of the kernel table describes when its port is
+/// one of `ports`, with the uid that owns it.
+fn listening_socket(line: &str, ports: &[u16]) -> Option<(ListeningSocket, u32)> {
     let columns: Vec<&str> = line.split_whitespace().collect();
     if *columns.get(STATE_COLUMN)? != LISTEN_STATE {
         return None;
@@ -198,7 +247,9 @@ fn listening_inode(line: &str, ports: &[u16]) -> Option<u64> {
     if !ports.contains(&port) {
         return None;
     }
-    columns.get(INODE_COLUMN)?.parse().ok()
+    let inode = columns.get(INODE_COLUMN)?.parse().ok()?;
+    let uid = columns.get(UID_COLUMN)?.parse().ok()?;
+    Some((ListeningSocket { port, inode }, uid))
 }
 
 #[cfg(test)]
@@ -288,6 +339,25 @@ mod tests {
         let inodes = parse_listening_inodes(&text, &[0x4E20, 0x4E22]);
 
         assert_eq!(inodes, vec![111, 444]);
+    }
+
+    #[test]
+    fn should_keep_only_the_listeners_of_the_wanted_user() {
+        let other_user = line("0100007F:4E20", "0A", 222).replace(" 1000 ", " 1001 ");
+        let text = [
+            TCP_HEADER.to_owned(),
+            line("0100007F:4E20", "0A", 111),
+            other_user,
+        ]
+        .join("\n");
+
+        assert_eq!(
+            parse_listening_sockets(&text, &[0x4E20], 1000),
+            vec![ListeningSocket {
+                port: 0x4E20,
+                inode: 111
+            }]
+        );
     }
 
     #[test]

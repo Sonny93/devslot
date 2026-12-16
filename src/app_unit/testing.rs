@@ -4,7 +4,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use super::{ActiveState, StartOutcome, UnitError, UnitManager, UnitSpec, UnitState, is_app_unit};
+use super::{
+    ActiveState, StartOutcome, UnitDetails, UnitError, UnitManager, UnitSpec, UnitState,
+    is_app_unit,
+};
+
+/// The since, memory and exit status of a fake unit.
+type ExtraDetails = (Option<u64>, Option<u64>, Option<i32>);
 
 /// Units held in memory; every call is recorded in order.
 pub struct FakeUnits {
@@ -18,6 +24,8 @@ pub struct FakeUnits {
     first_failing_stop: Cell<Option<u32>>,
     unit_started_again_after_first_stop: RefCell<Option<String>>,
     logs: RefCell<String>,
+    extras: RefCell<BTreeMap<String, ExtraDetails>>,
+    is_details_failing: Cell<bool>,
 }
 
 impl Default for FakeUnits {
@@ -33,6 +41,8 @@ impl Default for FakeUnits {
             first_failing_stop: Cell::new(None),
             unit_started_again_after_first_stop: RefCell::default(),
             logs: RefCell::default(),
+            extras: RefCell::default(),
+            is_details_failing: Cell::new(false),
         }
     }
 }
@@ -56,6 +66,36 @@ impl FakeUnits {
     #[must_use]
     pub fn with_failed(self, unit: &str) -> Self {
         self.insert(unit, ActiveState::Failed, "exit-code");
+        self
+    }
+
+    /// A unit in the state `active` that ended with `result`.
+    #[must_use]
+    pub fn with_unit(self, unit: &str, active: ActiveState, result: &str) -> Self {
+        self.insert(unit, active, result);
+        self
+    }
+
+    /// What `details` adds to the state of `unit`: when it changed state, its
+    /// memory and the exit status of its main process.
+    #[must_use]
+    pub fn with_details(
+        self,
+        unit: &str,
+        since: Option<u64>,
+        memory_bytes: Option<u64>,
+        exit_status: Option<i32>,
+    ) -> Self {
+        self.extras
+            .borrow_mut()
+            .insert(unit.to_owned(), (since, memory_bytes, exit_status));
+        self
+    }
+
+    /// Makes `details` fail, as a user manager that does not answer.
+    #[must_use]
+    pub fn with_failing_details(self) -> Self {
+        self.is_details_failing.set(true);
         self
     }
 
@@ -148,6 +188,32 @@ impl UnitManager for FakeUnits {
             .get(unit)
             .cloned()
             .unwrap_or_else(UnitState::absent))
+    }
+
+    fn details(&self, units: &[String]) -> Result<Vec<UnitDetails>, UnitError> {
+        self.record("details", &units.join(" "));
+        if self.is_details_failing.get() {
+            return Err(UnitError::Command {
+                program: "systemctl",
+                message: "did not answer in time".to_owned(),
+            });
+        }
+        Ok(units
+            .iter()
+            .map(|unit| {
+                let Some(state) = self.units.borrow().get(unit).cloned() else {
+                    return UnitDetails::absent();
+                };
+                let (since, memory_bytes, exit_status) =
+                    self.extras.borrow().get(unit).copied().unwrap_or_default();
+                UnitDetails {
+                    state,
+                    since,
+                    memory_bytes,
+                    exit_status,
+                }
+            })
+            .collect())
     }
 
     fn stop(&self, unit: &str) -> Result<(), UnitError> {

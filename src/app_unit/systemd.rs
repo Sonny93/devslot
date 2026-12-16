@@ -8,7 +8,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::{
-    ActiveState, SLICE, StartOutcome, UnitError, UnitManager, UnitSpec, UnitState, is_app_unit,
+    ActiveState, SLICE, StartOutcome, UnitDetails, UnitError, UnitManager, UnitSpec, UnitState,
+    is_app_unit,
 };
 use crate::process::{CaptureFailure, CapturedOutput, capture_with_timeout};
 
@@ -28,11 +29,23 @@ const BUS_ADDRESS_VARIABLE: &str = "DBUS_SESSION_BUS_ADDRESS";
 const FALLBACK_RUNTIME_PARENT: &str = "/run/user";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
+const LISTING_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT_SECONDS: &str = "10";
 const ALREADY_LOADED_MESSAGE: &str = "already loaded";
 const NOT_LOADED_MESSAGE: &str = "not loaded";
 const STATE_PROPERTIES: [&str; 4] = ["LoadState", "ActiveState", "SubState", "Result"];
+const DETAIL_PROPERTIES: [&str; 8] = [
+    "Id",
+    "LoadState",
+    "ActiveState",
+    "SubState",
+    "Result",
+    "StateChangeTimestamp",
+    "MemoryCurrent",
+    "ExecMainStatus",
+];
+const UNSET_MEMORY: u64 = u64::MAX;
 
 /// `$VARIABLE` when set and not empty, else `default`.
 pub fn program_from(variable: &str, default: &str) -> OsString {
@@ -194,6 +207,31 @@ impl UnitManager for SystemdUserManager {
         Ok(parse_state(&String::from_utf8_lossy(&output.stdout)))
     }
 
+    fn details(&self, units: &[String]) -> Result<Vec<UnitDetails>, UnitError> {
+        if units.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut arguments = vec!["show", "--timestamp=unix"];
+        let properties: Vec<String> = DETAIL_PROPERTIES
+            .iter()
+            .map(|property| format!("--property={property}"))
+            .collect();
+        arguments.extend(properties.iter().map(String::as_str));
+        arguments.extend(units.iter().map(String::as_str));
+        let command = Self::systemctl(&arguments);
+        let output = Self::run_within(SYSTEMCTL, command, LISTING_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(UnitError::Command {
+                program: SYSTEMCTL,
+                message: first_line_of(&output.stderr),
+            });
+        }
+        Ok(parse_details(
+            &String::from_utf8_lossy(&output.stdout),
+            units,
+        ))
+    }
+
     fn stop(&self, unit: &str) -> Result<(), UnitError> {
         if !self.state(unit)?.is_loaded {
             return Ok(());
@@ -259,12 +297,56 @@ impl UnitManager for SystemdUserManager {
     }
 }
 
+fn value_of<'a>(text: &'a str, name: &str) -> &'a str {
+    text.lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+        .unwrap_or_default()
+}
+
+/// The details of `units` from the output of `systemctl show` with several
+/// units: one block per unit, found by its `Id`. A unit without a block is absent.
+fn parse_details(text: &str, units: &[String]) -> Vec<UnitDetails> {
+    let blocks: Vec<&str> = text.split("\n\n").collect();
+    units
+        .iter()
+        .map(|unit| {
+            blocks
+                .iter()
+                .find(|block| value_of(block, "Id") == unit)
+                .map_or_else(UnitDetails::absent, |block| parse_block(block))
+        })
+        .collect()
+}
+
+fn parse_block(block: &str) -> UnitDetails {
+    let state = parse_state(block);
+    let is_loaded = state.is_loaded;
+    UnitDetails {
+        state,
+        since: is_loaded
+            .then(|| parse_unix_timestamp(value_of(block, "StateChangeTimestamp")))
+            .flatten(),
+        memory_bytes: value_of(block, "MemoryCurrent")
+            .parse()
+            .ok()
+            .filter(|bytes| *bytes != UNSET_MEMORY),
+        exit_status: value_of(block, "ExecMainStatus").parse().ok(),
+    }
+}
+
+/// `@1765856000` (`--timestamp=unix`) as seconds; anything else is `None`.
+fn parse_unix_timestamp(text: &str) -> Option<u64> {
+    let seconds = text.strip_prefix('@')?;
+    seconds
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+        .filter(|seconds| *seconds > 0)
+}
+
 fn parse_state(text: &str) -> UnitState {
-    let value_of = |name: &str| {
-        text.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .unwrap_or_default()
-    };
+    let value_of = |name: &str| value_of(text, name);
     UnitState {
         is_loaded: value_of("LoadState") == "loaded",
         active: match value_of("ActiveState") {
@@ -281,6 +363,72 @@ fn parse_state(text: &str) -> UnitState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn block(unit: &str, active: &str, result: &str, extra: &str) -> String {
+        format!(
+            "Id={unit}\nLoadState=loaded\nActiveState={active}\nSubState=x\nResult={result}\n{extra}"
+        )
+    }
+
+    #[test]
+    fn should_read_the_details_of_each_unit_by_its_id() {
+        let text = format!(
+            "{}\n\n{}\n",
+            block(
+                "devslot-app-a.service",
+                "active",
+                "success",
+                "StateChangeTimestamp=@1765856000\nMemoryCurrent=38797312\nExecMainStatus=0\n"
+            ),
+            block(
+                "devslot-app-b.service",
+                "failed",
+                "exit-code",
+                "StateChangeTimestamp=@1765856100\nMemoryCurrent=[not set]\nExecMainStatus=3\n"
+            ),
+        );
+        let units = [
+            "devslot-app-b.service".to_owned(),
+            "devslot-app-a.service".to_owned(),
+        ];
+
+        let details = parse_details(&text, &units);
+
+        assert_eq!(details[0].exit_status, Some(3));
+        assert_eq!(details[0].memory_bytes, None);
+        assert!(details[0].state.is_failed());
+        assert_eq!(details[1].since, Some(1_765_856_000));
+        assert_eq!(details[1].memory_bytes, Some(38_797_312));
+    }
+
+    #[test]
+    fn should_read_a_unit_without_a_block_or_not_loaded_as_absent() {
+        let text = "Id=devslot-app-a.service\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\nStateChangeTimestamp=\nMemoryCurrent=[not set]\nExecMainStatus=0\n";
+        let units = [
+            "devslot-app-a.service".to_owned(),
+            "devslot-app-z.service".to_owned(),
+        ];
+
+        let details = parse_details(text, &units);
+
+        assert_eq!(details[0].since, None);
+        assert_eq!(details[1], UnitDetails::absent());
+    }
+
+    #[test]
+    fn should_read_a_memory_that_systemd_reports_as_unset_as_unknown() {
+        let text = block(
+            "u.service",
+            "active",
+            "success",
+            "MemoryCurrent=18446744073709551615\n",
+        );
+
+        assert_eq!(
+            parse_details(&text, &["u.service".to_owned()])[0].memory_bytes,
+            None
+        );
+    }
 
     #[test]
     fn should_read_a_running_unit() {

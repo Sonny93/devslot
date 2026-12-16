@@ -7,6 +7,14 @@
 - Otherwise the link is the long form `tunneler://devslot/<host>/<instance>`. There is no setting to choose the form.
 - `ds ls --json` does not carry the link.
 
+## The listing
+
+- `ds ls --json` stays version 1 and only grows: a client ignores the keys and the `capabilities` it does not know.
+- `app` is omitted when the checkout has no `run` key, `null` when systemd could not answer, and `stopped` with `since: null` when systemd does not hold the unit (after a reboot).
+- `starting` means the unit is active and nothing of it listens on the configured web port yet.
+- `sessions` never proves a worktree is free: a session started without the hook or the plugin is seen only through its process, or not at all. The title is the one at the start of the session.
+- `ds ls` runs no `git` and no `claude`: the branch is read from `HEAD`, regular files only, 1 KiB at most.
+
 ## The app
 
 - The app belongs to the instance, not to the session that started it: it survives the session, and `ds up` from another session finds it running.

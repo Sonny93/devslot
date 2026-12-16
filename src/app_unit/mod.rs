@@ -150,6 +150,33 @@ impl UnitState {
     }
 }
 
+/// What systemd says about a unit, for `ds ls`: its state with when it last
+/// changed and what it holds in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitDetails {
+    /// The state of the unit.
+    pub state: UnitState,
+    /// When the unit last changed state, in seconds since the Unix epoch;
+    /// `None` when systemd does not hold the unit.
+    pub since: Option<u64>,
+    /// The memory the unit holds; `None` when systemd does not tell.
+    pub memory_bytes: Option<u64>,
+    /// The exit status of the main process, when it exited.
+    pub exit_status: Option<i32>,
+}
+
+impl UnitDetails {
+    /// A unit systemd does not hold.
+    pub fn absent() -> Self {
+        Self {
+            state: UnitState::absent(),
+            since: None,
+            memory_bytes: None,
+            exit_status: None,
+        }
+    }
+}
+
 /// How starting a unit ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartOutcome {
@@ -182,6 +209,10 @@ pub trait UnitManager {
 
     /// The state of `unit`; absent when systemd does not hold it.
     fn state(&self, unit: &str) -> Result<UnitState, UnitError>;
+
+    /// The details of `units`, in the same order, from one question to systemd.
+    /// A unit systemd does not hold is absent, not an error.
+    fn details(&self, units: &[String]) -> Result<Vec<UnitDetails>, UnitError>;
 
     /// Stops `unit` when it is loaded, then clears its failed mark, so a
     /// normal stop never reads as a crash. Nothing to do when it is absent.

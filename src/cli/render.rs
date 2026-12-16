@@ -192,7 +192,7 @@ pub fn render_kept_worktrees(kept: &[KeptWorktree]) -> String {
 }
 
 fn render_instance_table(report: &ListReport) -> String {
-    let header = ["NAME", "SLOT", "SERVICES", "PATH"].map(str::to_owned);
+    let header = ["NAME", "SLOT", "SERVICES", "APP", "PATH"].map(str::to_owned);
     let rows = report
         .instances
         .iter()
@@ -206,6 +206,7 @@ fn render_instance_table(report: &ListReport) -> String {
                 instance.name.clone(),
                 instance.slot.to_string(),
                 services.to_owned(),
+                instance.app.word().to_owned(),
                 instance.path.clone(),
             ]
         })
@@ -535,6 +536,10 @@ mod tests {
             host: format!("{name}.localhost"),
             app_url: None,
             services_running,
+            branch: None,
+            app: crate::report::AppField::Absent,
+            sessions: Vec::new(),
+            other_listeners: Vec::new(),
             ports: registered_info().ports,
         }
     }
@@ -543,6 +548,7 @@ mod tests {
     fn should_render_the_table_the_ports_and_the_opted_out_paths_when_listing() {
         let report = ListReport {
             version: 1,
+            capabilities: Vec::new(),
             shared: Vec::new(),
             instances: vec![listed("app-3f2a", Some(true)), listed("web-9b1c", None)],
         };
@@ -550,9 +556,9 @@ mod tests {
         let text = render_list_text(&report, &["/work/old".to_owned()]);
 
         assert!(text.starts_with(
-            "  NAME      SLOT  SERVICES  PATH\n\
-             \x20 app-3f2a  1     running   /work/app-3f2a\n\
-             \x20 web-9b1c  1     unknown   /work/web-9b1c\n\
+            "  NAME      SLOT  SERVICES  APP  PATH\n\
+             \x20 app-3f2a  1     running   -    /work/app-3f2a\n\
+             \x20 web-9b1c  1     unknown   -    /work/web-9b1c\n\
              \nPorts of app-3f2a\n"
         ));
         assert!(text.contains("\nPorts of web-9b1c\n"));
@@ -599,6 +605,7 @@ mod tests {
     fn should_say_that_nothing_is_registered_when_listing_an_empty_machine() {
         let report = ListReport {
             version: 1,
+            capabilities: Vec::new(),
             shared: Vec::new(),
             instances: Vec::new(),
         };
@@ -613,6 +620,7 @@ mod tests {
     fn should_say_not_running_when_docker_reports_no_container_of_the_instance() {
         let report = ListReport {
             version: 1,
+            capabilities: Vec::new(),
             shared: Vec::new(),
             instances: vec![listed("app-3f2a", Some(false))],
         };

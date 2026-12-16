@@ -215,7 +215,8 @@ fn no_follow_flag() -> i32 {
     i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or_default()
 }
 
-fn safe_session_id(candidate: &str) -> Option<&str> {
+/// `candidate` when it is short and made of letters, digits, `-` and `_`.
+pub fn safe_session_id(candidate: &str) -> Option<&str> {
     let is_safe = !candidate.is_empty()
         && candidate.len() <= MAX_SESSION_ID_LENGTH
         && candidate

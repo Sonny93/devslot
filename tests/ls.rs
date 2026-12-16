@@ -307,7 +307,9 @@ fn should_list_the_allocated_ports_when_the_folder_of_an_instance_was_deleted() 
 
     let report = list_json(&machines.first);
 
-    assert_eq!(listed(&report, &second_name), listed(&before, &second_name));
+    let mut expected = listed(&before, &second_name).clone();
+    expected["branch"] = Value::Null;
+    assert_eq!(listed(&report, &second_name), &expected);
 }
 
 #[test]

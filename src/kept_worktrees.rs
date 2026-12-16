@@ -160,6 +160,18 @@ pub fn utc_date(moment: SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// `seconds` since the Unix epoch as an RFC 3339 UTC date, `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn utc_timestamp(seconds: u64) -> String {
+    let (year, month, day) = civil_from_days(seconds / SECONDS_PER_DAY);
+    let second_of_day = seconds % SECONDS_PER_DAY;
+    let (hour, minute, second) = (
+        second_of_day / 3_600,
+        second_of_day % 3_600 / 60,
+        second_of_day % 60,
+    );
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 /// The proleptic Gregorian date of a number of days since 1970-01-01.
 fn civil_from_days(days_since_epoch: u64) -> (u64, u64, u64) {
     const DAYS_PER_ERA: u64 = 146_097;
@@ -188,6 +200,13 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+
+    #[test]
+    fn should_write_a_unix_time_as_an_rfc_3339_utc_date() {
+        assert_eq!(utc_timestamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc_timestamp(1_765_856_000), "2025-12-16T03:33:20Z");
+        assert_eq!(utc_timestamp(1_709_251_199), "2024-02-29T23:59:59Z");
+    }
 
     fn moment(seconds: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(seconds)

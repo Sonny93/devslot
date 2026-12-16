@@ -115,7 +115,8 @@ pub fn app_url(instance: &InstanceRecord, ports: &[EffectivePort]) -> Option<Str
         .and_then(|port| url_of(instance, port))
 }
 
-fn is_app_port(instance: &InstanceRecord, port: &EffectivePort) -> bool {
+/// Whether `port` is the web port the app of `instance` listens on.
+pub fn is_app_port(instance: &InstanceRecord, port: &EffectivePort) -> bool {
     port.detail.kind == PortKind::Web
         && instance.web_port_variable.as_deref() == Some(port.variable.as_str())
 }

@@ -9,9 +9,11 @@
 
 pub mod allocation;
 pub mod analysis;
+pub mod app_status;
 pub mod app_unit;
 pub mod auto_scope;
 pub mod block_entries;
+pub mod branch;
 pub mod checkout;
 pub mod checks;
 pub mod cli;
@@ -32,6 +34,7 @@ pub mod global_config;
 pub mod host_label;
 pub mod instance_name;
 pub mod instance_processes;
+pub mod instance_sessions;
 pub mod kept_worktrees;
 pub mod paths;
 pub mod port_check;
@@ -49,6 +52,7 @@ pub mod reserved_names;
 pub mod reset_plan;
 pub mod services_state;
 pub mod session_leases;
+pub mod session_records;
 pub mod shell_quote;
 #[cfg(test)]
 pub(crate) mod test_executable;

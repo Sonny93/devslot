@@ -371,6 +371,44 @@ impl Project {
         Run::from(session.output().unwrap())
     }
 
+    /// Starts a shell named like `session_program` that runs the hook `event`
+    /// with `input` on stdin and `CLAUDE_PID` set to itself, then stays alive
+    /// like a Claude Code session until the caller kills it.
+    pub fn spawn_hook_under_session(
+        &self,
+        session_program: &Path,
+        event: &str,
+        input: &str,
+    ) -> std::process::Child {
+        let ds = self.command(&["hook", event], &[]);
+        let mut session = Command::new(session_program);
+        session
+            .current_dir(ds.get_current_dir().unwrap())
+            .env_remove("CLAUDE_CODE_SESSION_ID");
+        for (name, value) in ds.get_envs() {
+            match value {
+                Some(value) => session.env(name, value),
+                None => session.env_remove(name),
+            };
+        }
+        let quoted: Vec<String> = std::iter::once(ds.get_program())
+            .chain(ds.get_args())
+            .map(|word| format!("'{}'", word.to_str().unwrap()))
+            .collect();
+        let script = format!(
+            "printf %s '{}' | CLAUDE_PID=$$ {}; while :; do sleep 1; done",
+            input.replace('\'', "'\\''"),
+            quoted.join(" ")
+        );
+        session
+            .args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
     /// Runs `ds hook <event>` with `input` on stdin, as the Claude Code plugin does.
     pub fn run_hook(&self, event: &str, input: &str, environment: &[(&str, &str)]) -> Run {
         let mut command = self.command(&["hook", event], environment);

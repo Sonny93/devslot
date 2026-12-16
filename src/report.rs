@@ -130,6 +130,130 @@ pub enum InfoReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum SharedService {}
 
+/// The verbs and fields this `ds` offers to a client of `ds ls --json`: a
+/// client ignores the ones it does not know. `"app"`: the `app` field, and
+/// `ds up` starts the app in the background; `"logs"`: `ds logs`; `"restart"`:
+/// `ds restart`; `"sessions"`: the `sessions` and `other_listeners` fields.
+pub const CAPABILITIES: [&str; 4] = ["app", "logs", "restart", "sessions"];
+
+/// Where the app of an instance is, as systemd tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppState {
+    /// The unit runs and, when `[web] port` is set, the app listens on it.
+    Running,
+    /// The unit is active but the app does not listen on its web port yet.
+    Starting,
+    /// The unit is going down.
+    Stopping,
+    /// No unit runs.
+    Stopped,
+    /// The unit ended on an error and was not reset.
+    Failed,
+}
+
+impl AppState {
+    /// The word `ds ls` prints.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Starting => "starting",
+            Self::Stopping => "stopping",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// How a failed unit ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppFailure {
+    /// The main process exited with a non-zero status.
+    ExitCode,
+    /// A signal killed it.
+    Signal,
+    /// The memory ceiling killed it.
+    OomKill,
+    /// An operation of systemd timed out.
+    Timeout,
+    /// It dumped core.
+    CoreDump,
+    /// Any other reason systemd gives.
+    Other,
+}
+
+/// The app of an instance that has a `run` key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppReport {
+    /// Where the app is.
+    pub state: AppState,
+    /// When the unit last changed state, an RFC 3339 UTC date; `null` when
+    /// systemd does not hold the unit (the normal case of a stopped app).
+    pub since: Option<String>,
+    /// The memory the unit holds; only for `running`, `starting` and `stopping`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// How the unit failed; only for `failed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AppFailure>,
+    /// The exit status of the app; only for `failed` with `exit-code`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_status: Option<i32>,
+}
+
+/// The `app` key of an instance: omitted without a `run` key, `null` when
+/// systemd could not answer, the report otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum AppField {
+    /// The instance has no `run` key: the key is left out.
+    Absent,
+    /// systemd could not be asked (unreachable, too slow): `null`.
+    Unknown,
+    /// What systemd says.
+    Known(AppReport),
+}
+
+impl AppField {
+    /// Whether the key is left out.
+    pub const fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
+    /// The word `ds ls` prints in the `APP` column.
+    pub const fn word(&self) -> &'static str {
+        match self {
+            Self::Absent => "-",
+            Self::Unknown => "unknown",
+            Self::Known(report) => report.state.word(),
+        }
+    }
+}
+
+/// A Claude Code session devslot sees in a checkout. A `null` id or title
+/// means devslot does not know it, not that there is none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ListedSession {
+    /// The session id.
+    pub id: Option<String>,
+    /// The title the user gave the session (`--name`, `/rename`) as it was
+    /// when the session started.
+    pub title: Option<String>,
+}
+
+/// A process of the user that listens on a port of an instance without being
+/// part of its app unit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OtherListener {
+    /// The port.
+    pub port: u16,
+    /// The process id.
+    pub pid: i32,
+    /// The kernel name of the process.
+    pub comm: String,
+}
+
 /// One instance in the shape `ds ls --json` prints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedInstance {
@@ -152,6 +276,20 @@ pub struct ListedInstance {
     /// Whether a container of the compose project runs; `null` when Docker
     /// could not tell.
     pub services_running: Option<bool>,
+    /// The short name of the branch the checkout is on; `null` for a detached
+    /// `HEAD`, an unreadable one or a folder outside git.
+    pub branch: Option<String>,
+    /// The app (the `run` key), as systemd tells; omitted without a `run` key.
+    #[serde(skip_serializing_if = "AppField::is_absent")]
+    pub app: AppField,
+    /// The live Claude Code sessions devslot sees in the checkout, at most 20.
+    /// An empty list does not prove the worktree is free: a session started
+    /// without hooks is seen only through its process, or not at all.
+    pub sessions: Vec<ListedSession>,
+    /// The processes of the user that listen on a port of the instance
+    /// without belonging to its app unit (`ds run`, a server started by
+    /// hand), at most 20.
+    pub other_listeners: Vec<OtherListener>,
     /// The ports of the instance.
     pub ports: Vec<InfoPort>,
 }
@@ -161,6 +299,8 @@ pub struct ListedInstance {
 pub struct ListReport {
     /// The version of this contract.
     pub version: u8,
+    /// What this `ds` offers a client; see [`CAPABILITIES`].
+    pub capabilities: Vec<&'static str>,
     /// Services shared between instances: always empty in v1.
     pub shared: Vec<SharedService>,
     /// Every instance of the machine.

@@ -7,7 +7,7 @@
 //! refused. Linux only: elsewhere nothing is found and nothing is stopped.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const CLAUDE_PID_VARIABLE: &str = "CLAUDE_PID";
 
@@ -21,6 +21,8 @@ mod scan;
 mod session;
 #[cfg(target_os = "linux")]
 mod stop;
+#[cfg(target_os = "linux")]
+mod survey;
 #[cfg(test)]
 mod testing;
 
@@ -119,6 +121,37 @@ pub struct SessionProcess {
     pub pid: i32,
     /// When it started, in clock ticks since boot (`/proc/<pid>/stat`).
     pub start_time: u64,
+}
+
+/// A `claude` process of the user, with the folder it runs in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeProcess {
+    /// The process.
+    pub session: SessionProcess,
+    /// Its working directory, canonical when it still exists.
+    pub cwd: PathBuf,
+}
+
+/// A process that holds a listening socket on a port somebody asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListenerProcess {
+    /// The port it listens on.
+    pub port: u16,
+    /// The process id.
+    pub pid: i32,
+    /// The kernel name of the process.
+    pub comm: String,
+    /// The text of `/proc/<pid>/cgroup`.
+    pub cgroup: String,
+}
+
+/// What one pass over `/proc` found for `ds ls`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Survey {
+    /// The `claude` processes of the user, by pid.
+    pub claudes: Vec<ClaudeProcess>,
+    /// The listeners on the wanted ports, by port then pid.
+    pub listeners: Vec<ListenerProcess>,
 }
 
 /// `CLAUDE_PID` from the environment: the `claude` process Claude Code names
@@ -288,6 +321,17 @@ pub fn is_session_alive(session: SessionProcess) -> bool {
     session::is_session_alive(&proc_root::ProcRoot::system(), session)
 }
 
+/// One pass over `/proc`: the `claude` processes of the user and the holders
+/// of the listening sockets of the user on `ports`.
+#[cfg(target_os = "linux")]
+pub fn survey_machine(ports: &[u16]) -> Survey {
+    survey::survey(
+        &proc_root::ProcRoot::system(),
+        rustix::process::getuid().as_raw(),
+        ports,
+    )
+}
+
 /// Whether a socket listens on `port`, on IPv4 or IPv6, read from the kernel
 /// tables without connecting.
 #[cfg(target_os = "linux")]
@@ -350,6 +394,12 @@ pub fn session_root_process(_claude_pid: Option<i32>) -> Option<ProcessSummary> 
 #[cfg(not(target_os = "linux"))]
 pub fn is_session_alive(_session: SessionProcess) -> bool {
     false
+}
+
+/// Nothing is seen outside Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn survey_machine(_ports: &[u16]) -> Survey {
+    Survey::default()
 }
 
 /// Nothing is stopped outside Linux.
