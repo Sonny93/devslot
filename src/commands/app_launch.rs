@@ -12,6 +12,7 @@ use crate::cli::exit_code;
 use crate::error::ToolError;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const STATE_INTERVAL: Duration = Duration::from_secs(1);
 const PORT_TIMEOUT: Duration = Duration::from_secs(60);
 const FAILURE_WATCH: Duration = Duration::from_secs(3);
 
@@ -38,8 +39,10 @@ pub struct Waiting {
     pub port_timeout: Duration,
     /// How long an app without a web port is watched for an immediate failure.
     pub failure_watch: Duration,
-    /// The time between two looks at the unit.
+    /// The time between two looks at the listening ports.
     pub poll_interval: Duration,
+    /// The time between two questions to systemd about the unit.
+    pub state_interval: Duration,
 }
 
 impl Default for Waiting {
@@ -48,6 +51,7 @@ impl Default for Waiting {
             port_timeout: PORT_TIMEOUT,
             failure_watch: FAILURE_WATCH,
             poll_interval: POLL_INTERVAL,
+            state_interval: STATE_INTERVAL,
         }
     }
 }
@@ -154,17 +158,24 @@ fn wait_for_app(
         waiting.failure_watch
     };
     let started = Instant::now();
+    let mut last_state_check: Option<Instant> = None;
     loop {
-        if !manager.state(&app.spec.unit)?.is_running() {
-            return Ok(Wait::Failed);
-        }
-        if app
+        let is_listening = app
             .web_port
-            .is_some_and(|port| listeners.is_listening(port))
-        {
+            .is_some_and(|port| listeners.is_listening(port));
+        let is_time_up = started.elapsed() >= limit;
+        let is_state_due =
+            last_state_check.is_none_or(|checked| checked.elapsed() >= waiting.state_interval);
+        if is_listening || is_time_up || is_state_due {
+            if !manager.state(&app.spec.unit)?.is_running() {
+                return Ok(Wait::Failed);
+            }
+            last_state_check = Some(Instant::now());
+        }
+        if is_listening {
             return Ok(Wait::Listening);
         }
-        if started.elapsed() >= limit {
+        if is_time_up {
             return Ok(if app.web_port.is_some() {
                 Wait::StillStarting
             } else {
@@ -232,6 +243,7 @@ mod tests {
             port_timeout: Duration::from_millis(30),
             failure_watch: Duration::from_millis(30),
             poll_interval: Duration::from_millis(5),
+            state_interval: Duration::from_millis(10),
         }
     }
 

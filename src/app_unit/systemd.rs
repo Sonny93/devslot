@@ -26,7 +26,9 @@ const USER_FLAG: &str = "--user";
 const RUNTIME_DIRECTORY_VARIABLE: &str = "XDG_RUNTIME_DIR";
 const BUS_ADDRESS_VARIABLE: &str = "DBUS_SESSION_BUS_ADDRESS";
 const FALLBACK_RUNTIME_PARENT: &str = "/run/user";
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+const STOP_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT_SECONDS: &str = "10";
 const ALREADY_LOADED_MESSAGE: &str = "already loaded";
 const NOT_LOADED_MESSAGE: &str = "not loaded";
@@ -80,7 +82,15 @@ impl SystemdUserManager {
     }
 
     fn run(program: &'static str, command: Command) -> Result<CapturedOutput, UnitError> {
-        capture_with_timeout(command, COMMAND_TIMEOUT).map_err(|failure| UnitError::Command {
+        Self::run_within(program, command, QUERY_TIMEOUT)
+    }
+
+    fn run_within(
+        program: &'static str,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<CapturedOutput, UnitError> {
+        capture_with_timeout(command, timeout).map_err(|failure| UnitError::Command {
             program,
             message: match failure {
                 CaptureFailure::Io(error) => error.to_string(),
@@ -159,7 +169,7 @@ impl UnitManager for SystemdUserManager {
             .arg("internal")
             .arg("launch-app")
             .arg(&spec.instance);
-        let output = Self::run(SYSTEMD_RUN, command)?;
+        let output = Self::run_within(SYSTEMD_RUN, command, START_TIMEOUT)?;
         if output.status.success() {
             return Ok(StartOutcome::Started);
         }
@@ -188,7 +198,13 @@ impl UnitManager for SystemdUserManager {
         if !self.state(unit)?.is_loaded {
             return Ok(());
         }
-        Self::run_checked(SYSTEMCTL, Self::systemctl(&["stop", unit]))?;
+        let output = Self::run_within(SYSTEMCTL, Self::systemctl(&["stop", unit]), STOP_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(UnitError::Command {
+                program: SYSTEMCTL,
+                message: first_line_of(&output.stderr),
+            });
+        }
         self.reset_failed(unit)
     }
 

@@ -32,7 +32,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::app_unit::{
-    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app,
+    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app, unit_name,
 };
 use crate::checkout::{Checkout, CheckoutError};
 use crate::cli::exit_code;
@@ -63,6 +63,7 @@ const NO_WORK_SHOWN: UnsavedWork = UnsavedWork {
 const HOOK_REMOVAL_BUDGET: Duration = Duration::from_secs(150);
 /// How long the hook waits for a session that is still exiting.
 const SESSION_EXIT_GRACE: Duration = Duration::from_secs(10);
+const APP_STOP_MINIMUM_REMAINING: Duration = Duration::from_secs(30);
 const SESSION_EXIT_POLL: Duration = Duration::from_millis(250);
 /// What the refusals of the hook start with. Agent view shows about the first
 /// 60 characters of the message, `ds:` prefix included.
@@ -736,6 +737,19 @@ fn stop_app_of_instance(
     let Some(instance) = &prepared.instance else {
         return Ok(());
     };
+    let is_app_loaded = context
+        .units
+        .state(&unit_name(&instance.record.name))
+        .is_ok_and(|state| state.is_loaded);
+    let has_too_little_time = context
+        .deadline
+        .is_some_and(|deadline| deadline.remaining() < APP_STOP_MINIMUM_REMAINING);
+    if is_app_loaded && has_too_little_time {
+        return Err(RemovalFailure::AppNotStopped {
+            instance: instance.record.name.clone(),
+            reason: "not enough time left to stop it".to_owned(),
+        });
+    }
     stop_app(context.units, context.cgroup_root, &instance.record.name).map_err(|error| {
         RemovalFailure::AppNotStopped {
             instance: instance.record.name.clone(),
@@ -1287,6 +1301,25 @@ mod tests {
         assert!(matches!(failure, RemovalFailure::InUse { .. }));
         assert!(units.holds(&unit_name(INSTANCE_NAME)));
         assert_eq!(units.calls(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn should_refuse_and_change_nothing_when_too_little_of_the_hook_budget_is_left_to_stop_the_app()
+    {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(Vec::new());
+        let units = FakeUnits::default().with_running(&unit_name(INSTANCE_NAME));
+        let context = RemovalContext {
+            deadline: Some(Deadline::starting_now(Duration::from_secs(5))),
+            ..context_with_units(&runner, &processes, &units, fixture.state_directory())
+        };
+
+        let failure = remove_prepared(&fixture.prepared, &context).unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::AppNotStopped { .. }));
+        assert!(units.holds(&unit_name(INSTANCE_NAME)));
+        assert_nothing_changed(&fixture, &runner);
     }
 
     #[test]

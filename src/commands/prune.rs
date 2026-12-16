@@ -83,7 +83,11 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
                 .is_ok_and(|registry| is_still_prunable(&registry, instance))
         },
     );
-    let orphan_failures = stop_orphan_units(&units, &orphan_units);
+    let still_orphans = machine
+        .store
+        .read()
+        .map_or_default(|registry| orphan_units_of(orphan_units, &registry));
+    let orphan_failures = stop_orphan_units(&units, &still_orphans);
     for path in forget(&machine.store, &cleanup.cleaned)? {
         remove_checkout_entries(machine.paths.state_directory(), &path);
     }
