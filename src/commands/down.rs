@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use crate::app_unit::{SystemdUserManager, UnitManager, forget_fingerprint, unit_name};
 use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::machine::{Machine, load_instance_context, locate_checkout};
@@ -23,7 +24,8 @@ pub fn run_down() -> Result<u8, ToolError> {
         return Ok(exit_code::ERROR);
     };
     let context = load_instance_context(&checkout, instance)?;
-    stop_instance(
+    let code = stop_instance(
+        &SystemdUserManager::new(),
         &SystemProcesses,
         &DockerRunner::from_environment(),
         &checkout.root,
@@ -32,25 +34,48 @@ pub fn run_down() -> Result<u8, ToolError> {
             ..scope_of(instance)
         },
         &context.target,
-    )
+    )?;
+    forget_fingerprint(machine.paths.state_directory(), &instance.name);
+    Ok(code)
 }
 
-/// Stops the processes of the instance, then its services (even when a
-/// process survived); 0 when all stopped, 1 when a process survived or
-/// Compose failed.
+/// Stops the app unit, then the processes of the instance, then its services
+/// (even when something survived); 0 when all stopped, 1 when the unit or a
+/// process survived or Compose failed.
 pub fn stop_instance(
+    units: &dyn UnitManager,
     processes: &dyn ProcessControl,
     runner: &dyn ComposeRunner,
     root: &Path,
     scope: &InstanceScope,
     target: &ComposeTarget,
 ) -> Result<u8, ToolError> {
+    let is_unit_left = stop_unit(units, &scope.name);
     let survivors_remain = stop_processes(processes, root, scope);
     let services_code = stop_services(runner, target)?;
-    if survivors_remain {
+    if is_unit_left || survivors_remain {
         return Ok(exit_code::ERROR);
     }
     Ok(services_code)
+}
+
+/// Stops the systemd unit of the app and clears its failed mark; true when it
+/// could not be stopped. Without a reachable manager there is nothing to ask:
+/// the processes pass below still finds what carries the instance marker.
+fn stop_unit(units: &dyn UnitManager, instance_name: &str) -> bool {
+    if !units.is_reachable() {
+        eprintln!(
+            "ds: warning: the systemd user manager cannot be reached from this process: the app unit of {instance_name} was not stopped through systemd"
+        );
+        return false;
+    }
+    match units.stop(&unit_name(instance_name)) {
+        Ok(()) => false,
+        Err(error) => {
+            eprintln!("ds: error: the app of {instance_name} could not be stopped: {error}");
+            true
+        }
+    }
 }
 
 /// Stops the processes of the instance and says what happened; true when a
@@ -88,6 +113,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
     use crate::compose::runner::testing::FakeComposeRunner;
     use crate::instance_processes::{
         ProcessReport, ProcessSummary, Requester, SessionProcess, StopReport,
@@ -186,7 +212,12 @@ mod tests {
     }
 
     fn down(processes: &FakeProcesses, runner: &FakeComposeRunner) -> u8 {
+        down_with(&FakeUnits::default(), processes, runner)
+    }
+
+    fn down_with(units: &FakeUnits, processes: &FakeProcesses, runner: &FakeComposeRunner) -> u8 {
         stop_instance(
+            units,
             processes,
             runner,
             Path::new("/work/app"),
@@ -247,6 +278,62 @@ mod tests {
 
         assert_eq!(code, 1);
         assert_eq!(runner.calls().len(), 1);
+        assert_eq!(runner.calls()[0].command, "down");
+    }
+
+    #[test]
+    fn should_stop_the_app_unit_and_leave_nothing_failed() {
+        let runner = FakeComposeRunner::default();
+        let processes = FakeProcesses::stopping(&runner, stopped_server());
+        let units = FakeUnits::default().with_failed(&unit_name("app-3f2a"));
+
+        let code = down_with(&units, &processes, &runner);
+
+        assert_eq!(code, 0);
+        assert!(!units.holds(&unit_name("app-3f2a")));
+        assert_eq!(
+            units.calls(),
+            vec![format!("stop {}", unit_name("app-3f2a"))]
+        );
+    }
+
+    #[test]
+    fn should_leave_the_unit_of_another_instance_running() {
+        let runner = FakeComposeRunner::default();
+        let processes = FakeProcesses::stopping(&runner, stopped_server());
+        let units = FakeUnits::default()
+            .with_running(&unit_name("app-3f2a"))
+            .with_running(&unit_name("other-9c1d"));
+
+        down_with(&units, &processes, &runner);
+
+        assert!(units.holds(&unit_name("other-9c1d")));
+    }
+
+    #[test]
+    fn should_exit_1_but_still_stop_the_rest_when_the_unit_cannot_be_stopped() {
+        let runner = FakeComposeRunner::default();
+        let processes = FakeProcesses::stopping(&runner, stopped_server());
+        let units = FakeUnits::default()
+            .with_running(&unit_name("app-3f2a"))
+            .with_failing_stop();
+
+        let code = down_with(&units, &processes, &runner);
+
+        assert_eq!(code, 1);
+        assert_eq!(runner.calls()[0].command, "down");
+    }
+
+    #[test]
+    fn should_warn_and_go_on_when_the_user_manager_cannot_be_reached() {
+        let runner = FakeComposeRunner::default();
+        let processes = FakeProcesses::stopping(&runner, stopped_server());
+        let units = FakeUnits::unreachable();
+
+        let code = down_with(&units, &processes, &runner);
+
+        assert_eq!(code, 0);
+        assert_eq!(units.calls(), Vec::<String>::new());
         assert_eq!(runner.calls()[0].command, "down");
     }
 

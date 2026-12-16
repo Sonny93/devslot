@@ -93,6 +93,11 @@ impl ProcRoot {
             .collect()
     }
 
+    /// The text of `/proc/<pid>/cgroup`; empty when unreadable.
+    pub fn cgroup(&self, pid: i32) -> String {
+        std::fs::read_to_string(self.process_file(pid, "cgroup")).unwrap_or_default()
+    }
+
     /// The working directory of `pid`, canonical when it still exists, with
     /// the ` (deleted)` mark of the kernel removed. `None` when unreadable.
     pub fn working_directory(&self, pid: i32) -> Option<PathBuf> {

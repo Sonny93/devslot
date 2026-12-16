@@ -7,14 +7,15 @@
 use std::collections::HashSet;
 
 use super::proc_root::ProcRoot;
-use super::scan::{ScanContext, scan, with_descendants};
+use super::scan::{ScanContext, runs_in_app_unit, scan, with_descendants};
 use super::{CLAUDE_COMM, ProcessSummary, Requester};
 
 const INIT_PID: i32 = 1;
 const SUBREAPER_COMM: &str = "systemd";
 
-/// The candidates of the worktree that are not the requester's and not
-/// orphans, sorted by pid. A session's candidates include the instance's
+/// The candidates of the worktree that are not the requester's, not orphans
+/// and not in the app unit of the instance (stopping the instance stops them),
+/// sorted by pid. A session's candidates include the instance's
 /// processes (they may be another session's servers); a terminal's do not,
 /// since it stops them after showing them.
 pub fn foreign_processes(context: &ScanContext, requester: Requester) -> Vec<ProcessSummary> {
@@ -26,7 +27,11 @@ pub fn foreign_processes(context: &ScanContext, requester: Requester) -> Vec<Pro
     let own = own_pids(context, requester);
     let mut foreign: Vec<ProcessSummary> = candidates
         .into_iter()
-        .filter(|candidate| !own.contains(&candidate.pid) && !is_orphan(context, candidate.pid))
+        .filter(|candidate| {
+            !own.contains(&candidate.pid)
+                && !runs_in_app_unit(context, candidate.pid)
+                && !is_orphan(context, candidate.pid)
+        })
         .collect();
     foreign.sort_by_key(|candidate| candidate.pid);
     foreign
@@ -93,6 +98,7 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::app_unit::unit_name;
     use crate::instance_processes::testing::FakeProc;
     use crate::instance_processes::{InstanceScope, ProcessMarker};
 
@@ -188,6 +194,40 @@ mod tests {
             setup.foreign_pids(session(Some(CLOSING_CLAUDE_PID))),
             Vec::<i32>::new()
         );
+    }
+
+    #[test]
+    fn should_not_block_on_a_process_of_the_app_unit_of_the_instance() {
+        let setup = setup();
+        setup.fake.add_process(
+            70,
+            CLOSING_SH_PID,
+            70,
+            "node",
+            &setup.fake.directory("work/feat"),
+        );
+        setup.fake.set_unit_cgroup(70, &unit_name(INSTANCE));
+
+        assert_eq!(
+            setup.foreign_pids(session(Some(CLOSING_CLAUDE_PID))),
+            Vec::<i32>::new()
+        );
+    }
+
+    #[test]
+    fn should_block_on_a_process_of_the_app_unit_of_another_instance() {
+        let setup = setup();
+        setup.add_other_session();
+        setup.fake.add_process(
+            70,
+            OTHER_CLAUDE_PID,
+            70,
+            "node",
+            &setup.fake.directory("work/feat"),
+        );
+        setup.fake.set_unit_cgroup(70, &unit_name("other-1111"));
+
+        assert!(setup.foreign_pids(session(None)).contains(&70));
     }
 
     #[test]

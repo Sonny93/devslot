@@ -10,6 +10,10 @@ pub const USAGE: u8 = 2;
 pub const TOOL_FAILURE: u8 = 2;
 /// `worktree land`: the base was fast-forwarded locally but not pushed.
 pub const BASE_NOT_PUSHED: u8 = 3;
+/// `up`, `restart`: the app stopped right after it started.
+pub const APP_FAILED: u8 = 6;
+/// `up`, `restart`: the systemd user manager cannot be reached from this process.
+pub const NO_SERVICE_MANAGER: u8 = 7;
 /// `run`: the command was found but could not be executed.
 pub const COMMAND_NOT_EXECUTABLE: u8 = 126;
 /// `run`: the command was not found.
@@ -91,7 +95,7 @@ pub fn describe_up_exit_codes() -> String {
     format_codes(&[
         (
             SUCCESS,
-            "the services are up; with a run key and without --no-run, the command's own exit code, whatever it is",
+            "the services are up and the app runs in the background (or already ran, or there is no run key, or --no-run)",
         ),
         (
             ERROR,
@@ -102,10 +106,51 @@ pub fn describe_up_exit_codes() -> String {
             "the tool itself failed (Docker or git unavailable, registry locked, unreadable file), or invalid usage",
         ),
         (
-            COMMAND_NOT_EXECUTABLE,
-            "the run command was found but cannot be executed",
+            APP_FAILED,
+            "the app stopped right after it started: its last log lines are printed",
         ),
-        (COMMAND_NOT_FOUND, "the run command was not found"),
+        (
+            NO_SERVICE_MANAGER,
+            "no systemd user manager is reachable from this process: nothing was started; ds up --no-run starts the services only",
+        ),
+    ])
+}
+
+/// The exit codes in the form `ds restart --help` shows them.
+pub fn describe_restart_exit_codes() -> String {
+    format_codes(&[
+        (
+            SUCCESS,
+            "the app was stopped and started again in the background",
+        ),
+        (
+            ERROR,
+            "nothing to restart (no run key), or ds refused to start",
+        ),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed (Docker, git or systemd unavailable, registry locked, unreadable file), or invalid usage",
+        ),
+        (
+            APP_FAILED,
+            "the app stopped right after it started: its last log lines are printed",
+        ),
+        (
+            NO_SERVICE_MANAGER,
+            "no systemd user manager is reachable from this process",
+        ),
+    ])
+}
+
+/// The exit codes in the form `ds logs --help` shows them.
+pub fn describe_logs_exit_codes() -> String {
+    format_codes(&[
+        (SUCCESS, "the log was printed"),
+        (ERROR, "this checkout is not registered"),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed, or journalctl failed (its own exit code is passed through)",
+        ),
     ])
 }
 
@@ -162,10 +207,13 @@ pub fn describe_hook_exit_codes() -> String {
 /// The exit codes in the form `ds down --help` shows them.
 pub fn describe_down_exit_codes() -> String {
     format_codes(&[
-        (SUCCESS, "the processes and the services are stopped"),
+        (
+            SUCCESS,
+            "the app, its processes and the services are stopped",
+        ),
         (
             ERROR,
-            "this checkout is not registered, a process is still running, or Compose failed",
+            "this checkout is not registered, the app or a process is still running, or Compose failed",
         ),
         (
             TOOL_FAILURE,
@@ -322,20 +370,16 @@ mod tests {
     }
 
     #[test]
-    fn should_list_the_shell_codes_when_describing_up_exit_codes() {
+    fn should_list_the_app_codes_and_no_shell_code_when_describing_up_exit_codes() {
         let description = describe_up_exit_codes();
 
         assert!(
-            [
-                SUCCESS,
-                ERROR,
-                TOOL_FAILURE,
-                COMMAND_NOT_EXECUTABLE,
-                COMMAND_NOT_FOUND
-            ]
-            .iter()
-            .all(|code| description.contains(&format!("  {code}  ")))
+            [SUCCESS, ERROR, TOOL_FAILURE, APP_FAILED, NO_SERVICE_MANAGER]
+                .iter()
+                .all(|code| description.contains(&format!("  {code}  ")))
         );
+        assert!(!description.contains("  126  "));
+        assert!(!description.contains("  127  "));
     }
 
     #[test]

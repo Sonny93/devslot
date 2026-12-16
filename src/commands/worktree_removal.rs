@@ -12,12 +12,17 @@
 //!    (Claude Code's agent view does not wait for it): once a `claude`
 //!    process or another session's lease is among what refuses, it checks
 //!    again for [`SESSION_EXIT_GRACE`] before giving up;
-//! 2. the instance's processes are stopped (only the ones that belong to it),
-//!    then the check for somebody else's processes runs again, because
-//!    stopping can take seconds and a person can wait at a prompt;
+//! 2. the app of the instance (its systemd unit) and the instance's processes
+//!    are stopped (only the ones that belong to it), then the check for
+//!    somebody else's processes runs again, because stopping can take seconds
+//!    and a person can wait at a prompt. A refusal in step 1 never stops the
+//!    app;
 //! 3. `git worktree remove --force`; when git fails after it forgot the
 //!    worktree, the removal goes on and the leftover folder is reported;
-//! 4. the instance's Docker data is deleted by label and its entry forgotten;
+//! 4. the app is stopped once more, because a `ds up` that ran meanwhile may
+//!    have started it again, then the instance's Docker data is deleted by
+//!    label and its entry forgotten: when that last stop fails the entry
+//!    stays, so no app outlives its entry;
 //! 5. the branch is deleted when it is merged.
 
 use std::path::{Path, PathBuf};
@@ -26,6 +31,9 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::app_unit::{
+    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app,
+};
 use crate::checkout::{Checkout, CheckoutError};
 use crate::cli::exit_code;
 use crate::commands::machine::Machine;
@@ -129,6 +137,17 @@ pub enum RemovalFailure {
     /// Another creation or removal of the worktree holds its lock.
     #[error("another creation or removal of {} is running; nothing was removed, try again", .0.display())]
     Busy(PathBuf),
+    /// The app of the instance could not be stopped: nothing was deleted or
+    /// forgotten, since a worktree must not go while its app runs.
+    #[error(
+        "the app of {instance} could not be stopped ({reason}); nothing was deleted. Stop it, then delete again"
+    )]
+    AppNotStopped {
+        /// The instance.
+        instance: String,
+        /// What went wrong.
+        reason: String,
+    },
 }
 
 impl RemovalFailure {
@@ -144,6 +163,7 @@ impl RemovalFailure {
             | Self::UnsavedWorkInSession { .. }
             | Self::ChangedSincePreview(_)
             | Self::Busy(_)
+            | Self::AppNotStopped { .. }
             | Self::Git(WorktreeGitError::Rejected { .. }) => exit_code::ERROR,
             Self::Git(WorktreeGitError::Tool(_)) | Self::Checkout(_) => exit_code::TOOL_FAILURE,
         }
@@ -167,6 +187,7 @@ impl RemovalFailure {
             Self::Checkout(_) => "it could not be examined".to_owned(),
             Self::ChangedSincePreview(_) => "it changed while it was being removed".to_owned(),
             Self::Busy(_) => BUSY_REASON.to_owned(),
+            Self::AppNotStopped { .. } => "its app could not be stopped".to_owned(),
         }
     }
 
@@ -422,12 +443,17 @@ pub fn ensure_listed_and_unlocked(removal: &Removal) -> Result<(), RemovalFailur
     Ok(())
 }
 
-/// What a removal acts through: Docker, the processes of the machine, the
-/// state directory (where the session leases are), who asks, and whether the
-/// check for somebody else's processes and sessions is skipped.
+/// What a removal acts through: Docker, the systemd user manager, the
+/// processes of the machine, the state directory (where the session leases
+/// are), who asks, and whether the check for somebody else's processes and
+/// sessions is skipped.
 pub struct RemovalContext<'a> {
     /// Deletes the instance's containers, volumes and networks.
     pub runner: &'a dyn ComposeRunner,
+    /// Stops the app of the instance.
+    pub units: &'a dyn UnitManager,
+    /// The cgroup tree, where the app is killed when no manager answers.
+    pub cgroup_root: &'a Path,
     /// Finds and stops processes, and tells which sessions run.
     pub processes: &'a dyn ProcessControl,
     /// Where the session leases of the worktrees are kept.
@@ -460,8 +486,11 @@ pub fn remove_linked_worktree(
 ) -> Result<(), RemovalFailure> {
     let prepared = prepare_removal(path)?;
     let runner = DockerRunner::from_environment();
+    let units = SystemdUserManager::new();
     let context = RemovalContext {
         runner: &runner,
+        units: &units,
+        cgroup_root: Path::new(SYSTEM_CGROUP_ROOT),
         processes: &SystemProcesses,
         state_directory,
         requester: Requester::Session { claude_pid },
@@ -481,8 +510,11 @@ pub fn remove_from_terminal(
     state_directory: &Path,
 ) -> Result<(), RemovalFailure> {
     let runner = DockerRunner::from_environment();
+    let units = SystemdUserManager::new();
     let context = RemovalContext {
         runner: &runner,
+        units: &units,
+        cgroup_root: Path::new(SYSTEM_CGROUP_ROOT),
         processes: &SystemProcesses,
         state_directory,
         requester: Requester::Terminal,
@@ -503,12 +535,13 @@ pub fn remove_prepared(
     ensure_listed_and_unlocked(removal)?;
     ensure_not_in_use_once_sessions_exited(prepared, context)?;
     ensure_session_closes_no_unsaved_work(removal, context)?;
+    stop_app_of_instance(prepared, context)?;
     stop_processes(prepared, context.processes);
     ensure_not_in_use(prepared, context)?;
     ensure_no_new_work(removal, context)?;
     remove_git_worktree(removal, context.deadline)?;
     if let Some(instance) = &prepared.instance {
-        forget_instance(&instance.machine, &instance.record, context.runner);
+        forget_instance(&instance.machine, &instance.record, context);
     }
     delete_branch_when_merged(removal);
     Ok(())
@@ -694,6 +727,23 @@ fn find_instance(path: &Path) -> Result<Option<RegisteredInstance>, ToolError> {
     Ok(record.map(|record| RegisteredInstance { machine, record }))
 }
 
+/// Stops the app of the instance, when there is one: a worktree is never
+/// removed under a running app.
+fn stop_app_of_instance(
+    prepared: &PreparedRemoval,
+    context: &RemovalContext,
+) -> Result<(), RemovalFailure> {
+    let Some(instance) = &prepared.instance else {
+        return Ok(());
+    };
+    stop_app(context.units, context.cgroup_root, &instance.record.name).map_err(|error| {
+        RemovalFailure::AppNotStopped {
+            instance: instance.record.name.clone(),
+            reason: error.to_string(),
+        }
+    })
+}
+
 fn stop_processes(prepared: &PreparedRemoval, processes: &dyn ProcessControl) {
     let path = &prepared.removal.path;
     let scope = prepared.scope();
@@ -745,8 +795,15 @@ fn accept_partial_removal(removal: &Removal) -> Result<(), RemovalFailure> {
     Ok(())
 }
 
-fn forget_instance(machine: &Machine, instance: &InstanceRecord, runner: &dyn ComposeRunner) {
-    if let Err(error) = delete_project_data(runner, &instance.name) {
+fn forget_instance(machine: &Machine, instance: &InstanceRecord, context: &RemovalContext) {
+    if let Err(error) = stop_app(context.units, context.cgroup_root, &instance.name) {
+        eprintln!(
+            "ds: warning: the app of {} could not be stopped again ({error}); its registry entry stays, ds prune cleans it later",
+            instance.name
+        );
+        return;
+    }
+    if let Err(error) = delete_project_data(context.runner, &instance.name) {
         eprintln!(
             "ds: warning: could not delete the containers and volumes of {} ({error}); its registry entry stays, ds prune cleans it later",
             instance.name
@@ -764,6 +821,7 @@ fn forget_instance(machine: &Machine, instance: &InstanceRecord, runner: &dyn Co
         return;
     }
     remove_checkout_entries(machine.paths.state_directory(), &instance.path);
+    forget_fingerprint(machine.paths.state_directory(), &instance.name);
 }
 
 /// Whether `delete_branch_when_merged` would delete the branch of `removal`.
@@ -815,6 +873,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
+    use crate::app_unit::unit_name;
     use crate::compose::runner::testing::FakeComposeRunner;
     use crate::discovery::PortKind;
     use crate::instance_processes::{ProcessReport, SessionProcess, StopReport};
@@ -1091,6 +1151,8 @@ mod tests {
     ) -> RemovalContext<'a> {
         RemovalContext {
             runner,
+            units: no_units(),
+            cgroup_root: Path::new(MISSING_CGROUP_ROOT),
             processes,
             state_directory,
             requester,
@@ -1102,6 +1164,11 @@ mod tests {
     }
 
     const HOOK: Requester = Requester::Session { claude_pid: None };
+    const MISSING_CGROUP_ROOT: &str = "/nonexistent/cgroup";
+
+    fn no_units() -> &'static FakeUnits {
+        Box::leak(Box::new(FakeUnits::default()))
+    }
 
     #[test]
     fn should_refuse_and_change_nothing_when_another_session_uses_the_worktree() {
@@ -1168,6 +1235,120 @@ mod tests {
                 .all(|call| call.project != NEIGHBOUR_NAME)
         );
         assert_eq!(fixture.registered_names(), vec![NEIGHBOUR_NAME]);
+        assert!(!fixture.is_listed());
+    }
+
+    fn context_with_units<'a>(
+        runner: &'a FakeComposeRunner,
+        processes: &'a FakeProcesses,
+        units: &'a FakeUnits,
+        state_directory: &'a Path,
+    ) -> RemovalContext<'a> {
+        RemovalContext {
+            units,
+            ..removal_context(runner, processes, HOOK, false, state_directory)
+        }
+    }
+
+    #[test]
+    fn should_stop_the_app_of_the_instance_and_keep_the_app_of_the_neighbour_when_it_removes_the_worktree()
+     {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(Vec::new());
+        let units = FakeUnits::default()
+            .with_running(&unit_name(INSTANCE_NAME))
+            .with_running(&unit_name(NEIGHBOUR_NAME));
+
+        remove_prepared(
+            &fixture.prepared,
+            &context_with_units(&runner, &processes, &units, fixture.state_directory()),
+        )
+        .unwrap();
+
+        assert!(!units.holds(&unit_name(INSTANCE_NAME)));
+        assert!(units.holds(&unit_name(NEIGHBOUR_NAME)));
+    }
+
+    #[test]
+    fn should_leave_the_app_running_when_the_removal_is_refused_because_another_session_uses_the_worktree()
+     {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(vec![other_session()]);
+        let units = FakeUnits::default().with_running(&unit_name(INSTANCE_NAME));
+
+        let failure = remove_prepared(
+            &fixture.prepared,
+            &context_with_units(&runner, &processes, &units, fixture.state_directory()),
+        )
+        .unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::InUse { .. }));
+        assert!(units.holds(&unit_name(INSTANCE_NAME)));
+        assert_eq!(units.calls(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn should_refuse_and_change_nothing_when_the_app_cannot_be_stopped() {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(Vec::new());
+        let units = FakeUnits::default()
+            .with_running(&unit_name(INSTANCE_NAME))
+            .with_failing_stop();
+
+        let failure = remove_prepared(
+            &fixture.prepared,
+            &context_with_units(&runner, &processes, &units, fixture.state_directory()),
+        )
+        .unwrap_err();
+
+        assert!(matches!(failure, RemovalFailure::AppNotStopped { .. }));
+        assert_eq!(failure.exit_code(), exit_code::ERROR);
+        assert_nothing_changed(&fixture, &runner);
+    }
+
+    #[test]
+    fn should_leave_no_app_behind_when_an_up_starts_it_again_while_the_worktree_is_removed() {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(Vec::new());
+        let unit = unit_name(INSTANCE_NAME);
+        let units = FakeUnits::default()
+            .with_running(&unit)
+            .with_unit_started_again_after_first_stop(&unit);
+
+        remove_prepared(
+            &fixture.prepared,
+            &context_with_units(&runner, &processes, &units, fixture.state_directory()),
+        )
+        .unwrap();
+
+        assert!(!units.holds(&unit));
+        assert_eq!(fixture.registered_names(), vec![NEIGHBOUR_NAME]);
+    }
+
+    #[test]
+    fn should_keep_the_registry_entry_and_the_docker_data_when_the_last_stop_of_the_app_fails() {
+        let fixture = fixture();
+        let runner = runner();
+        let processes = FakeProcesses::answering(Vec::new());
+        let units = FakeUnits::default()
+            .with_running(&unit_name(INSTANCE_NAME))
+            .with_failing_stop_from(2);
+
+        remove_prepared(
+            &fixture.prepared,
+            &context_with_units(&runner, &processes, &units, fixture.state_directory()),
+        )
+        .unwrap();
+
+        assert_eq!(deletion_commands(&runner), Vec::<&str>::new());
+        assert_eq!(
+            fixture.registered_names(),
+            vec![INSTANCE_NAME, NEIGHBOUR_NAME]
+        );
         assert!(!fixture.is_listed());
     }
 

@@ -559,21 +559,312 @@ fn should_start_the_services_with_the_instance_environment_and_without_the_inher
     )));
 }
 
+fn app_unit_of(project: &Project) -> String {
+    format!("devslot-app-{}.service", name_of(project))
+}
+
 #[test]
-fn should_run_the_run_key_with_the_instance_environment_after_the_services() {
+fn should_start_the_run_key_as_a_unit_in_the_background_after_the_services() {
     let project = git_project();
     project.write("devslot.toml", "run = \"echo up-$PORT\"\n");
 
     let run = project.run(&["up"]);
 
-    let port = environment_of(&project)["PORT"].clone();
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert_eq!(run.stdout, format!("up-{port}\n"));
+    assert_eq!(run.stdout, "");
     assert!(
         run.stderr
-            .contains("ds: running echo up-$PORT (from devslot.toml)")
+            .contains("ds: running echo up-$PORT (from devslot.toml) in the background")
     );
     assert!(log_has_line_ending_with(&project, UP_ARGUMENTS));
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(app_unit_of(&project), "active".to_owned())]
+    );
+}
+
+#[test]
+fn should_give_the_unit_the_checkout_the_slice_and_the_launch_command() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+
+    project.run(&["up"]);
+
+    let start = project
+        .machine()
+        .systemd_calls()
+        .into_iter()
+        .find(|call| call.contains("--unit="))
+        .unwrap();
+    assert!(start.contains(&format!("--unit={}", app_unit_of(&project))));
+    assert!(start.contains("--slice=devslot.slice"));
+    assert!(start.contains("--property=MemoryMax=25%"));
+    assert!(start.contains("--property=KillMode=control-group"));
+    assert!(start.contains("--property=LogRateLimitIntervalSec=0"));
+    assert!(start.contains(&format!(
+        "--property=WorkingDirectory={}",
+        project.path().display()
+    )));
+    assert!(start.ends_with(&format!("internal launch-app {}", name_of(&project))));
+}
+
+#[test]
+fn should_apply_the_memory_ceiling_of_the_local_config() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.write("devslot.local.toml", "[app]\nmemory_max = \"2G\"\n");
+
+    project.run(&["up"]);
+
+    let calls = project.machine().systemd_calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.contains("--property=MemoryMax=2G"))
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.contains("set-property --runtime devslot.slice MemoryMax=60%"))
+    );
+}
+
+#[test]
+fn should_refuse_the_memory_ceiling_in_the_committed_config() {
+    let project = git_project();
+    project.write(
+        "devslot.toml",
+        "run = \"true\"\n[app]\nmemory_max = \"2G\"\n",
+    );
+
+    let run = project.run(&["up"]);
+
+    assert_eq!(run.status, 2, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("memory_max is not allowed in devslot.toml")
+    );
+    assert_eq!(project.machine().systemd_units(), vec![]);
+}
+
+#[test]
+fn should_say_the_app_already_runs_and_start_nothing_when_up_runs_twice() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+
+    let second = project.run(&["up"]);
+
+    assert_eq!(second.status, 0, "{}", second.stderr);
+    assert!(second.stderr.contains("is already running"));
+    let starts = project
+        .machine()
+        .systemd_calls()
+        .iter()
+        .filter(|call| call.contains("--unit="))
+        .count();
+    assert_eq!(starts, 1);
+}
+
+#[test]
+fn should_tell_to_restart_when_the_app_runs_with_an_older_configuration() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    project.write("devslot.toml", "run = \"sleep 1\"\n");
+
+    let second = project.run(&["up"]);
+
+    assert_eq!(second.status, 0, "{}", second.stderr);
+    assert!(second.stderr.contains("older configuration: ds restart"));
+}
+
+#[test]
+fn should_exit_6_with_the_journal_tail_when_the_app_stops_right_after_it_starts() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"false\"\n");
+    let journal = project
+        .machine()
+        .write_scratch("journal.txt", "boom: cannot start\n");
+
+    let run = project.run_with(
+        &["up"],
+        &[
+            ("SYSTEMD_FAKE_START_STATE", "failed"),
+            ("SYSTEMD_FAKE_JOURNAL", journal.to_str().unwrap()),
+        ],
+    );
+
+    assert_eq!(run.status, 6, "{}", run.stderr);
+    assert!(run.stderr.contains("boom: cannot start"));
+}
+
+#[test]
+fn should_exit_7_and_start_nothing_when_no_user_manager_answers() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+
+    let run = project.run_with(&["up"], &[("SYSTEMD_FAKE_UNREACHABLE", "1")]);
+
+    assert_eq!(run.status, 7, "{}", run.stderr);
+    assert!(run.stderr.contains("nothing was started"));
+    assert!(!log_has_line_ending_with(&project, UP_ARGUMENTS));
+}
+
+#[test]
+fn should_start_the_services_only_when_no_user_manager_answers_and_up_has_no_run() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+
+    let run = project.run_with(&["up", "--no-run"], &[("SYSTEMD_FAKE_UNREACHABLE", "1")]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(log_has_line_ending_with(&project, UP_ARGUMENTS));
+}
+
+#[test]
+fn should_stop_the_unit_when_down_runs_and_leave_the_unit_of_another_instance() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    project
+        .machine()
+        .put_unit("devslot-app-other-9c1d.service", "active");
+
+    let run = project.run(&["down"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(
+            "devslot-app-other-9c1d.service".to_owned(),
+            "active".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn should_leave_no_failed_unit_after_down() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    project.machine().put_unit(&app_unit_of(&project), "failed");
+
+    let run = project.run(&["down"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(project.machine().systemd_units(), vec![]);
+}
+
+#[test]
+fn should_exit_1_when_down_cannot_stop_the_unit_but_still_stop_the_services() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+
+    let run = project.run_with(&["down"], &[("SYSTEMD_FAKE_STOP_FAILS", "1")]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("could not be stopped"));
+    assert!(log_has_line_ending_with(&project, "down"));
+}
+
+#[test]
+fn should_exit_1_when_restart_has_no_run_key() {
+    let project = git_project();
+    project.run(&["ensure"]);
+
+    let run = project.run(&["restart"]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("nothing to restart"));
+}
+
+#[test]
+fn should_stop_the_unit_then_start_it_again_when_restart_runs() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    project.write("devslot.toml", "run = \"sleep 1\"\n");
+
+    let run = project.run(&["restart"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("running sleep 1 (from devslot.toml) in the background")
+    );
+    let calls = project.machine().systemd_calls();
+    let stop = calls
+        .iter()
+        .position(|call| call.starts_with("--user stop "))
+        .unwrap();
+    let start = calls
+        .iter()
+        .rposition(|call| call.contains("--unit="))
+        .unwrap();
+    assert!(stop < start);
+}
+
+#[test]
+fn should_exit_7_when_restart_finds_no_user_manager() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+
+    let run = project.run_with(&["restart"], &[("SYSTEMD_FAKE_UNREACHABLE", "1")]);
+
+    assert_eq!(run.status, 7, "{}", run.stderr);
+}
+
+#[test]
+fn should_print_what_the_journal_holds_when_logs_runs() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    let journal = project
+        .machine()
+        .write_scratch("journal.txt", "line one\nline two\n");
+
+    let run = project.run_with(
+        &["logs", "-n", "5"],
+        &[("SYSTEMD_FAKE_JOURNAL", journal.to_str().unwrap())],
+    );
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "line one\nline two\n");
+    let call = project
+        .machine()
+        .systemd_calls()
+        .into_iter()
+        .last()
+        .unwrap();
+    assert!(call.contains(&format!(
+        "-u {} -o cat --no-pager -n 5",
+        app_unit_of(&project)
+    )));
+}
+
+#[test]
+fn should_exit_1_when_logs_runs_in_an_unregistered_checkout() {
+    let project = git_project();
+
+    let run = project.run(&["logs"]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("not registered"));
+}
+
+#[test]
+fn should_refuse_to_launch_the_app_by_hand_outside_its_unit() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"touch ran-the-app\"\n");
+    project.run(&["up"]);
+
+    let run = project.run(&["internal", "launch-app", &name_of(&project)]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("run by systemd"));
+    assert!(!project.exists("ran-the-app"));
 }
 
 #[test]
@@ -1113,6 +1404,53 @@ fn should_change_nothing_when_prune_has_no_terminal_and_no_yes() {
     );
     assert_eq!(alive.machine().read_registry(), before);
     assert_eq!(alive.machine().docker_log(), Vec::<String>::new());
+}
+
+#[test]
+fn should_stop_the_app_of_the_removed_instance_and_leave_the_app_of_the_other_one() {
+    let (alive, removed) = two_registered_projects();
+    alive.machine().put_unit(&app_unit_of(&alive), "active");
+    alive.machine().put_unit(&app_unit_of(&removed), "active");
+
+    let run = removed.run(&["rm", "--yes"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        alive.machine().systemd_units(),
+        vec![(app_unit_of(&alive), "active".to_owned())]
+    );
+}
+
+#[test]
+fn should_keep_the_instance_and_exit_1_when_rm_cannot_stop_the_app() {
+    let (alive, removed) = two_registered_projects();
+    removed.machine().put_unit(&app_unit_of(&removed), "active");
+    let before = alive.machine().read_registry();
+
+    let run = removed.run_with(&["rm", "--yes"], &[("SYSTEMD_FAKE_STOP_FAILS", "1")]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("could not be stopped"));
+    assert_eq!(alive.machine().read_registry(), before);
+}
+
+#[test]
+fn should_stop_the_apps_of_gone_instances_and_of_no_instance_when_prune_runs() {
+    let (alive, gone) = two_registered_projects();
+    alive.machine().put_unit(&app_unit_of(&alive), "active");
+    alive.machine().put_unit(&app_unit_of(&gone), "active");
+    alive
+        .machine()
+        .put_unit("devslot-app-nobody-0000.service", "active");
+    std::fs::remove_dir_all(gone.path()).unwrap();
+
+    let run = alive.run(&["prune", "--yes"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        alive.machine().systemd_units(),
+        vec![(app_unit_of(&alive), "active".to_owned())]
+    );
 }
 
 #[test]

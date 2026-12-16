@@ -78,6 +78,15 @@ impl FakeProc {
         fs::write(self.process_folder(pid).join("environ"), bytes).unwrap();
     }
 
+    /// Puts `pid` in the cgroup of the app unit `unit` of the user manager.
+    pub fn set_unit_cgroup(&self, pid: i32, unit: &str) {
+        fs::write(
+            self.process_folder(pid).join("cgroup"),
+            format!("0::/user.slice/user-1000.slice/user@1000.service/devslot.slice/{unit}\n"),
+        )
+        .unwrap();
+    }
+
     /// Sets the real uid of `pid`.
     pub fn set_uid(&self, pid: i32, uid: u32) {
         fs::write(

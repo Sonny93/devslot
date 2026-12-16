@@ -9,6 +9,7 @@
 
 pub mod allocation;
 pub mod analysis;
+pub mod app_unit;
 pub mod auto_scope;
 pub mod block_entries;
 pub mod checkout;
@@ -69,9 +70,12 @@ use commands::ensure::run_ensure;
 use commands::env::run_env;
 use commands::hook::run_hook;
 use commands::info::run_info;
+use commands::internal::run_internal;
+use commands::logs::run_logs;
 use commands::ls::run_ls;
 use commands::prune::run_prune;
 use commands::reset::run_reset;
+use commands::restart::run_restart;
 use commands::rm::run_rm;
 use commands::run::run_command;
 use commands::up::run_up;
@@ -99,6 +103,9 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Env(arguments) => run_env(arguments.format),
         Command::Hook(arguments) => Ok(run_hook(arguments.event)),
         Command::Info(arguments) => run_info(arguments.json),
+        Command::Internal(arguments) => run_internal(&arguments.action),
+        Command::Logs(arguments) => run_logs(arguments),
+        Command::Restart => run_restart(cli.color),
         Command::Ls(arguments) => run_ls(arguments.json),
         Command::Prune(arguments) => run_prune(arguments.yes.into()),
         Command::Reset(arguments) => run_reset(arguments.service.as_deref()),

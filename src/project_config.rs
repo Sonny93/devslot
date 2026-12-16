@@ -1,7 +1,7 @@
 //! The project configuration: `devslot.toml` overridden by `devslot.local.toml`.
 //!
 //! Only the keys devslot reads are modeled (`[compose]`, `[ports]`, `[env]`,
-//! `run`, `[write]`, `[web]` and `[land]`); other keys are accepted and ignored.
+//! `run`, `[write]`, `[web]`, `[land]` and `[app]`); other keys are accepted and ignored.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -10,6 +10,7 @@ use std::path::Path;
 use serde::Deserialize;
 use thiserror::Error;
 
+use crate::app_unit::check_memory_limit;
 use crate::project::bounded_read::{BoundedRead, Unreadable, read_bounded};
 use crate::reserved_names::is_reserved;
 
@@ -76,6 +77,23 @@ pub enum ConfigError {
         /// The file name.
         file: &'static str,
     },
+    /// `[app] memory_max` is not a memory limit.
+    #[error("[app] memory_max in {file} {reason}")]
+    InvalidAppMemory {
+        /// The file name.
+        file: &'static str,
+        /// What is wrong with the value.
+        reason: &'static str,
+    },
+    /// `[app] memory_max` is in the committed file: a repository does not give
+    /// itself resources.
+    #[error(
+        "[app] memory_max is not allowed in {file}: a repository cannot grant itself memory; set it in devslot.local.toml or in the global config"
+    )]
+    AppMemoryInCommittedFile {
+        /// The file name.
+        file: &'static str,
+    },
     /// An `[env]` entry cannot be exported. The value is never quoted.
     #[error("invalid [env] key {key:?} in {file}: {reason}")]
     InvalidEnv {
@@ -103,6 +121,13 @@ struct RawConfig {
     web: RawWeb,
     #[serde(default)]
     land: RawLand,
+    #[serde(default)]
+    app: RawApp,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawApp {
+    memory_max: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -191,6 +216,9 @@ pub struct ProjectConfig {
     /// `[land] push`: whether `ds worktree land` pushes the base; the local
     /// file wins. `None` means the default, which is to push.
     pub land_push: Option<bool>,
+    /// `[app] memory_max`: the memory ceiling of the app of this checkout,
+    /// from `devslot.local.toml` only.
+    pub app_memory_max: Option<String>,
 }
 
 impl ProjectConfig {
@@ -255,6 +283,9 @@ impl ProjectConfig {
             if layer.land.push.is_some() {
                 config.land_push = layer.land.push;
             }
+            if layer.app.memory_max.is_some() {
+                config.app_memory_max = layer.app.memory_max;
+            }
             if let Some(RawWebPort::Variable(name)) = layer.web.port {
                 config.web_port = Some(name);
             }
@@ -310,6 +341,7 @@ fn parse(text: &str, file: &'static str) -> Result<RawConfig, ConfigError> {
     check_run(raw.run.as_deref(), file)?;
     check_committed_extra_names(&raw.ports, file)?;
     check_web_port(raw.web.port.as_ref(), file)?;
+    check_app_memory(raw.app.memory_max.as_deref(), file)?;
     for (key, value) in &mut raw.env {
         let text = match value {
             RawEnvValue::Text(text) => text.clone(),
@@ -337,6 +369,16 @@ fn check_web_port(port: Option<&RawWebPort>, file: &'static str) -> Result<(), C
         Some(RawWebPort::Variable(name)) if is_valid_variable_name(name) => Ok(()),
         Some(_) => Err(ConfigError::InvalidWebPort { file }),
     }
+}
+
+fn check_app_memory(memory_max: Option<&str>, file: &'static str) -> Result<(), ConfigError> {
+    let Some(value) = memory_max else {
+        return Ok(());
+    };
+    if file == CONFIG_FILE {
+        return Err(ConfigError::AppMemoryInCommittedFile { file });
+    }
+    check_memory_limit(value).map_err(|reason| ConfigError::InvalidAppMemory { file, reason })
 }
 
 fn check_run(run: Option<&str>, file: &'static str) -> Result<(), ConfigError> {
@@ -564,6 +606,51 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn should_read_the_app_memory_ceiling_of_the_local_file() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            LOCAL_CONFIG_FILE,
+            "[app]\nmemory_max = \"2G\"\n",
+        );
+
+        assert_eq!(
+            ProjectConfig::load(root.path())
+                .unwrap()
+                .app_memory_max
+                .as_deref(),
+            Some("2G")
+        );
+    }
+
+    #[test]
+    fn should_refuse_the_app_memory_ceiling_in_the_committed_file() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), CONFIG_FILE, "[app]\nmemory_max = \"2G\"\n");
+
+        let error = ProjectConfig::load(root.path()).unwrap_err();
+
+        assert!(matches!(
+            error,
+            ConfigError::AppMemoryInCommittedFile { file: CONFIG_FILE }
+        ));
+    }
+
+    #[test]
+    fn should_refuse_an_app_memory_ceiling_that_is_not_a_limit() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            LOCAL_CONFIG_FILE,
+            "[app]\nmemory_max = \"lots\"\n",
+        );
+
+        let error = ProjectConfig::load(root.path()).unwrap_err();
+
+        assert!(matches!(error, ConfigError::InvalidAppMemory { .. }));
     }
 
     #[test]

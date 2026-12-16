@@ -12,11 +12,12 @@ const WRAPPERS: [&str; 22] = [
     "builtin",
 ];
 const DESTRUCTIVE_SUBCOMMANDS: [&str; 2] = ["rm", "prune"];
-const ENVIRONMENT_SUBCOMMANDS: [&str; 3] = ["up", "run", "reset"];
+const ENVIRONMENT_SUBCOMMANDS: [&str; 4] = ["up", "run", "reset", "restart"];
 const PROGRAM_NAME: &str = "ds";
 const PROGRAM_PATH_SUFFIX: &str = "/ds";
 const RUN_SUBCOMMAND: &str = "run";
 const HOOK_SUBCOMMAND: &str = "hook";
+const INTERNAL_SUBCOMMAND: &str = "internal";
 const WORKTREE_SUBCOMMAND: &str = "worktree";
 const WORKTREE_REMOVE_ACTION: &str = "rm";
 const COMMAND_SEPARATOR: &str = "--";
@@ -38,7 +39,7 @@ pub fn is_destructive_ds_command(command: &str) -> bool {
         .any(|segment| is_destructive_segment(segment))
 }
 
-/// Whether `command` runs `ds up`, `ds run` or `ds reset`, found the way
+/// Whether `command` runs `ds up`, `ds restart`, `ds run` or `ds reset`, found the way
 /// [`is_destructive_ds_command`] finds its commands.
 pub fn is_environment_ds_command(command: &str) -> bool {
     ds_subcommands(command)
@@ -131,7 +132,7 @@ fn is_destructive_words(words: &[String]) -> bool {
     let mut rest = words[start + 1..].iter().map(String::as_str);
     match subcommand_of(&mut rest) {
         Some(subcommand) if DESTRUCTIVE_SUBCOMMANDS.contains(&subcommand) => true,
-        Some(HOOK_SUBCOMMAND) => true,
+        Some(HOOK_SUBCOMMAND | INTERNAL_SUBCOMMAND) => true,
         Some(WORKTREE_SUBCOMMAND) => subcommand_of(&mut rest) == Some(WORKTREE_REMOVE_ACTION),
         Some(RUN_SUBCOMMAND) => is_destructive_words(&nested_command(rest)),
         _ => false,
@@ -188,6 +189,18 @@ mod tests {
     #[test]
     fn should_deny_ds_rm_and_ds_prune_when_they_stand_alone() {
         for command in ["ds rm", "ds rm --yes", "ds prune", "ds prune --yes"] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_deny_the_internal_commands_systemd_runs() {
+        for command in [
+            "ds internal launch-app app-3f2a",
+            "timeout 5 ds internal launch-app app-3f2a",
+            "cd x && ds internal launch-app app-3f2a",
+            "ds run -- ds internal launch-app app-3f2a",
+        ] {
             assert!(is_destructive_ds_command(command), "{command}");
         }
     }
@@ -343,6 +356,8 @@ mod tests {
         for command in [
             "ds up",
             "ds up --no-run",
+            "ds restart",
+            "cd x && ds restart",
             "ds run -- pnpm dev",
             "ds reset postgres",
             "cd x && ds up",
@@ -361,6 +376,7 @@ mod tests {
             "ds doctor",
             "ds ls",
             "ds down",
+            "ds logs -f",
             "upload",
             "echo ds",
         ] {

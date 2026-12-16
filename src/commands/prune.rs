@@ -1,11 +1,15 @@
 //! `ds prune`: forget the instances whose folder no longer exists, after
-//! deleting their containers and volumes, and the opted-out paths whose folder
-//! is gone too.
+//! stopping their app and deleting their containers and volumes, and the
+//! opted-out paths whose folder is gone too. App units that no registry entry
+//! owns are stopped as well.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::app_unit::{
+    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app, unit_name,
+};
 use crate::cli::confirm::{ConfirmationPolicy, exit_code_unless_confirmed};
 use crate::cli::exit_code;
 use crate::commands::machine::Machine;
@@ -43,7 +47,10 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
     sweep_stale(machine.paths.state_directory(), SystemTime::now());
     session_leases::sweep_dead(machine.paths.state_directory(), &is_session_alive);
+    let units = SystemdUserManager::new();
+    let listed_units = listed_app_units(&units);
     let registry = machine.store.read()?;
+    let orphan_units = orphan_units_of(listed_units, &registry);
     let gone_instances: Vec<InstanceRecord> = registry
         .instances
         .iter()
@@ -55,39 +62,99 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
         .iter()
         .filter(|path| is_gone(path))
         .collect();
-    if gone_instances.is_empty() && gone_paths.is_empty() {
+    if gone_instances.is_empty() && gone_paths.is_empty() && orphan_units.is_empty() {
         eprintln!("ds: nothing to prune");
         return Ok(exit_code::SUCCESS);
     }
-    list_gone(&gone_instances, &gone_paths);
+    list_gone(&gone_instances, &gone_paths, &orphan_units);
     if let Some(code) = refuse_unless_confirmed(&gone_instances, policy) {
         return Ok(code);
     }
     let runner = DockerRunner::from_environment();
-    let cleanup = clean_instances(&runner, &gone_instances, &|instance| {
-        machine
-            .store
-            .read()
-            .is_ok_and(|registry| is_still_prunable(&registry, instance))
-    });
+    let cleanup = clean_instances(
+        &runner,
+        &units,
+        Path::new(SYSTEM_CGROUP_ROOT),
+        &gone_instances,
+        &|instance| {
+            machine
+                .store
+                .read()
+                .is_ok_and(|registry| is_still_prunable(&registry, instance))
+        },
+    );
+    let orphan_failures = stop_orphan_units(&units, &orphan_units);
     for path in forget(&machine.store, &cleanup.cleaned)? {
         remove_checkout_entries(machine.paths.state_directory(), &path);
     }
-    Ok(if cleanup.failures == 0 {
+    for instance in gone_instances
+        .iter()
+        .filter(|instance| cleanup.cleaned.contains(&instance.path))
+    {
+        forget_fingerprint(machine.paths.state_directory(), &instance.name);
+    }
+    Ok(if cleanup.failures + orphan_failures == 0 {
         exit_code::SUCCESS
     } else {
         exit_code::ERROR
     })
 }
 
-fn list_gone(instances: &[InstanceRecord], opted_out: &[&PathBuf]) {
-    eprintln!("ds: these checkouts no longer exist:");
+fn list_gone(instances: &[InstanceRecord], opted_out: &[&PathBuf], orphan_units: &[String]) {
+    if !instances.is_empty() || !opted_out.is_empty() {
+        eprintln!("ds: these checkouts no longer exist:");
+    }
     for instance in instances {
         eprintln!("  {}  {}", instance.name, instance.path.display());
     }
     for path in opted_out {
         eprintln!("  (opted out)  {}", path.display());
     }
+    if !orphan_units.is_empty() {
+        eprintln!("ds: these apps belong to no instance:");
+    }
+    for unit in orphan_units {
+        eprintln!("  {unit}");
+    }
+}
+
+/// The app units the user manager holds; none when it cannot be reached.
+/// Listed before the registry is read: a `ds up` registers its instance
+/// before it starts the unit, so a unit listed here has its entry in the
+/// registry read next, unless it is an orphan.
+fn listed_app_units(units: &dyn UnitManager) -> Vec<String> {
+    if !units.is_reachable() {
+        return Vec::new();
+    }
+    units.app_units().unwrap_or_default()
+}
+
+/// The units of `listed` that no instance of `registry` owns.
+pub fn orphan_units_of(listed: Vec<String>, registry: &Registry) -> Vec<String> {
+    let owned: Vec<String> = registry
+        .instances
+        .iter()
+        .map(|instance| unit_name(&instance.name))
+        .collect();
+    listed
+        .into_iter()
+        .filter(|unit| !owned.contains(unit))
+        .collect()
+}
+
+/// Stops the units no instance owns; how many could not be stopped.
+pub fn stop_orphan_units(units: &dyn UnitManager, orphans: &[String]) -> usize {
+    let mut failures = 0;
+    for unit in orphans {
+        match units.stop(unit) {
+            Ok(()) => eprintln!("ds: stopped {unit}: no instance owns it"),
+            Err(error) => {
+                eprintln!("ds: warning: could not stop {unit} ({error})");
+                failures += 1;
+            }
+        }
+    }
+    failures
 }
 
 fn refuse_unless_confirmed(instances: &[InstanceRecord], policy: ConfirmationPolicy) -> Option<u8> {
@@ -111,12 +178,15 @@ pub fn is_still_prunable(registry: &Registry, instance: &InstanceRecord) -> bool
             .is_some_and(|current| current.name == instance.name)
 }
 
-/// Deletes the containers, volumes and networks of each instance by label,
-/// under the name the registry holds. Right before each one, `is_prunable`
-/// must still say yes; otherwise it is skipped. An instance that fails stays
+/// Stops the app, then deletes the containers, volumes and networks of each
+/// instance by label, under the name the registry holds. Right before each
+/// one, `is_prunable` must still say yes; otherwise it is skipped. An
+/// instance whose app cannot be stopped or whose data cannot be deleted stays
 /// out of `cleaned`.
 pub fn clean_instances(
     runner: &dyn ComposeRunner,
+    units: &dyn UnitManager,
+    cgroup_root: &Path,
     instances: &[InstanceRecord],
     is_prunable: &dyn Fn(&InstanceRecord) -> bool,
 ) -> Cleanup {
@@ -127,6 +197,14 @@ pub fn clean_instances(
                 "ds: skipping {}: its folder is back or its registry entry changed",
                 instance.name
             );
+            continue;
+        }
+        if let Err(error) = stop_app(units, cgroup_root, &instance.name) {
+            eprintln!(
+                "ds: warning: could not stop the app of {} ({error}); it stays in the registry",
+                instance.name
+            );
+            cleanup.failures += 1;
             continue;
         }
         match delete_project_data(runner, &instance.name) {
@@ -180,11 +258,14 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
     use crate::compose::runner::testing::FakeComposeRunner;
     use crate::discovery::PortKind;
     use crate::paths::{DevslotPaths, PathVariables};
     use crate::port_range::PortRange;
     use crate::registry::record::{AssignedPort, PortDetail};
+
+    const NO_CGROUPS: &str = "/nonexistent/cgroup";
 
     fn record(path: &Path, name: &str, first: u16) -> InstanceRecord {
         InstanceRecord {
@@ -251,7 +332,13 @@ mod tests {
         let runner = FakeComposeRunner::default();
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        let cleanup = clean_instances(&runner, &instances, &|_| true);
+        let cleanup = clean_instances(
+            &runner,
+            &FakeUnits::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| true,
+        );
 
         let calls = runner.calls();
         assert_eq!(cleanup.cleaned, vec![PathBuf::from("/gone/a")]);
@@ -267,7 +354,13 @@ mod tests {
         let runner = FakeComposeRunner::default().with_failing_commands(vec!["docker ps"]);
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        let cleanup = clean_instances(&runner, &instances, &|_| true);
+        let cleanup = clean_instances(
+            &runner,
+            &FakeUnits::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| true,
+        );
 
         assert_eq!(
             cleanup,
@@ -283,10 +376,104 @@ mod tests {
         let runner = FakeComposeRunner::default();
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        let cleanup = clean_instances(&runner, &instances, &|_| false);
+        let cleanup = clean_instances(
+            &runner,
+            &FakeUnits::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| false,
+        );
 
         assert_eq!(cleanup, Cleanup::default());
         assert_eq!(runner.calls(), vec![]);
+    }
+
+    #[test]
+    fn should_stop_the_app_of_a_gone_instance_and_leave_the_app_of_another_one() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default()
+            .with_running(&unit_name("a-1"))
+            .with_running(&unit_name("b-1"));
+        let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
+
+        let cleanup = clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
+            true
+        });
+
+        assert_eq!(cleanup.cleaned, vec![PathBuf::from("/gone/a")]);
+        assert!(!units.holds(&unit_name("a-1")));
+        assert!(units.holds(&unit_name("b-1")));
+    }
+
+    #[test]
+    fn should_keep_the_instance_and_delete_nothing_when_its_app_cannot_be_stopped() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default()
+            .with_running(&unit_name("a-1"))
+            .with_failing_stop();
+        let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
+
+        let cleanup = clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
+            true
+        });
+
+        assert_eq!(
+            cleanup,
+            Cleanup {
+                cleaned: vec![],
+                failures: 1
+            }
+        );
+        assert_eq!(runner.calls(), vec![]);
+    }
+
+    #[test]
+    fn should_not_stop_the_app_of_an_instance_that_is_no_longer_prunable() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(&unit_name("a-1"));
+        let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
+
+        clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
+            false
+        });
+
+        assert!(units.holds(&unit_name("a-1")));
+    }
+
+    #[test]
+    fn should_find_the_app_units_that_no_registry_entry_owns() {
+        let registry = Registry {
+            instances: vec![record(Path::new("/work/a"), "a-1", 20050)],
+            opted_out: vec![],
+        };
+        let listed = vec![unit_name("a-1"), unit_name("orphan-9")];
+
+        assert_eq!(
+            orphan_units_of(listed, &registry),
+            vec![unit_name("orphan-9")]
+        );
+    }
+
+    #[test]
+    fn should_stop_an_orphan_unit_and_leave_the_unit_of_a_registered_instance() {
+        let units = FakeUnits::default()
+            .with_running(&unit_name("a-1"))
+            .with_running(&unit_name("orphan-9"));
+
+        let failures = stop_orphan_units(&units, &[unit_name("orphan-9")]);
+
+        assert_eq!(failures, 0);
+        assert!(units.holds(&unit_name("a-1")));
+        assert!(!units.holds(&unit_name("orphan-9")));
+    }
+
+    #[test]
+    fn should_count_an_orphan_unit_that_cannot_be_stopped_as_a_failure() {
+        let units = FakeUnits::default()
+            .with_running(&unit_name("orphan-9"))
+            .with_failing_stop();
+
+        assert_eq!(stop_orphan_units(&units, &[unit_name("orphan-9")]), 1);
     }
 
     #[test]

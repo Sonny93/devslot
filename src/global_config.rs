@@ -1,6 +1,6 @@
 //! The global configuration, `config.toml` in the devslot config folder.
 //!
-//! Only `[slots]`, `[auto]`, `[write]`, `[worktrees]` and `[tunneler]` are modeled; other
+//! Only `[slots]`, `[auto]`, `[write]`, `[worktrees]`, `[app]` and `[tunneler]` are modeled; other
 //! keys and tables are accepted and ignored.
 
 use std::io;
@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use thiserror::Error;
 
+use crate::app_unit::{DEFAULT_MEMORY_MAX, DEFAULT_MEMORY_MAX_TOTAL, check_memory_limit};
 use crate::auto_scope::AutoScope;
 use crate::port_range::PortRange;
 use crate::project::bounded_read::{BoundedRead, Unreadable, read_bounded};
@@ -80,7 +81,16 @@ struct RawGlobalConfig {
     write: RawWrite,
     #[serde(default)]
     worktrees: RawWorktrees,
+    #[serde(default)]
+    app: RawApp,
     tunneler: Option<RawTunneler>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawApp {
+    path: Option<Vec<String>>,
+    memory_max: Option<String>,
+    memory_max_total: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,8 +194,33 @@ pub struct GlobalConfig {
     /// `[worktrees] require` and `require_exclude`: where agents must work in
     /// a linked worktree. Empty covers nothing.
     pub require: RequireScope,
+    /// `[app]`: how the app of an instance is run.
+    pub app: AppSetting,
     /// `[tunneler] host`, read leniently: a bad value never fails the load.
     pub tunneler: TunnelerSetting,
+}
+
+/// `[app]`: the `PATH` and the memory ceilings of the apps devslot runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSetting {
+    /// `path`: the folders of the `PATH` of an app, absolute; `None` means the
+    /// default (the version manager shims, then `~/.local/bin`, then the `PATH`
+    /// of the systemd user manager).
+    pub path: Option<Vec<PathBuf>>,
+    /// `memory_max`: the memory ceiling of one app.
+    pub memory_max: String,
+    /// `memory_max_total`: the memory ceiling of every app together.
+    pub memory_max_total: String,
+}
+
+impl Default for AppSetting {
+    fn default() -> Self {
+        Self {
+            path: None,
+            memory_max: DEFAULT_MEMORY_MAX.to_owned(),
+            memory_max_total: DEFAULT_MEMORY_MAX_TOTAL.to_owned(),
+        }
+    }
 }
 
 impl Default for GlobalConfig {
@@ -196,6 +231,7 @@ impl Default for GlobalConfig {
             write_enabled: true,
             worktrees_root: None,
             require: RequireScope::default(),
+            app: AppSetting::default(),
             tunneler: TunnelerSetting::NotSet,
         }
     }
@@ -262,6 +298,7 @@ impl GlobalConfig {
             write_enabled: raw.write.enabled.unwrap_or(true),
             worktrees_root: worktrees_root_from(raw.worktrees.root, home).map_err(invalid)?,
             require,
+            app: app_from(raw.app, home).map_err(invalid)?,
             tunneler: tunneler_from(raw.tunneler),
         })
     }
@@ -313,6 +350,45 @@ fn require_scope_from(
     check_patterns("[worktrees] require", &require)?;
     check_patterns("[worktrees] require_exclude", &exclude)?;
     Ok(RequireScope::new(require, exclude))
+}
+
+fn app_from(raw: RawApp, home: Option<&Path>) -> Result<AppSetting, Violation> {
+    let defaults = AppSetting::default();
+    let memory_max = raw.memory_max.unwrap_or(defaults.memory_max);
+    let memory_max_total = raw.memory_max_total.unwrap_or(defaults.memory_max_total);
+    check_memory_limit(&memory_max).map_err(|reason| ("[app] memory_max", reason.to_owned()))?;
+    check_memory_limit(&memory_max_total)
+        .map_err(|reason| ("[app] memory_max_total", reason.to_owned()))?;
+    let path = raw
+        .path
+        .map(|folders| {
+            folders
+                .iter()
+                .map(|folder| app_folder_from(folder, home))
+                .collect::<Result<Vec<PathBuf>, Violation>>()
+        })
+        .transpose()?;
+    Ok(AppSetting {
+        path,
+        memory_max,
+        memory_max_total,
+    })
+}
+
+fn app_folder_from(folder: &str, home: Option<&Path>) -> Result<PathBuf, Violation> {
+    const KEY: &str = "[app] path";
+    let expanded = match (folder.strip_prefix(HOME_PREFIX), home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        (Some(_), None) => return Err((KEY, "starts with ~ but HOME is not set".to_owned())),
+        (None, _) => PathBuf::from(folder),
+    };
+    if expanded.is_absolute() && !folder.contains(':') {
+        return Ok(expanded);
+    }
+    Err((
+        KEY,
+        format!("{folder:?} must be an absolute folder, or start with ~/, and hold no ':'"),
+    ))
 }
 
 fn tunneler_from(raw: Option<RawTunneler>) -> TunnelerSetting {
@@ -450,6 +526,54 @@ mod tests {
             TunnelerSetting::Invalid { reason } => reason,
             other => panic!("unexpected setting {other:?}"),
         }
+    }
+
+    #[test]
+    fn should_default_the_app_memory_ceilings_to_a_quarter_and_three_fifths_of_the_ram() {
+        let app = parse("").unwrap().app;
+
+        assert_eq!(app.memory_max, "25%");
+        assert_eq!(app.memory_max_total, "60%");
+        assert_eq!(app.path, None);
+    }
+
+    #[test]
+    fn should_read_the_app_settings() {
+        let app = GlobalConfig::from_text_with_home(
+            "[app]\nmemory_max = \"2G\"\nmemory_max_total = \"8G\"\npath = [\"/opt/bin\", \"~/tools\"]\n",
+            Path::new("/c/config.toml"),
+            Some(Path::new("/home/me")),
+        )
+        .unwrap()
+        .app;
+
+        assert_eq!(app.memory_max, "2G");
+        assert_eq!(app.memory_max_total, "8G");
+        assert_eq!(
+            app.path,
+            Some(vec![
+                PathBuf::from("/opt/bin"),
+                PathBuf::from("/home/me/tools")
+            ])
+        );
+    }
+
+    #[test]
+    fn should_refuse_an_app_memory_ceiling_that_is_not_a_limit() {
+        assert_eq!(
+            invalid_key("[app]\nmemory_max = \"lots\"\n"),
+            "[app] memory_max"
+        );
+        assert_eq!(
+            invalid_key("[app]\nmemory_max_total = \"0%\"\n"),
+            "[app] memory_max_total"
+        );
+    }
+
+    #[test]
+    fn should_refuse_an_app_path_folder_that_is_relative_or_holds_a_colon() {
+        assert_eq!(invalid_key("[app]\npath = [\"bin\"]\n"), "[app] path");
+        assert_eq!(invalid_key("[app]\npath = [\"/a:/b\"]\n"), "[app] path");
     }
 
     #[test]

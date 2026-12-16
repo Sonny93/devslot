@@ -4,6 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::app_unit::{
+    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app,
+};
 use crate::checkout::Checkout;
 use crate::cli::confirm::{ConfirmationPolicy, exit_code_unless_confirmed};
 use crate::cli::exit_code;
@@ -55,10 +58,29 @@ fn remove_registered(
     machine
         .store
         .locked(LOCK_TIMEOUT, |_| Ok::<(), ToolError>(()))?;
+    let units = SystemdUserManager::new();
+    if !is_app_stopped(&units, Path::new(SYSTEM_CGROUP_ROOT), &instance.name) {
+        return Ok(exit_code::ERROR);
+    }
+    forget_fingerprint(machine.paths.state_directory(), &instance.name);
     if !delete_data(&DockerRunner::from_environment(), &instance.name)? {
         return Ok(exit_code::ERROR);
     }
     Ok(finish_registered(checkout, machine, instance))
+}
+
+/// Stops the app of the instance before its entry is forgotten: no app
+/// outlives its entry. False, with the reason on stderr, when it still runs.
+fn is_app_stopped(units: &dyn UnitManager, cgroup_root: &Path, name: &str) -> bool {
+    match stop_app(units, cgroup_root, name) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!(
+                "ds: error: the app of {name} could not be stopped ({error}); nothing was changed, stop it and run ds rm again"
+            );
+            false
+        }
+    }
 }
 
 fn delete_data(runner: &dyn ComposeRunner, name: &str) -> Result<bool, ToolError> {
@@ -173,6 +195,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
+    use crate::app_unit::unit_name;
     use crate::discovery::PortKind;
     use crate::paths::{DevslotPaths, PathVariables};
     use crate::port_range::PortRange;
@@ -325,6 +349,28 @@ mod tests {
         let root = machine.project("app", &format!("{BLOCK_END}\n"));
 
         assert!(env_problem(&root).unwrap().starts_with(".env: "));
+    }
+
+    #[test]
+    fn should_stop_the_app_of_the_instance_and_leave_the_app_of_another_one() {
+        let units = FakeUnits::default()
+            .with_running(&unit_name("app-1"))
+            .with_running(&unit_name("other-1"));
+
+        let is_stopped = is_app_stopped(&units, Path::new("/nonexistent"), "app-1");
+
+        assert!(is_stopped);
+        assert!(!units.holds(&unit_name("app-1")));
+        assert!(units.holds(&unit_name("other-1")));
+    }
+
+    #[test]
+    fn should_report_the_app_as_running_when_it_cannot_be_stopped() {
+        let units = FakeUnits::default()
+            .with_running(&unit_name("app-1"))
+            .with_failing_stop();
+
+        assert!(!is_app_stopped(&units, Path::new("/nonexistent"), "app-1"));
     }
 
     #[test]

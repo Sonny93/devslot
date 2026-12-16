@@ -1,14 +1,20 @@
 //! `ds up`: register the checkout if needed, start the compose services, then
-//! run the `run` command of `devslot.toml` in the foreground when there is one,
+//! start the `run` command of `devslot.toml` as a systemd user unit and return,
 //! unless `--no-run` asks for the services only.
 
+use std::path::{Path, PathBuf};
+
 use crate::allocation::PortProbe;
+use crate::app_unit::{
+    PathSources, SystemdUserManager, UnitManager, UnitSpec, fingerprint_of,
+    mise_data_directory_from_environment, unit_name,
+};
 use crate::cli::args::UpArguments;
 use crate::cli::exit_code;
 use crate::cli::style::{ColorChoice, Style};
+use crate::commands::app_launch::{AppLaunch, SystemListeningPorts, Waiting, launch_app};
 use crate::commands::docker_step::checked_step;
 use crate::commands::isolation_gate::is_model_isolated;
-use crate::commands::launch::{exec_shell_script, warn_about_replacements};
 use crate::commands::machine::{InstanceContext, Machine, load_instance_context, locate_checkout};
 use crate::commands::registering::{announce, register_checkout, registration_or_exit_code};
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
@@ -24,6 +30,9 @@ use crate::session_leases;
 
 const REFUSAL_CLOSING_LINE: &str = "ds up does not start the services until the errors are fixed";
 const DEFAULT_RUN_ORIGIN: &str = "devslot.toml";
+const NO_SERVICE_MANAGER_MESSAGE: &str = "ds: error: the systemd user manager cannot be reached from this process, so the app cannot be started; nothing was started. ds up --no-run starts the services only";
+const LINGER_DIRECTORY: &str = "/var/lib/systemd/linger";
+const LINGER_WARNING: &str = "ds: warning: user lingering is off: the app stops when your last login session ends; loginctl enable-linger keeps it running";
 
 /// How starting the services ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,11 +78,21 @@ pub fn run_up(color: ColorChoice, arguments: &UpArguments) -> Result<u8, ToolErr
     announce(&registration, style);
     session_leases::record_current_session(machine.paths.state_directory(), &checkout);
     let context = load_instance_context(&checkout, &registration.instance)?;
+    let manager = SystemdUserManager::new();
+    let wants_app = runs_app(&context, arguments);
+    if wants_app && !manager.is_reachable() {
+        eprintln!("{NO_SERVICE_MANAGER_MESSAGE}");
+        return Ok(exit_code::NO_SERVICE_MANAGER);
+    }
+    let is_app_running = wants_app
+        && manager
+            .state(&unit_name(&registration.instance.name))?
+            .is_running();
     let plan = UpPlan {
         instance: &registration.instance,
         target: &context.target,
         has_compose_file: context.has_compose_file,
-        runs_app: runs_app(&context, arguments),
+        runs_app: wants_app && !is_app_running,
         env_settings: &context.config.env,
     };
     let outcome = start_services(&DockerRunner::from_environment(), &SystemPortProbe, &plan)?;
@@ -83,30 +102,128 @@ pub fn run_up(color: ColorChoice, arguments: &UpArguments) -> Result<u8, ToolErr
     ) {
         return Ok(exit_code::ERROR);
     }
-    Ok(finish(&registration.instance, &context, outcome, arguments))
+    if !wants_app {
+        report_services(&registration.instance, outcome);
+        return Ok(exit_code::SUCCESS);
+    }
+    start_app(
+        &manager,
+        &AppSetup {
+            checkout_root: &checkout.root,
+            instance: &registration.instance,
+            context: &context,
+            global: &global,
+            state_directory: machine.paths.state_directory(),
+            is_wait_skipped: arguments.no_wait,
+        },
+    )
 }
 
 fn runs_app(context: &InstanceContext, arguments: &UpArguments) -> bool {
     !arguments.no_run && context.config.run.is_some()
 }
 
-fn finish(
-    instance: &InstanceRecord,
-    context: &InstanceContext,
-    outcome: UpOutcome,
-    arguments: &UpArguments,
-) -> u8 {
-    let run = context.config.run.as_deref().filter(|_| !arguments.no_run);
-    let Some(run) = run else {
-        if outcome == UpOutcome::Started {
-            eprintln!("ds: the services of {} are up", instance.name);
-        }
-        return exit_code::SUCCESS;
+fn report_services(instance: &InstanceRecord, outcome: UpOutcome) {
+    if outcome == UpOutcome::Started {
+        eprintln!("ds: the services of {} are up", instance.name);
+    }
+}
+
+/// What starting the app of an instance needs.
+pub struct AppSetup<'a> {
+    /// The root of the checkout.
+    pub checkout_root: &'a Path,
+    /// The registered instance.
+    pub instance: &'a InstanceRecord,
+    /// The configuration and environment of the instance.
+    pub context: &'a InstanceContext,
+    /// The global config.
+    pub global: &'a GlobalConfig,
+    /// Where devslot keeps its state.
+    pub state_directory: &'a Path,
+    /// Whether `--no-wait` was given.
+    pub is_wait_skipped: bool,
+}
+
+/// Starts the `run` key of the instance as a systemd user unit and waits for it.
+pub fn start_app(manager: &dyn UnitManager, setup: &AppSetup<'_>) -> Result<u8, ToolError> {
+    let Some(run) = setup.context.config.run.as_deref() else {
+        return Ok(exit_code::SUCCESS);
     };
-    let origin = context.config.run_origin.unwrap_or(DEFAULT_RUN_ORIGIN);
-    eprintln!("ds: running {run} (from {origin})");
-    warn_about_replacements(&context.environment);
-    exec_shell_script(run, &context.environment)
+    let spec = unit_spec(manager, setup)?;
+    let fingerprint = fingerprint_of(
+        run,
+        setup
+            .context
+            .environment
+            .variables
+            .iter()
+            .map(|variable| (variable.name.as_str(), variable.value.as_str())),
+    );
+    let app = AppLaunch {
+        spec,
+        run,
+        run_origin: setup
+            .context
+            .config
+            .run_origin
+            .unwrap_or(DEFAULT_RUN_ORIGIN),
+        web_port: web_port_of(setup),
+        memory_max_total: &setup.global.app.memory_max_total,
+        fingerprint: &fingerprint,
+        state_directory: setup.state_directory,
+        is_wait_skipped: setup.is_wait_skipped,
+    };
+    let code = launch_app(manager, &SystemListeningPorts, Waiting::default(), &app)?;
+    if code == exit_code::SUCCESS && !is_linger_enabled() {
+        eprintln!("{LINGER_WARNING}");
+    }
+    Ok(code)
+}
+
+fn unit_spec(manager: &dyn UnitManager, setup: &AppSetup<'_>) -> Result<UnitSpec, ToolError> {
+    let memory_max = setup
+        .context
+        .config
+        .app_memory_max
+        .clone()
+        .unwrap_or_else(|| setup.global.app.memory_max.clone());
+    Ok(UnitSpec {
+        unit: unit_name(&setup.instance.name),
+        instance: setup.instance.name.clone(),
+        executable: std::env::current_exe().map_err(ToolError::CurrentExecutable)?,
+        working_directory: setup.checkout_root.to_path_buf(),
+        memory_max,
+        path: app_path(manager, setup.global),
+    })
+}
+
+fn web_port_of(setup: &AppSetup<'_>) -> Option<u16> {
+    let variable = setup.context.config.web_port.as_deref()?;
+    effective_ports(setup.instance, &setup.context.config.env)
+        .into_iter()
+        .find(|port| port.variable == variable)
+        .map(|port| port.port)
+}
+
+fn app_path(manager: &dyn UnitManager, global: &GlobalConfig) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mise_data_directory = mise_data_directory_from_environment();
+    let manager_path = manager.manager_path();
+    PathSources {
+        configured: global.app.path.as_deref(),
+        home: home.as_deref(),
+        mise_data_directory: mise_data_directory.as_deref(),
+        manager_path: manager_path.as_deref(),
+    }
+    .resolve(Path::is_dir)
+}
+
+fn is_linger_enabled() -> bool {
+    let Some(user) = std::env::var_os("USER").or_else(|| std::env::var_os("LOGNAME")) else {
+        return true;
+    };
+    Path::new(LINGER_DIRECTORY).join(user).exists()
 }
 
 /// Checks the ports, then starts the services of the instance.

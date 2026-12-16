@@ -288,6 +288,15 @@ pub fn is_session_alive(session: SessionProcess) -> bool {
     session::is_session_alive(&proc_root::ProcRoot::system(), session)
 }
 
+/// Whether a socket listens on `port`, on IPv4 or IPv6, read from the kernel
+/// tables without connecting.
+#[cfg(target_os = "linux")]
+pub fn is_listening(port: u16) -> bool {
+    !proc_root::ProcRoot::system()
+        .listening_inodes(&[port])
+        .is_empty()
+}
+
 #[cfg(target_os = "linux")]
 fn system_context<'a>(
     root: &'a proc_root::ProcRoot,
@@ -301,6 +310,12 @@ fn system_context<'a>(
         worktree,
         scope,
     }
+}
+
+/// No listener is seen outside Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn is_listening(_port: u16) -> bool {
+    false
 }
 
 /// Nothing is found outside Linux.

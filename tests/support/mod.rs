@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 const FAKE_DOCKER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-docker.sh");
+const FAKE_SYSTEMD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-systemd.sh");
 
 pub const FAKE_ENV: &str =
     "PORT=3333\nDB_HOST=localhost\nDB_PORT=5432\nDB_USER=root\nDB_PASSWORD=FAKE\nDB_DATABASE=app\n";
@@ -57,6 +58,51 @@ impl Machine {
     /// The file the fake docker logs its calls to.
     pub fn docker_log_path(&self) -> PathBuf {
         self.scratch.path().join("docker.log")
+    }
+
+    /// The folder that holds the fake systemd user manager.
+    pub fn systemd_state_path(&self) -> PathBuf {
+        self.scratch.path().join("systemd")
+    }
+
+    /// The calls the fake systemd logged so far, one line each.
+    pub fn systemd_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.systemd_state_path().join("calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The units the fake systemd holds, with their state.
+    pub fn systemd_units(&self) -> Vec<(String, String)> {
+        let Ok(entries) = std::fs::read_dir(self.systemd_state_path()) else {
+            return Vec::new();
+        };
+        let mut units: Vec<(String, String)> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("devslot-app-")
+            })
+            .map(|entry| {
+                let state = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    state.trim().to_owned(),
+                )
+            })
+            .collect();
+        units.sort();
+        units
+    }
+
+    /// Makes a unit of the fake systemd exist in `state`.
+    pub fn put_unit(&self, unit: &str, state: &str) {
+        std::fs::create_dir_all(self.systemd_state_path()).unwrap();
+        std::fs::write(self.systemd_state_path().join(unit), format!("{state}\n")).unwrap();
     }
 
     /// The calls the fake docker logged so far, one line each.
@@ -361,6 +407,10 @@ impl Project {
             .args(arguments)
             .current_dir(self.path())
             .env("DEVSLOT_DOCKER", FAKE_DOCKER)
+            .env("DEVSLOT_SYSTEMCTL", FAKE_SYSTEMD)
+            .env("DEVSLOT_SYSTEMD_RUN", FAKE_SYSTEMD)
+            .env("DEVSLOT_JOURNALCTL", FAKE_SYSTEMD)
+            .env("SYSTEMD_FAKE_STATE", self.machine.systemd_state_path())
             .env("DOCKER_FAKE_LOG", self.machine.docker_log_path())
             .env("XDG_CONFIG_HOME", self.machine.config_home.path())
             .env("XDG_STATE_HOME", self.machine.state_home.path())

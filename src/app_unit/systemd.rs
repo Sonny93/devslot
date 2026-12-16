@@ -1,0 +1,293 @@
+//! The systemd user manager, reached through `systemctl --user` and
+//! `systemd-run --user`.
+
+use std::cell::OnceCell;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use super::{
+    ActiveState, SLICE, StartOutcome, UnitError, UnitManager, UnitSpec, UnitState, is_app_unit,
+};
+use crate::process::{CaptureFailure, CapturedOutput, capture_with_timeout};
+
+/// The variable that replaces the `systemctl` program.
+pub const SYSTEMCTL_VARIABLE: &str = "DEVSLOT_SYSTEMCTL";
+/// The variable that replaces the `systemd-run` program.
+pub const SYSTEMD_RUN_VARIABLE: &str = "DEVSLOT_SYSTEMD_RUN";
+/// The variable that replaces the `journalctl` program.
+pub const JOURNALCTL_VARIABLE: &str = "DEVSLOT_JOURNALCTL";
+
+const SYSTEMCTL: &str = "systemctl";
+const SYSTEMD_RUN: &str = "systemd-run";
+const JOURNALCTL: &str = "journalctl";
+const USER_FLAG: &str = "--user";
+const RUNTIME_DIRECTORY_VARIABLE: &str = "XDG_RUNTIME_DIR";
+const BUS_ADDRESS_VARIABLE: &str = "DBUS_SESSION_BUS_ADDRESS";
+const FALLBACK_RUNTIME_PARENT: &str = "/run/user";
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+const STOP_TIMEOUT_SECONDS: &str = "10";
+const ALREADY_LOADED_MESSAGE: &str = "already loaded";
+const NOT_LOADED_MESSAGE: &str = "not loaded";
+const STATE_PROPERTIES: [&str; 4] = ["LoadState", "ActiveState", "SubState", "Result"];
+
+/// `$VARIABLE` when set and not empty, else `default`.
+pub fn program_from(variable: &str, default: &str) -> OsString {
+    std::env::var_os(variable)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| OsString::from(default))
+}
+
+/// The systemd user manager of the current user.
+#[derive(Debug, Default)]
+pub struct SystemdUserManager {
+    is_reachable: OnceCell<bool>,
+}
+
+impl SystemdUserManager {
+    /// A manager that asks systemd the first time it is needed.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `journalctl` command that prints the last `lines` lines of `unit`,
+    /// and keeps printing when `is_following`.
+    pub fn journal_command(&self, unit: &str, lines: u32, is_following: bool) -> Command {
+        let mut command = Self::command(program_from(JOURNALCTL_VARIABLE, JOURNALCTL));
+        command
+            .arg(USER_FLAG)
+            .args(["-u", unit, "-o", "cat", "--no-pager", "-n"])
+            .arg(lines.to_string());
+        if is_following {
+            command.arg("-f");
+        }
+        command
+    }
+
+    fn command(program: OsString) -> Command {
+        let mut command = Command::new(program);
+        if let Some(directory) = fallback_runtime_directory() {
+            command.env(RUNTIME_DIRECTORY_VARIABLE, directory);
+        }
+        command
+    }
+
+    fn systemctl(arguments: &[&str]) -> Command {
+        let mut command = Self::command(program_from(SYSTEMCTL_VARIABLE, SYSTEMCTL));
+        command.arg(USER_FLAG).args(arguments);
+        command
+    }
+
+    fn run(program: &'static str, command: Command) -> Result<CapturedOutput, UnitError> {
+        capture_with_timeout(command, COMMAND_TIMEOUT).map_err(|failure| UnitError::Command {
+            program,
+            message: match failure {
+                CaptureFailure::Io(error) => error.to_string(),
+                CaptureFailure::TimedOut => "did not answer in time".to_owned(),
+            },
+        })
+    }
+
+    fn run_checked(program: &'static str, command: Command) -> Result<CapturedOutput, UnitError> {
+        let output = Self::run(program, command)?;
+        if output.status.success() {
+            return Ok(output);
+        }
+        Err(UnitError::Command {
+            program,
+            message: first_line_of(&output.stderr),
+        })
+    }
+}
+
+/// `XDG_RUNTIME_DIR=/run/user/<uid>` when neither it nor a bus address is set
+/// (a process started outside a login session) and that folder exists.
+fn fallback_runtime_directory() -> Option<PathBuf> {
+    if std::env::var_os(RUNTIME_DIRECTORY_VARIABLE).is_some()
+        || std::env::var_os(BUS_ADDRESS_VARIABLE).is_some()
+    {
+        return None;
+    }
+    let directory =
+        PathBuf::from(FALLBACK_RUNTIME_PARENT).join(rustix::process::getuid().as_raw().to_string());
+    directory.is_dir().then_some(directory)
+}
+
+fn first_line_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+impl UnitManager for SystemdUserManager {
+    fn is_reachable(&self) -> bool {
+        *self.is_reachable.get_or_init(|| {
+            let command = Self::systemctl(&["show", "--property=Version"]);
+            Self::run(SYSTEMCTL, command).is_ok_and(|output| output.status.success())
+        })
+    }
+
+    fn start(&self, spec: &UnitSpec) -> Result<StartOutcome, UnitError> {
+        let mut command = Self::command(program_from(SYSTEMD_RUN_VARIABLE, SYSTEMD_RUN));
+        command
+            .arg(USER_FLAG)
+            .arg("--quiet")
+            .arg(format!("--unit={}", spec.unit))
+            .arg(format!("--slice={SLICE}"))
+            .arg("--property=Type=exec")
+            .arg("--property=Restart=no")
+            .arg("--property=KillMode=control-group")
+            .arg(format!("--property=TimeoutStopSec={STOP_TIMEOUT_SECONDS}"))
+            .arg(format!(
+                "--property=WorkingDirectory={}",
+                spec.working_directory.display()
+            ))
+            .arg(format!("--property=MemoryMax={}", spec.memory_max))
+            .arg("--property=LogRateLimitIntervalSec=0")
+            .arg(format!("--setenv=PATH={}", spec.path))
+            .arg("--")
+            .arg(&spec.executable)
+            .arg("internal")
+            .arg("launch-app")
+            .arg(&spec.instance);
+        let output = Self::run(SYSTEMD_RUN, command)?;
+        if output.status.success() {
+            return Ok(StartOutcome::Started);
+        }
+        let message = first_line_of(&output.stderr);
+        if message.contains(ALREADY_LOADED_MESSAGE) {
+            return Ok(StartOutcome::AlreadyLoaded);
+        }
+        Err(UnitError::Command {
+            program: SYSTEMD_RUN,
+            message,
+        })
+    }
+
+    fn state(&self, unit: &str) -> Result<UnitState, UnitError> {
+        let mut arguments = vec!["show", unit];
+        let properties: Vec<String> = STATE_PROPERTIES
+            .iter()
+            .map(|property| format!("--property={property}"))
+            .collect();
+        arguments.extend(properties.iter().map(String::as_str));
+        let output = Self::run_checked(SYSTEMCTL, Self::systemctl(&arguments))?;
+        Ok(parse_state(&String::from_utf8_lossy(&output.stdout)))
+    }
+
+    fn stop(&self, unit: &str) -> Result<(), UnitError> {
+        if !self.state(unit)?.is_loaded {
+            return Ok(());
+        }
+        Self::run_checked(SYSTEMCTL, Self::systemctl(&["stop", unit]))?;
+        self.reset_failed(unit)
+    }
+
+    fn reset_failed(&self, unit: &str) -> Result<(), UnitError> {
+        let output = Self::run(SYSTEMCTL, Self::systemctl(&["reset-failed", unit]))?;
+        let message = first_line_of(&output.stderr);
+        if output.status.success() || message.contains(NOT_LOADED_MESSAGE) {
+            return Ok(());
+        }
+        Err(UnitError::Command {
+            program: SYSTEMCTL,
+            message,
+        })
+    }
+
+    fn limit_total_memory(&self, value: &str) -> Result<(), UnitError> {
+        let setting = format!("MemoryMax={value}");
+        let command = Self::systemctl(&["set-property", "--runtime", SLICE, &setting]);
+        Self::run_checked(SYSTEMCTL, command).map(|_| ())
+    }
+
+    fn app_units(&self) -> Result<Vec<String>, UnitError> {
+        let command = Self::systemctl(&[
+            "list-units",
+            "--all",
+            "--plain",
+            "--no-legend",
+            "--no-pager",
+            "devslot-app-*.service",
+        ]);
+        let output = Self::run_checked(SYSTEMCTL, command)?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .filter(|unit| is_app_unit(unit))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn manager_path(&self) -> Option<String> {
+        let output = Self::run_checked(SYSTEMCTL, Self::systemctl(&["show-environment"])).ok()?;
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|line| line.strip_prefix("PATH="))
+            .map(str::to_owned)
+    }
+
+    fn recent_logs(&self, unit: &str, lines: u32) -> String {
+        let command = self.journal_command(unit, lines, false);
+        Self::run(JOURNALCTL, command)
+            .map_or_default(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+fn parse_state(text: &str) -> UnitState {
+    let value_of = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .unwrap_or_default()
+    };
+    UnitState {
+        is_loaded: value_of("LoadState") == "loaded",
+        active: match value_of("ActiveState") {
+            "active" => ActiveState::Active,
+            "activating" => ActiveState::Activating,
+            "deactivating" => ActiveState::Deactivating,
+            "failed" => ActiveState::Failed,
+            _ => ActiveState::Inactive,
+        },
+        result: value_of("Result").to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_read_a_running_unit() {
+        let state =
+            parse_state("LoadState=loaded\nActiveState=active\nSubState=running\nResult=success\n");
+
+        assert!(state.is_loaded);
+        assert_eq!(state.active, ActiveState::Active);
+        assert!(state.is_running());
+    }
+
+    #[test]
+    fn should_read_a_failed_unit_with_its_result() {
+        let state =
+            parse_state("LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=oom-kill\n");
+
+        assert!(state.is_failed());
+        assert_eq!(state.result, "oom-kill");
+    }
+
+    #[test]
+    fn should_read_a_unit_systemd_does_not_hold_as_absent() {
+        let state = parse_state(
+            "LoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\n",
+        );
+
+        assert!(!state.is_loaded);
+        assert!(!state.is_running());
+        assert!(!state.is_failed());
+    }
+}

@@ -7,9 +7,10 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use super::exit_code::{
     describe_doctor_exit_codes, describe_down_exit_codes, describe_ensure_exit_codes,
     describe_env_exit_codes, describe_exit_codes, describe_hook_exit_codes,
-    describe_info_exit_codes, describe_ls_exit_codes, describe_prune_exit_codes,
-    describe_reset_exit_codes, describe_rm_exit_codes, describe_run_exit_codes,
-    describe_up_exit_codes, describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
+    describe_info_exit_codes, describe_logs_exit_codes, describe_ls_exit_codes,
+    describe_prune_exit_codes, describe_reset_exit_codes, describe_restart_exit_codes,
+    describe_rm_exit_codes, describe_run_exit_codes, describe_up_exit_codes,
+    describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
 };
 use super::style::ColorChoice;
 
@@ -70,6 +71,17 @@ fn ensure_help() -> String {
         &describe_ensure_exit_codes(),
         &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
     )
+}
+
+fn restart_help() -> String {
+    help_with(
+        &describe_restart_exit_codes(),
+        &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
+    )
+}
+
+fn logs_help() -> String {
+    help_with(&describe_logs_exit_codes(), &[XDG_HELP])
 }
 
 fn down_help() -> String {
@@ -150,10 +162,19 @@ pub enum Command {
     /// Delete the instance's data, remove the .env block and opt the checkout out
     #[command(after_help = rm_help())]
     Rm(ConfirmationArguments),
+    /// Stop the app of this checkout's instance and start it again with the current config
+    #[command(after_help = restart_help())]
+    Restart,
+    /// Print the output of the app of this checkout's instance
+    #[command(after_help = logs_help())]
+    Logs(LogsArguments),
+    /// Run a command devslot starts for itself (called by systemd, not by hand)
+    #[command(hide = true)]
+    Internal(InternalArguments),
     /// Register this checkout if needed and run a command with the instance environment
     #[command(after_help = run_help())]
     Run(RunArguments),
-    /// Register this checkout if needed, start its services, then run the run key (unless --no-run)
+    /// Register this checkout if needed, start its services, then start the run key in the background (unless --no-run)
     #[command(after_help = up_help())]
     Up(UpArguments),
     /// Manage the linked worktrees of this repository
@@ -228,6 +249,38 @@ pub struct UpArguments {
     /// Start the services only, without running the run key of devslot.toml
     #[arg(long)]
     pub no_run: bool,
+    /// Return as soon as the app is started, without waiting for its web port
+    #[arg(long)]
+    pub no_wait: bool,
+}
+
+/// The arguments of `ds logs`.
+#[derive(Debug, Args)]
+pub struct LogsArguments {
+    /// Keep printing what the app writes
+    #[arg(short, long)]
+    pub follow: bool,
+    /// How many of the last lines to print
+    #[arg(short = 'n', long, value_name = "LINES")]
+    pub lines: Option<u32>,
+}
+
+/// The arguments of `ds internal`.
+#[derive(Debug, Args)]
+pub struct InternalArguments {
+    /// What to run
+    #[command(subcommand)]
+    pub action: InternalAction,
+}
+
+/// The commands devslot starts for itself.
+#[derive(Debug, Subcommand)]
+pub enum InternalAction {
+    /// Run the `run` key of an instance inside its systemd unit
+    LaunchApp {
+        /// The name of the instance
+        instance: String,
+    },
 }
 
 /// The options of the commands that delete data after asking.

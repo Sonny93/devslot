@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::proc_root::ProcRoot;
 use super::{InstanceScope, ProcessSummary};
+use crate::app_unit::{belongs_to_unit, unit_name};
 
 /// What a scan needs to know about the machine and the instance.
 #[derive(Debug, Clone, Copy)]
@@ -152,7 +153,17 @@ fn belongs_to_instance(context: &ScanContext, inodes: &HashSet<u64>, pid: i32) -
         return false;
     };
     let marker = format!("{}={}", scope.marker.variable(), scope.name);
-    context.root.holds_socket(pid, inodes) || context.root.has_environment_entry(pid, &marker)
+    context.root.holds_socket(pid, inodes)
+        || context.root.has_environment_entry(pid, &marker)
+        || runs_in_app_unit(context, pid)
+}
+
+/// Whether `pid` runs in the systemd unit that holds the app of the instance.
+pub fn runs_in_app_unit(context: &ScanContext, pid: i32) -> bool {
+    let Some(scope) = context.scope else {
+        return false;
+    };
+    belongs_to_unit(&context.root.cgroup(pid), &unit_name(&scope.name))
 }
 
 /// The `roots` and every descendant of theirs, found through the parent
@@ -304,6 +315,29 @@ mod tests {
         setup.fake.add_socket(200, 777);
 
         assert_eq!(setup.target_pids(), vec![200]);
+    }
+
+    #[test]
+    fn should_target_a_process_that_runs_in_the_app_unit_of_the_instance() {
+        let setup = setup();
+        setup
+            .fake
+            .add_process(200, 1, 200, "node", &setup.fake.directory("work/feat"));
+        setup.fake.set_unit_cgroup(200, &unit_name(INSTANCE));
+
+        assert_eq!(setup.target_pids(), vec![200]);
+    }
+
+    #[test]
+    fn should_only_list_a_process_that_runs_in_the_app_unit_of_another_instance() {
+        let setup = setup();
+        setup
+            .fake
+            .add_process(200, 1, 200, "node", &setup.fake.directory("work/feat"));
+        setup.fake.set_unit_cgroup(200, &unit_name("other-1111"));
+
+        assert_eq!(setup.target_pids(), Vec::<i32>::new());
+        assert_eq!(setup.other_pids(), vec![200]);
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::io;
 
 use thiserror::Error;
 
+use crate::app_unit::UnitError;
 use crate::checkout::CheckoutError;
 use crate::compose::runner::RunnerError;
 use crate::deadline::BudgetExhausted;
@@ -24,6 +25,9 @@ pub enum ToolError {
     /// The current folder is unknown.
     #[error("cannot determine the current directory: {0}")]
     CurrentDirectory(io::Error),
+    /// The path of the running `ds` is unknown.
+    #[error("cannot determine the path of ds: {0}")]
+    CurrentExecutable(io::Error),
     /// Git or the folder could not be examined.
     #[error(transparent)]
     Checkout(#[from] CheckoutError),
@@ -57,6 +61,9 @@ pub enum ToolError {
     /// A Docker command that acts on an instance could not run to its end.
     #[error(transparent)]
     Runner(#[from] RunnerError),
+    /// The systemd user manager refused or failed.
+    #[error(transparent)]
+    Unit(#[from] UnitError),
     /// `.env` cannot be created or rewritten.
     #[error(transparent)]
     EnvSync(#[from] EnvSyncError),
