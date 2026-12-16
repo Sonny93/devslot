@@ -150,7 +150,18 @@ fn has_instance_option(arguments: &[String]) -> bool {
     arguments
         .iter()
         .take_while(|word| word.as_str() != COMMAND_SEPARATOR)
-        .any(|word| word == INSTANCE_OPTION || word.starts_with(INSTANCE_OPTION_PREFIX))
+        .any(|word| is_instance_option(word))
+}
+
+/// Whether `word` reads as `--instance` once the shell removes its escapes
+/// (`--inst\ance`, `$'--instance'`): a looser match, because denying more is cheap.
+fn is_instance_option(word: &str) -> bool {
+    let unescaped: String = word
+        .chars()
+        .filter(|character| *character != '\\')
+        .collect();
+    let plain = unescaped.trim_start_matches('$');
+    plain == INSTANCE_OPTION || plain.starts_with(INSTANCE_OPTION_PREFIX)
 }
 
 fn program_index(words: &[String]) -> Option<usize> {
@@ -217,6 +228,8 @@ mod tests {
             "timeout 5 ds up --no-wait --instance x",
             "ds run -- ds up --instance x",
             "bash -c 'ds up --instance x'",
+            "ds down --inst\\ance x",
+            "ds down $'--instance' x",
         ] {
             assert!(is_destructive_ds_command(command), "{command}");
         }

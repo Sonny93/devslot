@@ -392,6 +392,21 @@ mod tests {
     }
 
     #[test]
+    fn should_deny_a_command_of_the_monitor_tool_like_one_of_the_bash_tool() {
+        let monitor = PreToolUseInput {
+            tool_name: Some("Monitor".to_owned()),
+            ..input(Some("ds logs -f --instance app-3f2a"))
+        };
+
+        let answer = decide(&monitor, || panic!("guard ran"), |_| panic!("ensure ran"));
+
+        assert_eq!(
+            parsed(&answer.unwrap())["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+    }
+
+    #[test]
     fn should_know_the_write_tools_by_name() {
         let named = |name: &str| PreToolUseInput {
             tool_name: Some(name.to_owned()),
