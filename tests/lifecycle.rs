@@ -599,6 +599,7 @@ fn should_give_the_unit_the_checkout_the_slice_and_the_launch_command() {
     assert!(start.contains(&format!("--unit={}", app_unit_of(&project))));
     assert!(start.contains("--slice=devslot.slice"));
     assert!(start.contains("--property=MemoryMax=25%"));
+    assert!(start.contains("--property=MemorySwapMax=0"));
     assert!(start.contains("--property=KillMode=control-group"));
     assert!(start.contains("--property=LogRateLimitIntervalSec=0"));
     assert!(start.contains(&format!(
@@ -606,6 +607,23 @@ fn should_give_the_unit_the_checkout_the_slice_and_the_launch_command() {
         project.path().display()
     )));
     assert!(start.ends_with(&format!("internal launch-app {}", name_of(&project))));
+}
+
+#[test]
+fn should_give_the_unit_the_registry_locations_the_caller_set() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+
+    project.run(&["up"]);
+
+    let start = project
+        .machine()
+        .systemd_calls()
+        .into_iter()
+        .find(|call| call.contains("--unit="))
+        .unwrap();
+    assert!(start.contains("--setenv=XDG_CONFIG_HOME=/"));
+    assert!(start.contains("--setenv=XDG_STATE_HOME=/"));
 }
 
 #[test]

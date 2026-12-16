@@ -249,6 +249,7 @@ mod tests {
                 working_directory: PathBuf::from("/work/app"),
                 memory_max: "25%".to_owned(),
                 path: "/usr/bin".to_owned(),
+                registry_locations: Vec::new(),
             },
             run: "pnpm dev",
             run_origin: "devslot.toml",

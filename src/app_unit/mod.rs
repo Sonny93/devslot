@@ -95,8 +95,12 @@ pub struct UnitSpec {
     pub working_directory: PathBuf,
     /// The memory ceiling of the app.
     pub memory_max: String,
-    /// The only variable the unit gets: its `PATH`.
+    /// The `PATH` of the unit.
     pub path: String,
+    /// The variables that tell the launch command where the registry is
+    /// (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`), when the caller set them: the
+    /// user manager does not know them.
+    pub registry_locations: Vec<(String, String)>,
 }
 
 /// Where a unit is in its life.

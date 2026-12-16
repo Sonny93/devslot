@@ -31,6 +31,7 @@ use crate::session_leases;
 const REFUSAL_CLOSING_LINE: &str = "ds up does not start the services until the errors are fixed";
 const DEFAULT_RUN_ORIGIN: &str = "devslot.toml";
 const NO_SERVICE_MANAGER_MESSAGE: &str = "ds: error: the systemd user manager cannot be reached from this process, so the app cannot be started; nothing was started. ds up --no-run starts the services only";
+const REGISTRY_LOCATION_VARIABLES: [&str; 2] = ["XDG_CONFIG_HOME", "XDG_STATE_HOME"];
 const LINGER_DIRECTORY: &str = "/var/lib/systemd/linger";
 const LINGER_WARNING: &str = "ds: warning: user lingering is off: the app stops when your last login session ends; loginctl enable-linger keeps it running";
 
@@ -195,7 +196,18 @@ fn unit_spec(manager: &dyn UnitManager, setup: &AppSetup<'_>) -> Result<UnitSpec
         working_directory: setup.checkout_root.to_path_buf(),
         memory_max,
         path: app_path(manager, setup.global),
+        registry_locations: registry_locations_of_process(),
     })
+}
+
+fn registry_locations_of_process() -> Vec<(String, String)> {
+    REGISTRY_LOCATION_VARIABLES
+        .iter()
+        .filter_map(|name| {
+            let value = std::env::var(name).ok()?;
+            Some(((*name).to_owned(), value))
+        })
+        .collect()
 }
 
 fn web_port_of(setup: &AppSetup<'_>) -> Option<u16> {

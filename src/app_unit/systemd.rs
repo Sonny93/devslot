@@ -147,8 +147,13 @@ impl UnitManager for SystemdUserManager {
                 spec.working_directory.display()
             ))
             .arg(format!("--property=MemoryMax={}", spec.memory_max))
+            .arg("--property=MemorySwapMax=0")
             .arg("--property=LogRateLimitIntervalSec=0")
-            .arg(format!("--setenv=PATH={}", spec.path))
+            .arg(format!("--setenv=PATH={}", spec.path));
+        for (name, value) in &spec.registry_locations {
+            command.arg(format!("--setenv={name}={value}"));
+        }
+        command
             .arg("--")
             .arg(&spec.executable)
             .arg("internal")
