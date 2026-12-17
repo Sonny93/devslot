@@ -347,8 +347,11 @@ function focusMenuTrigger(name) {
   document.querySelector(`[data-menu-for="${CSS.escape(name)}"]`)?.focus();
 }
 
-function toggleMenu(name) {
+function toggleMenu(name, shouldOpen) {
   const isOpen = view.openMenuName === name;
+  if (isOpen && shouldOpen) {
+    return;
+  }
   view.openMenuName = isOpen ? null : name;
   forceRender();
   if (isOpen) {
@@ -359,11 +362,22 @@ function toggleMenu(name) {
 }
 
 function closeMenu(name, shouldRefocus) {
+  if (!shouldRefocus) {
+    focusMenuTrigger(name);
+  }
   view.openMenuName = null;
   forceRender();
   if (shouldRefocus) {
     focusMenuTrigger(name);
   }
+}
+
+function focusAfterResultClosed() {
+  const name = view.result?.name;
+  const target =
+    document.querySelector(`[data-menu-for="${CSS.escape(name ?? "")}"]`) ??
+    document.querySelector("#content");
+  target?.focus();
 }
 
 function runMenuAction(instance, actionId) {
@@ -378,6 +392,7 @@ async function performAction(instance, actionId, region) {
     return;
   }
   setPendingAction(name, ACTIONS[actionId].pending);
+  announce(`${ACTIONS[actionId].pending} ${name}`);
   ledger.markAction();
   view.result = null;
   forceRender();
@@ -450,6 +465,7 @@ page.search.addEventListener("input", () => {
 });
 page.refresh.addEventListener("click", () => poller.refresh());
 page.resultClose.addEventListener("click", () => {
+  focusAfterResultClosed();
   view.result = null;
   forceRender();
 });

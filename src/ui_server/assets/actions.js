@@ -1,7 +1,7 @@
 import { foreignListener } from "./instances.js";
 import { UNKNOWN_TEXT, element, safeLink } from "./view.js";
 
-export const ACTION_TIMEOUT_MS = 11 * 60 * 1000;
+export const ACTION_TIMEOUT_MS = 12 * 60 * 1000;
 
 export const ACTIONS = {
   start: { route: "start", pending: "Démarrage…", menu: "Démarrer" },
@@ -236,13 +236,19 @@ function primaryNode(instance, primary, context, region) {
       attributes.target = "_blank";
       attributes.rel = "noopener noreferrer";
     }
+    attributes["aria-label"] = `${primary.label} ${instance.name}`;
     return element("a", { className: "button button-primary", text: primary.label, attributes });
   }
   const isWaiting = primary.kind === "waiting" || context.blockedBy !== null;
   const button = element("button", {
     className: "button button-primary",
     text: primary.label,
-    attributes: { type: "button", "aria-disabled": String(isWaiting), ...common },
+    attributes: {
+      type: "button",
+      "aria-disabled": String(isWaiting),
+      "aria-label": `${primary.label} ${instance.name}`,
+      ...common,
+    },
   });
   if (primary.kind === "action") {
     button.addEventListener("click", () => {
