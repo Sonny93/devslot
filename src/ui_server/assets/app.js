@@ -13,6 +13,10 @@ import { element, formatClock, hashForSelection, selectionFromHash } from "./vie
 
 const BASE_TITLE = "devslot";
 const ALL_PROJECTS_LABEL = "Tous les projets";
+const BYTES_PER_MEBIBYTE = 1024 * 1024;
+const ANNOUNCE_DELAY_MS = 50;
+const RESULT_ANNOUNCE_DELAY_MS = 600;
+let announceTimer = null;
 
 const page = {
   machine: document.getElementById("machine"),
@@ -22,6 +26,7 @@ const page = {
   refresh: document.getElementById("refresh"),
   alert: document.getElementById("alert"),
   alertText: document.getElementById("alert-text"),
+  alertOutput: document.getElementById("alert-output"),
   retry: document.getElementById("retry"),
   announce: document.getElementById("announce"),
   projects: document.getElementById("projects"),
@@ -69,9 +74,11 @@ function renderBanner() {
     page.alertText.textContent = message;
   }
   page.alert.hidden = false;
-  if (view.failure.output) {
-    page.alertText.title = view.failure.output;
+  const output = view.failure.output ?? "";
+  if (page.alertOutput.textContent !== output) {
+    page.alertOutput.textContent = output;
   }
+  page.alertOutput.hidden = output === "";
 }
 
 function renderHeader() {
@@ -131,31 +138,40 @@ function renderEmpty(shown, total) {
   page.empty.hidden = shown !== 0;
 }
 
+function roundVolatileValue(key, value) {
+  return key === "memory_bytes" && typeof value === "number" ? Math.round(value / BYTES_PER_MEBIBYTE) : value;
+}
+
 function signatureOf() {
   const { listing, actions, read_at: readAtText, machine } = view.state;
   const minute = Math.floor(Date.parse(readAtText) / 60000);
-  return JSON.stringify([listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash]);
+  const parts = [listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash];
+  return JSON.stringify(parts, roundVolatileValue);
 }
 
-function focusKeyOf(node) {
-  if (!(node instanceof HTMLElement)) {
+const FOCUSABLE_SELECTOR = "a[href], button, [tabindex]";
+
+function focusRegions() {
+  return [page.groups, page.panel, page.filters, page.projects];
+}
+
+function focusPositionOf(node) {
+  const regions = focusRegions();
+  const regionIndex = regions.findIndex((region) => region.contains(node));
+  if (regionIndex < 0) {
     return null;
   }
-  const { instance, filter, project } = node.dataset;
-  return instance !== undefined || filter !== undefined || project !== undefined
-    ? { instance, filter, project }
-    : null;
+  const focusables = [...regions[regionIndex].querySelectorAll(FOCUSABLE_SELECTOR)];
+  return { regionIndex, index: focusables.indexOf(node) };
 }
 
-function restoreFocus(key) {
-  if (key === null) {
+function restoreFocus(position) {
+  if (position === null || position.index < 0) {
     return;
   }
-  const selector = Object.entries(key)
-    .filter(([, value]) => value !== undefined)
-    .map(([name, value]) => `[data-${name}="${CSS.escape(value)}"]`)
-    .join("");
-  document.querySelector(selector)?.focus();
+  const region = focusRegions()[position.regionIndex];
+  const focusables = region.querySelectorAll(FOCUSABLE_SELECTOR);
+  focusables[Math.min(position.index, focusables.length - 1)]?.focus();
 }
 
 function render() {
@@ -168,7 +184,7 @@ function render() {
     return;
   }
   view.lastSignature = signature;
-  const focusKey = focusKeyOf(document.activeElement);
+  const focusPosition = focusPositionOf(document.activeElement);
   const listing = listingOf();
   const instances = instancesOf(listing);
   const readAt = readAtOf(view.state);
@@ -187,7 +203,7 @@ function render() {
   renderEmpty(shown.length, instances.length);
   page.groups.replaceChildren(...renderGroups(shown, context));
   renderPanelFor(selected, context);
-  restoreFocus(focusKey);
+  restoreFocus(focusPosition);
 }
 
 function forceRender() {
@@ -203,25 +219,45 @@ function closePanel() {
   const name = selectionFromHash(location.hash);
   history.replaceState(null, "", location.pathname);
   forceRender();
-  if (name !== null) {
-    document.querySelector(`[data-instance="${CSS.escape(name)}"]`)?.focus();
-  }
+  const row = name === null ? null : document.querySelector(`[data-instance="${CSS.escape(name)}"]`);
+  (row ?? page.search).focus();
+}
+
+function announce(message) {
+  page.announce.textContent = "";
+  setTimeout(() => {
+    page.announce.textContent = message;
+  }, ANNOUNCE_DELAY_MS);
+}
+
+function announceResultSoon() {
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => {
+    const instances = instancesOf(listingOf());
+    const count = visibleInstances(instances, view, readAtOf(view.state)).length;
+    announce(count === 0 ? "Aucune instance ne correspond" : `${count} instance${count > 1 ? "s" : ""} affichée${count > 1 ? "s" : ""}`);
+  }, RESULT_ANNOUNCE_DELAY_MS);
 }
 
 async function copyPath(path) {
   try {
     await navigator.clipboard.writeText(path);
-    page.announce.textContent = "Chemin copié";
+    announce("Chemin copié");
   } catch {
-    page.announce.textContent = "Copie impossible";
+    announce("Copie impossible");
   }
 }
 
 function handleListClick(event) {
   const row = event.target.closest("[data-instance]");
-  if (row !== null) {
-    openPanel(row.dataset.instance);
+  if (row === null) {
+    return;
   }
+  if (row.dataset.instance === selectionFromHash(location.hash)) {
+    closePanel();
+    return;
+  }
+  openPanel(row.dataset.instance);
 }
 
 function handleFilterClick(event) {
@@ -231,6 +267,7 @@ function handleFilterClick(event) {
   }
   view.filterId = button.dataset.filter;
   forceRender();
+  announceResultSoon();
 }
 
 function handleProjectClick(event) {
@@ -240,6 +277,7 @@ function handleProjectClick(event) {
   }
   view.project = button.dataset.project === "" ? null : button.dataset.project;
   forceRender();
+  announceResultSoon();
 }
 
 function handleKeydown(event) {
@@ -249,7 +287,9 @@ function handleKeydown(event) {
     page.search.select();
     return;
   }
-  if (event.key === "Escape" && page.panel.contains(document.activeElement)) {
+  const isFocusNeutral = document.activeElement === document.body;
+  const isPanelOpen = !page.panel.hidden;
+  if (event.key === "Escape" && isPanelOpen && (isFocusNeutral || page.panel.contains(document.activeElement))) {
     closePanel();
   }
 }
@@ -261,6 +301,7 @@ page.searchForm.addEventListener("submit", (event) => event.preventDefault());
 page.search.addEventListener("input", () => {
   view.query = page.search.value;
   forceRender();
+  announceResultSoon();
 });
 page.refresh.addEventListener("click", () => poller.refresh());
 page.retry.addEventListener("click", () => poller.refresh());

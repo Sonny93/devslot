@@ -280,8 +280,8 @@ export function renderRow(instance, context) {
 }
 
 export function renderGroups(instances, context) {
-  return groupByProject(instances).map((group) => {
-    const titleId = `project-${group.name.replace(/[^a-z0-9_-]/gi, "-")}`;
+  return groupByProject(instances).map((group, index) => {
+    const titleId = `project-${index}`;
     return element("section", { className: "group", attributes: { "aria-labelledby": titleId } }, [
       element("h2", { className: "group-title", text: group.name, attributes: { id: titleId } }),
       element(

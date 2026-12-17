@@ -4,7 +4,7 @@ Rust CLI `ds`: per-checkout port slots and compose projects, plus a Claude Code 
 
 ## Verify
 
-- `cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked` (what CI runs). The toolchain is pinned in `rust-toolchain.toml`; a `RUSTUP_TOOLCHAIN` in the environment overrides the pin, so unset it before checking.
+- `cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked`, then `node --test` from `src/ui_server/assets/` for the page logic (what CI runs). The toolchain is pinned in `rust-toolchain.toml`; a `RUSTUP_TOOLCHAIN` in the environment overrides the pin, so unset it before checking.
 - Tests never call the real Docker: they point `DEVSLOT_DOCKER` at `tests/support/fake-docker.sh` and isolate `XDG_CONFIG_HOME`/`XDG_STATE_HOME`.
 - The hooks run the installed `ds`, not `target/`: run `cargo install --path . --locked` before trying a hook change in a real session.
 
