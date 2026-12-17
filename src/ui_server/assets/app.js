@@ -7,9 +7,28 @@ import {
   renderGroups,
   visibleInstances,
 } from "./instances.js";
-import { ACTIONS, blockedByOf, outputNoteOf, postAction, renderPanelActions, renderPrimary } from "./actions.js";
+import {
+  ACTIONS,
+  REMOVE_ENTRY_ID,
+  blockedByOf,
+  outputNoteOf,
+  postAction,
+  renderPanelActions,
+  renderPrimary,
+} from "./actions.js";
 import { logAvailabilityOf, readLogs, renderLog } from "./logs.js";
 import { renderPanel } from "./panel.js";
+import {
+  CHANGED_MESSAGE,
+  blockerSentence,
+  cancelLabelOf,
+  postRemoval,
+  readRemoval,
+  removalBlockOf,
+  removalBodyOf,
+  removalButtonNodesOf,
+  removalStatusOf,
+} from "./removal.js";
 import {
   bannerMessage,
   clearPendingAction,
@@ -50,6 +69,13 @@ const page = {
   resultOutput: document.getElementById("action-result-output"),
   resultCopy: document.getElementById("action-result-copy"),
   resultClose: document.getElementById("action-result-close"),
+  content: document.getElementById("content"),
+  removal: document.getElementById("removal"),
+  removalTitle: document.getElementById("removal-title"),
+  removalStatus: document.getElementById("removal-status"),
+  removalBody: document.getElementById("removal-body"),
+  removalButtons: document.getElementById("removal-buttons"),
+  removalCancel: document.getElementById("removal-cancel"),
 };
 
 const view = {
@@ -63,8 +89,11 @@ const view = {
   result: null,
   focusOpenFor: null,
   log: null,
+  removal: null,
+  removalSignature: "",
 };
 let logCounter = 0;
+let removalCounter = 0;
 const ledger = createRequestLedger();
 
 function currentReadEnvironment() {
@@ -298,6 +327,7 @@ function render() {
     return;
   }
   renderBanner();
+  syncRemovalDialog();
   syncLog(selectedInstance(instancesOf(listingOf())));
   const signature = signatureOf();
   if (signature === view.lastSignature) {
@@ -451,8 +481,168 @@ function focusAfterResultClosed() {
 
 function runMenuAction(instance, actionId) {
   view.openMenuName = null;
+  if (actionId === REMOVE_ENTRY_ID) {
+    forceRender();
+    openRemoval(instance);
+    return;
+  }
   performAction(instance, actionId, "panel");
   focusMenuTrigger(instance.name);
+}
+
+const removalHandlers = { onConfirm: confirmRemoval, onReread: rereadRemoval };
+
+function removalBlockedBy() {
+  return removalBlockOf(view.removal.name, {
+    isOffline: view.failure !== null,
+    runningActions: view.state?.actions,
+  });
+}
+
+function removalButtonFocus() {
+  return document.activeElement?.closest?.("#removal-buttons") === null
+    ? null
+    : (document.activeElement?.dataset?.removalButton ?? null);
+}
+
+function syncRemovalDialog() {
+  const removal = view.removal;
+  if (removal === null) {
+    return;
+  }
+  const blockedBy = removalBlockedBy();
+  const signature = JSON.stringify([removal, blockedBy]);
+  if (signature === view.removalSignature) {
+    return;
+  }
+  view.removalSignature = signature;
+  const focusedButton = removalButtonFocus();
+  page.removalTitle.textContent = `Supprimer le worktree ${removal.name}`;
+  page.removalBody.replaceChildren(...removalBodyOf(removal));
+  page.removalButtons.replaceChildren(...removalButtonNodesOf(removal, blockedBy, removalHandlers));
+  page.removalCancel.textContent = cancelLabelOf(removal);
+  const status = removalStatusOf(removal);
+  if (page.removalStatus.textContent !== status) {
+    page.removalStatus.textContent = status;
+  }
+  if (focusedButton !== null) {
+    page.removalButtons.querySelector(`[data-removal-button="${focusedButton}"]`)?.focus();
+  }
+}
+
+function openRemoval(instance) {
+  if (view.removal !== null || actionContextFor(instance.name).blockedBy !== null) {
+    return;
+  }
+  removalCounter += 1;
+  view.removal = { name: instance.name, stamp: removalCounter, stage: "loading", preview: null, notice: "", message: "", output: "", blockers: [] };
+  view.removalSignature = "";
+  syncRemovalDialog();
+  page.removal.showModal();
+  loadPreview(view.removal.stamp, "");
+}
+
+async function loadPreview(stamp, notice) {
+  const name = view.removal.name;
+  const outcome = await readRemoval((...args) => fetch(...args), name);
+  if (view.removal?.stamp !== stamp) {
+    return;
+  }
+  view.removal =
+    outcome.kind === "ready"
+      ? { ...view.removal, stage: "ready", preview: outcome.preview, notice }
+      : { ...view.removal, stage: "error", message: outcome.message, output: outcome.output };
+  syncRemovalDialog();
+}
+
+function restartPreview(notice) {
+  removalCounter += 1;
+  view.removal = { ...view.removal, stamp: removalCounter, stage: "loading", preview: null, notice: "", message: "", output: "" };
+  syncRemovalDialog();
+  loadPreview(view.removal.stamp, notice);
+}
+
+function rereadRemoval() {
+  if (view.removal?.stage === "error") {
+    restartPreview("");
+  }
+}
+
+function closeRemoval() {
+  const name = view.removal?.name;
+  view.removal = null;
+  if (page.removal.open) {
+    page.removal.close();
+  }
+  if (name !== undefined) {
+    (document.querySelector(`[data-menu-for="${CSS.escape(name)}"]`) ?? page.content).focus();
+  }
+}
+
+async function confirmRemoval() {
+  const removal = view.removal;
+  if (removal === null || removal.stage !== "ready" || removalBlockedBy() !== null) {
+    return;
+  }
+  const { name, stamp, preview } = removal;
+  view.removal = { ...removal, stage: "removing" };
+  setPendingAction(name, "Suppression…");
+  ledger.markAction();
+  view.result = null;
+  forceRender();
+  const outcome = await postRemoval((...args) => fetch(...args), name, preview);
+  clearPendingAction(name);
+  ledger.markAction();
+  finishRemoval(stamp, name, outcome);
+  forceRender();
+  poller.refresh();
+}
+
+function finishRemoval(stamp, name, outcome) {
+  const isOpen = view.removal?.stamp === stamp;
+  if (outcome.kind === "removed") {
+    view.removal = null;
+    page.removal.close();
+    if (selectionFromHash(location.hash) === name) {
+      history.replaceState(null, "", location.pathname);
+    }
+    view.result = { kind: "success", message: outcome.message, output: outcome.output, name };
+    announce(outcome.message);
+    page.content.focus();
+    return;
+  }
+  if (!isOpen) {
+    view.result = { kind: "failure", message: outcome.message, output: bannerOutputOf(outcome), name };
+    announce(view.result.message);
+    return;
+  }
+  continueRemoval(outcome);
+}
+
+function bannerOutputOf(outcome) {
+  if (outcome.kind === "refused") {
+    return outcome.blockers.map(blockerSentence).join("\n");
+  }
+  return outcome.output ?? "";
+}
+
+function continueRemoval(outcome) {
+  switch (outcome.kind) {
+    case "changed":
+      restartPreview(`${CHANGED_MESSAGE} Voici le nouvel aperçu.`);
+      return;
+    case "busy":
+      view.removal = { ...view.removal, stage: "ready", notice: outcome.message };
+      return;
+    case "refused":
+      view.removal = { ...view.removal, stage: "refused", blockers: outcome.blockers, message: outcome.message };
+      return;
+    case "unknown":
+      view.removal = { ...view.removal, stage: "unknown" };
+      return;
+    default:
+      view.removal = { ...view.removal, stage: "error", message: outcome.message, output: outcome.output };
+  }
 }
 
 async function performAction(instance, actionId, region) {
@@ -545,6 +735,12 @@ document.addEventListener("click", (event) => {
   }
 });
 page.retry.addEventListener("click", () => poller.refresh());
+page.removalCancel.addEventListener("click", closeRemoval);
+page.removal.addEventListener("close", () => {
+  if (view.removal !== null) {
+    closeRemoval();
+  }
+});
 document.addEventListener("keydown", handleKeydown);
 window.addEventListener("hashchange", () => {
   forceRender();

@@ -13,6 +13,8 @@ export const ACTIONS = {
 const STARTABLE_STATES = ["stopped", "failed"];
 const STOPPABLE_STATES = ["running", "starting", "failed"];
 const RESTARTABLE_STATES = ["running", "stopped", "failed"];
+export const REMOVE_ENTRY_ID = "remove";
+const REMOVE_ENTRY_LABEL = "Supprimer le worktree…";
 const OUT_OF_DEVSLOT_NOTE = "Lancée hors devslot : ds ne la démarre ni ne l'arrête.";
 const OFFLINE_NOTE = "L'interface ne répond plus : aucune action possible.";
 const BUSY_NOTE = "Une action est déjà en cours sur cette instance.";
@@ -138,6 +140,9 @@ export function menuEntriesOf(instance, blockedBy) {
   }
   if (hasOwnServices(instance)) {
     entries.push(entry("stop-all", instance, isFree, blockNote));
+  }
+  if (instance.worktree === true) {
+    entries.push({ id: REMOVE_ENTRY_ID, label: REMOVE_ENTRY_LABEL, isEnabled: isFree, note: blockNote, description: null });
   }
   return entries;
 }
@@ -285,6 +290,9 @@ function itemNode(item, instance, context) {
     content,
   );
   button.dataset.menuAction = item.id;
+  if (item.id === REMOVE_ENTRY_ID) {
+    button.classList.add("menu-danger");
+  }
   button.addEventListener("click", () => {
     if (button.getAttribute("aria-disabled") !== "true") {
       context.onMenuAction(instance, item.id);

@@ -6,6 +6,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- The web interface removes a worktree without forcing: « Supprimer le worktree… » in the menu of the panel opens a window that shows what would be lost, offers Supprimer only when devslot would accept the removal, and sends the digest of that preview.
+
 - `ds down --app-only` stops the app unit alone and leaves the processes and services of the instance running. The page of the web interface gets its action buttons: Démarrer, Redémarrer, Arrêter, Tout arrêter and Ouvrir, with a menu in the panel.
 
 - `ds restart` and `ds logs [-f] [-n <lines>]`, and the exit codes 6 (the app failed to start) and 7 (no systemd user manager) of `ds up`. `[app] memory_max`, `memory_max_total` and `path` in the global config, and `[app] memory_max` in `devslot.local.toml`.

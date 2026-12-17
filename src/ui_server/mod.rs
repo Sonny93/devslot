@@ -44,6 +44,10 @@ pub const MAX_COMMANDS: usize = 4;
 pub const MAX_ACTIONS: usize = 4;
 /// The longest a read command may run.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest a removal preview may run. The command spends up to about
+/// 80 s in git before it answers when git hangs (its own budgets add up), so
+/// the usual read limit would cut a preview that was about to answer.
+pub const REMOVAL_PREVIEW_TIMEOUT: Duration = Duration::from_secs(100);
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_TIMEOUT: Duration = Duration::from_millis(300);

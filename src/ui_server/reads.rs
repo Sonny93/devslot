@@ -6,22 +6,18 @@ use super::finished_reply::{Shape, finished_reply};
 use super::output::tail;
 use super::reply::{Envelope, Reply};
 use super::routes::ReadKind;
-use super::{READ_TIMEOUT, Shared};
+use super::{READ_TIMEOUT, REMOVAL_PREVIEW_TIMEOUT, Shared};
 
 /// The answer to a read of `instance`.
 pub fn reply(shared: &Shared, kind: ReadKind, instance: &str) -> Reply {
     let Some(_permit) = shared.commands.try_acquire() else {
         return Reply::error(429, "busy");
     };
-    let shape = match kind {
-        ReadKind::Logs => Shape::Lines,
-        ReadKind::Removal => Shape::Json,
+    let (shape, timeout) = match kind {
+        ReadKind::Logs => (Shape::Lines, READ_TIMEOUT),
+        ReadKind::Removal => (Shape::Json, REMOVAL_PREVIEW_TIMEOUT),
     };
-    match run(
-        &shared.settings.program,
-        &kind.command(instance),
-        READ_TIMEOUT,
-    ) {
+    match run(&shared.settings.program, &kind.command(instance), timeout) {
         Ok(finished) => finished_reply(
             finished.exit_code,
             &finished.stdout,
@@ -47,4 +43,18 @@ fn failure_reply(failure: &RunFailure) -> Reply {
             result: None,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::super::REMOVAL_PREVIEW_TIMEOUT;
+
+    const WORST_PREVIEW: Duration = Duration::from_secs(80);
+
+    #[test]
+    fn should_let_a_removal_preview_run_past_its_worst_case() {
+        assert!(REMOVAL_PREVIEW_TIMEOUT > WORST_PREVIEW);
+    }
 }

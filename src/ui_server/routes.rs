@@ -8,11 +8,12 @@ const LOG_LINES: &str = "200";
 
 /// The script modules of the page, served at `/assets/<name>`. A page ticket
 /// that adds a module adds its name here and its file in `assets.rs`.
-pub const MODULES: [&str; 6] = [
+pub const MODULES: [&str; 7] = [
     "actions.js",
     "instances.js",
     "logs.js",
     "panel.js",
+    "removal.js",
     "state.js",
     "view.js",
 ];
@@ -406,6 +407,7 @@ mod tests {
             "0123456789abcdef0",
             "0123456789ABCDEF",
             "--force--force--",
+            "..%2Fx",
         ] {
             let target = format!("/api/instances/a/remove/{digest}");
             assert_eq!(
@@ -414,6 +416,14 @@ mod tests {
                 "{digest}"
             );
         }
+    }
+
+    #[test]
+    fn should_not_route_a_digest_that_climbs_out_of_its_segment() {
+        assert_eq!(
+            route("POST", "/api/instances/a/remove/../x"),
+            Err(RouteError::NotFound)
+        );
     }
 
     #[test]
