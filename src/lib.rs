@@ -74,7 +74,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use cli::args::{Cli, Command, WorktreeAction};
+use cli::args::{Cli, Command, SharedAction, WorktreeAction};
 use cli::exit_code;
 use commands::describe::run_describe;
 use commands::doctor::run_doctor_command;
@@ -91,6 +91,7 @@ use commands::reset::run_reset;
 use commands::restart::run_restart;
 use commands::rm::run_rm;
 use commands::run::run_command;
+use commands::shared::{run_psql, run_shared_reset, run_shared_restart};
 use commands::ui::run_ui;
 use commands::up::run_up;
 use commands::worktree_land::run_worktree_land;
@@ -123,6 +124,11 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Restart(arguments) => run_restart(cli.color, arguments),
         Command::Ls(arguments) => run_ls(arguments.json),
         Command::Prune(arguments) => run_prune(arguments.yes.into()),
+        Command::Psql(arguments) => run_psql(arguments.service.as_deref()),
+        Command::Shared(arguments) => match &arguments.action {
+            SharedAction::Restart(restart) => run_shared_restart(&restart.server),
+            SharedAction::Reset(reset) => run_shared_reset(&reset.server, reset.yes.into()),
+        },
         Command::Reset(arguments) => run_reset(arguments.service.as_deref()),
         Command::Rm(arguments) => run_rm(arguments.yes.into()),
         Command::Run(arguments) => run_command(&arguments.command, cli.color),

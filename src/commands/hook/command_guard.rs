@@ -15,7 +15,7 @@ const WRAPPERS: [&str; 22] = [
     "nice", "ionice", "stdbuf", "xargs", "watch", "if", "elif", "while", "until", "eval",
     "builtin",
 ];
-const DESTRUCTIVE_SUBCOMMANDS: [&str; 2] = ["rm", "prune"];
+const DESTRUCTIVE_SUBCOMMANDS: [&str; 3] = ["rm", "prune", "shared"];
 const UI_SUBCOMMAND: &str = "ui";
 const UI_SERVER_ACTIONS: [&str; 2] = ["start", "stop"];
 const STATE_HOME_ASSIGNMENT: &str = "XDG_STATE_HOME=";
@@ -433,6 +433,16 @@ mod tests {
         ] {
             assert!(is_destructive_ds_command(command), "{command}");
         }
+    }
+
+    #[test]
+    fn should_deny_ds_shared_and_allow_ds_psql() {
+        assert!(is_destructive_ds_command("ds shared reset postgres-16"));
+        assert!(is_destructive_ds_command(
+            "cd x && ds shared restart postgres-16"
+        ));
+        assert!(!is_destructive_ds_command("ds psql"));
+        assert!(!is_destructive_ds_command("ds psql database"));
     }
 
     #[test]

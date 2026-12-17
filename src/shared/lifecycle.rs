@@ -13,11 +13,11 @@ use crate::registry::lock::RegistryLock;
 use crate::registry::record::{InstanceRecord, Registry, RegistryChange};
 use crate::registry::store::RegistryStore;
 
-use super::docker::SharedDocker;
+use super::docker::{SharedDocker, SqlTarget};
 use super::error::SharedError;
 use super::model::{SharedAssignment, SharedServerRecord, SharedUse};
 use super::names;
-use super::secrets::SecretStore;
+use super::secrets::{Login, SecretStore};
 use super::server::{self, ServerContext};
 
 const REGISTRY_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -227,6 +227,87 @@ impl Lifecycle<'_> {
             count += 1;
         }
         Ok(count)
+    }
+
+    /// Restarts the container of the server called `name`, creating or
+    /// starting it first when it is not there.
+    pub fn restart_server(&self, name: &str) -> Result<(), SharedError> {
+        let server_record = self.known_server(name)?;
+        self.with_server(name, |context| {
+            server::ensure_running(context, &server_record)?;
+            context.docker.restart(name)?;
+            server::ensure_running(context, &server_record).map(|_| ())
+        })
+    }
+
+    /// Recreates the empty database of every instance that uses the server
+    /// called `name`; the count of databases recreated.
+    pub fn reset_server(&self, name: &str) -> Result<usize, SharedError> {
+        self.known_server(name)?;
+        let registry = self.store.read()?;
+        let mut count = 0;
+        for user in registry.users_of_server(name) {
+            let on_server = InstanceRecord {
+                shared: user
+                    .shared
+                    .iter()
+                    .filter(|shared| {
+                        shared
+                            .assignment
+                            .as_ref()
+                            .is_some_and(|assignment| assignment.server == name)
+                    })
+                    .cloned()
+                    .collect(),
+                ..user.clone()
+            };
+            count += self.reset_instance(&on_server)?;
+        }
+        Ok(count)
+    }
+
+    /// Opens `psql` on the database of the shared use of `instance` that
+    /// `service` names, or the only one when `service` is `None`.
+    pub fn open_shell(
+        &self,
+        instance: &InstanceRecord,
+        service: Option<&str>,
+    ) -> Result<u8, SharedError> {
+        let mut switched = instance
+            .shared
+            .iter()
+            .filter(|shared| shared.is_switched())
+            .filter(|shared| service.is_none_or(|name| shared.service == name));
+        let (Some(shared), None) = (switched.next(), switched.next()) else {
+            return Err(SharedError::Refused(
+                "name the service: this instance has no database on a shared server, or several"
+                    .to_owned(),
+            ));
+        };
+        let Some(assignment) = shared.assignment.as_ref() else {
+            return Err(SharedError::Refused("no database was created".to_owned()));
+        };
+        let secrets = SecretStore::in_state(self.state_directory());
+        let password = secrets.role_password(&assignment.role)?.ok_or_else(|| {
+            SharedError::Refused("the password of this database is missing; run ds up".to_owned())
+        })?;
+        let login = Login {
+            user: assignment.role.clone(),
+            password,
+        };
+        self.docker.open_shell(&SqlTarget {
+            server: &assignment.server,
+            login: &login,
+            database: &assignment.database,
+        })
+    }
+
+    fn known_server(&self, name: &str) -> Result<SharedServerRecord, SharedError> {
+        self.store
+            .read()?
+            .shared_server(name)
+            .cloned()
+            .ok_or_else(|| SharedError::Refused(format!("no shared server is called {name}")))
     }
 
     /// Drops the database and the role of every use of `instance`, then

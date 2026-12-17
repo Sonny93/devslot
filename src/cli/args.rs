@@ -168,6 +168,10 @@ pub enum Command {
     /// Delete the containers and volumes of gone checkouts and forget them
     #[command(after_help = prune_help())]
     Prune(ConfirmationArguments),
+    /// Open psql on this checkout's database on a shared server
+    Psql(PsqlArguments),
+    /// Look after the shared servers of this machine
+    Shared(SharedArguments),
     /// Delete the data of this checkout's instance (or of one service) and start it again
     #[command(after_help = reset_help())]
     Reset(ResetArguments),
@@ -194,6 +198,57 @@ pub enum Command {
     Up(UpArguments),
     /// Manage the linked worktrees of this repository
     Worktree(WorktreeArguments),
+}
+
+/// The arguments of `ds psql`.
+#[derive(Debug, Args)]
+pub struct PsqlArguments {
+    /// The compose service whose database to open; the only one when omitted
+    #[arg(value_name = "SERVICE")]
+    pub service: Option<String>,
+}
+
+/// The arguments of `ds shared`.
+#[derive(Debug, Args)]
+pub struct SharedArguments {
+    /// What to do with a shared server
+    #[command(subcommand)]
+    pub action: SharedAction,
+}
+
+/// The actions of `ds shared`.
+#[derive(Debug, Subcommand)]
+pub enum SharedAction {
+    /// Restart the container of a shared server
+    Restart(SharedServerArguments),
+    /// Empty the databases of every instance on a shared server
+    Reset(SharedResetArguments),
+}
+
+/// The server a `ds shared` action names.
+#[derive(Debug, Args)]
+pub struct SharedServerArguments {
+    /// The name of the server, as `ds ls` lists it
+    #[arg(value_name = "SERVER", value_parser = parse_server_name)]
+    pub server: String,
+}
+
+/// The arguments of `ds shared reset`.
+#[derive(Debug, Args)]
+pub struct SharedResetArguments {
+    /// The name of the server, as `ds ls` lists it
+    #[arg(value_name = "SERVER", value_parser = parse_server_name)]
+    pub server: String,
+    /// Do not ask for confirmation
+    #[arg(long)]
+    pub yes: bool,
+}
+
+fn parse_server_name(value: &str) -> Result<String, String> {
+    if crate::shared::model::is_valid_server_name(value) {
+        return Ok(value.to_owned());
+    }
+    Err("a server name is lowercase letters, digits and dashes, as ds ls lists it".to_owned())
 }
 
 /// The arguments of `ds worktree`.

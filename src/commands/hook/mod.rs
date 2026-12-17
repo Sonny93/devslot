@@ -46,7 +46,7 @@ mod agent_rules_tests {
     const README: &str = include_str!("../../../README.md");
     const RULES_HEADING: &str = "\n## Rules for agents";
     const NEXT_SECTION_HEADING: &str = "\n```\n\n## ";
-    const DELETING_COMMANDS: [&str; 3] = ["ds rm", "ds prune", "ds worktree rm"];
+    const DELETING_COMMANDS: [&str; 4] = ["ds rm", "ds prune", "ds worktree rm", "ds shared"];
     const STARTING_COMMAND: &str = "ds up --no-run";
     const APP_COMMANDS: [&str; 2] = ["ds logs", "ds restart"];
     const LANDING_COMMAND: &str = "ds worktree land";
