@@ -10,6 +10,8 @@ const SAFE_SHELL_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
 const UNKNOWN_CODE_PREFIX = "autre raison";
 const OFFLINE_NOTE = "L'interface ne répond plus : la suppression est impossible pour l'instant.";
 const BUSY_NOTE = "Une action est déjà en cours sur cette instance : attendez sa fin.";
+const BLOCK_NOTES = { offline: OFFLINE_NOTE, busy: BUSY_NOTE };
+const CONFIRM_NOTE_ID = "removal-confirm-note";
 const LOADING_NOTE = "Lecture de l'aperçu… Cela peut durer plus d'une minute si git est lent.";
 const REFUSED_NOTE = "devslot refuserait cette suppression. Régler la cause dans le worktree, puis revenir.";
 export const CHANGED_MESSAGE = "Le worktree a changé depuis l'aperçu : rien n'a été supprimé.";
@@ -256,8 +258,11 @@ export function removalButtonsOf(removal, blockedBy) {
     return [];
   }
   const isFree = removal.stage === "ready" && blockedBy === null;
-  const note = removal.stage !== "ready" ? null : blockedBy === "offline" ? OFFLINE_NOTE : blockedBy === "busy" ? BUSY_NOTE : null;
-  return [{ id: "confirm", label: "Supprimer", ariaLabel: `Supprimer ${removal.name}`, isEnabled: isFree, note }];
+  const note = removal.stage !== "ready" ? null : BLOCK_NOTES[blockedBy] ?? null;
+  const isRemoving = removal.stage === "removing";
+  const label = isRemoving ? "Suppression…" : "Supprimer";
+  const ariaLabel = isRemoving ? `Suppression de ${removal.name} en cours` : `Supprimer ${removal.name}`;
+  return [{ id: "confirm", label, ariaLabel, isEnabled: isFree, note }];
 }
 
 /** The label of the cancel button: "Annuler" before the request leaves, else "Fermer" (the request goes on). */
@@ -267,19 +272,26 @@ export function cancelLabelOf(removal) {
 }
 
 /** What the live region of the window says when the stage changes. */
-export function removalStatusOf(removal) {
+export function removalStatusOf(removal, blockedBy = null) {
   switch (removal.stage) {
     case "loading":
       return `Lecture de l'aperçu de ${removal.name}`;
     case "ready":
-      return canRemove(removal.preview)
-        ? `Aperçu de ${removal.name} : la suppression est possible`
-        : `Aperçu de ${removal.name} : devslot refuserait cette suppression`;
+      return readyStatusOf(removal, blockedBy);
     case "removing":
       return `Suppression de ${removal.name} en cours`;
     default:
       return removal.message ?? "";
   }
+}
+
+function readyStatusOf(removal, blockedBy) {
+  const verdict = canRemove(removal.preview)
+    ? `Aperçu de ${removal.name} : la suppression est possible`
+    : `Aperçu de ${removal.name} : devslot refuserait cette suppression`;
+  const blockNote = canRemove(removal.preview) ? BLOCK_NOTES[blockedBy] ?? "" : "";
+  const sentences = [removal.notice, `${verdict}.`, blockNote];
+  return sentences.filter((part) => typeof part === "string" && part !== "").join(" ");
 }
 
 function processList(title, processes) {
@@ -362,6 +374,7 @@ export function removalButtonNodesOf(removal, blockedBy, handlers) {
         "aria-disabled": String(!button.isEnabled),
         "aria-label": button.ariaLabel,
         "data-removal-button": button.id,
+        ...(button.note ? { "aria-describedby": CONFIRM_NOTE_ID } : {}),
       },
     });
     node.addEventListener("click", () => {
@@ -369,7 +382,7 @@ export function removalButtonNodesOf(removal, blockedBy, handlers) {
         (button.id === "confirm" ? handlers.onConfirm : handlers.onReread)();
       }
     });
-    const note = button.note ? element("p", { className: "meta", text: button.note }) : null;
+    const note = button.note ? element("p", { className: "meta", text: button.note, attributes: { id: CONFIRM_NOTE_ID } }) : null;
     return [note, node].filter(Boolean);
   });
 }

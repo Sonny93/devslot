@@ -521,13 +521,23 @@ function syncRemovalDialog() {
   page.removalBody.replaceChildren(...removalBodyOf(removal));
   page.removalButtons.replaceChildren(...removalButtonNodesOf(removal, blockedBy, removalHandlers));
   page.removalCancel.textContent = cancelLabelOf(removal);
-  const status = removalStatusOf(removal);
+  const status = removalStatusOf(removal, blockedBy);
   if (page.removalStatus.textContent !== status) {
     page.removalStatus.textContent = status;
   }
   if (focusedButton !== null) {
-    page.removalButtons.querySelector(`[data-removal-button="${focusedButton}"]`)?.focus();
+    const sameButton = page.removalButtons.querySelector(`[data-removal-button="${focusedButton}"]`);
+    (sameButton ?? page.removalTitle).focus();
   }
+}
+
+function announceLoading(stamp) {
+  page.removalStatus.textContent = "";
+  setTimeout(() => {
+    if (view.removal?.stamp === stamp && view.removal.stage === "loading") {
+      page.removalStatus.textContent = removalStatusOf(view.removal, null);
+    }
+  }, ANNOUNCE_DELAY_MS);
 }
 
 function openRemoval(instance) {
@@ -539,6 +549,8 @@ function openRemoval(instance) {
   view.removalSignature = "";
   syncRemovalDialog();
   page.removal.showModal();
+  page.removalTitle.focus();
+  announceLoading(view.removal.stamp);
   loadPreview(view.removal.stamp, "");
 }
 

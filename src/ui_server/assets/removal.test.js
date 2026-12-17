@@ -177,6 +177,26 @@ test("should disable the button during the request, when another action runs and
   assert.equal(cancelLabelOf(removal("removing")), "Fermer");
 });
 
+test("should name the button after the running request while the removal goes on", () => {
+  const button = removalButtonsOf(removal("removing"), null)[0];
+
+  assert.equal(button.label, "Suppression…");
+  assert.equal(button.ariaLabel, "Suppression de app-feat-3f2a en cours");
+});
+
+test("should announce the changed-preview notice and why the button is disabled", () => {
+  const notice = "Le worktree a changé depuis l'aperçu : rien n'a été supprimé. Voici le nouvel aperçu.";
+
+  const changed = removalStatusOf(removal("ready", { notice }), null);
+  const offline = removalStatusOf(removal("ready"), "offline");
+  const busy = removalStatusOf(removal("ready"), "busy");
+
+  assert.match(changed, /^Le worktree a changé/);
+  assert.match(changed, /la suppression est possible\.$/);
+  assert.match(offline, /ne répond plus/);
+  assert.match(busy, /attendez sa fin/);
+});
+
 test("should block the removal when the interface is offline or another action runs on the instance", () => {
   assert.equal(removalBlockOf("a", { isOffline: true, runningActions: [] }), "offline");
   assert.equal(removalBlockOf("a", { isOffline: false, runningActions: [{ instance: "a", action: "start" }] }), "busy");
