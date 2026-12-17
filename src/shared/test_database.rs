@@ -203,17 +203,23 @@ fn without_comments(text: &str) -> String {
         let (before, comment) = rest.split_at(start);
         kept.push_str(before);
         kept.push(' ');
-        let end = if comment.starts_with("--") {
-            "\n"
-        } else {
-            "*/"
-        };
-        rest = comment
-            .find(end)
-            .map_or("", |position| &comment[position + end.len()..]);
+        rest = after_comment(comment);
     }
     kept.push_str(rest);
     kept
+}
+
+/// What follows the comment `comment` starts with. Postgres ends a `--`
+/// comment at a carriage return as well as at a line feed.
+fn after_comment(comment: &str) -> &str {
+    if comment.starts_with("--") {
+        return comment
+            .find(['\n', '\r'])
+            .map_or("", |position| &comment[position..]);
+    }
+    comment
+        .find("*/")
+        .map_or("", |position| &comment[position + "*/".len()..])
 }
 
 #[cfg(test)]
@@ -235,6 +241,9 @@ mod tests {
 
     #[test]
     fn should_refuse_a_script_that_does_anything_else() {
+        assert!(!accepts(
+            "CREATE DATABASE app_test; -- x\rCREATE EXTENSION pg_trgm;\n"
+        ));
         let scripts = [
             "CREATE DATABASE other;",
             "CREATE DATABASE app_test; CREATE EXTENSION pg_trgm;",
