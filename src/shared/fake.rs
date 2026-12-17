@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use super::docker::{ContainerStatus, ServerSpec, SharedDocker, SqlTarget};
+use super::docker::{ContainerStatus, ServerSpec, SharedDocker, SqlTarget, server_environment};
 use super::error::SharedError;
 use super::secrets::Login;
 
@@ -70,6 +70,21 @@ impl FakeState {
         format!("{has_role}|{marker}|{has_database}|{owner}\n")
     }
 
+    /// As the official image does at its first start: the database is named
+    /// after the superuser unless `POSTGRES_DB` says otherwise.
+    fn create_initial_database(&mut self, environment: &[(&str, &str)]) {
+        let value_of = |wanted: &str| {
+            environment
+                .iter()
+                .find_map(|(name, value)| (*name == wanted).then_some(*value))
+        };
+        let user = value_of("POSTGRES_USER").unwrap_or("postgres");
+        let database = value_of("POSTGRES_DB").unwrap_or(user);
+        if database != "postgres" {
+            self.databases.insert(database.to_owned(), user.to_owned());
+        }
+    }
+
     fn apply(&mut self, sql: &str) -> String {
         if sql.contains("FROM pg_roles WHERE rolname") {
             return self.probe(sql);
@@ -132,8 +147,9 @@ impl SharedDocker for FakeDocker {
         Ok("/var/lib/postgresql".to_owned())
     }
 
-    fn create(&self, spec: &ServerSpec, _superuser: &Login) -> Result<(), SharedError> {
+    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError> {
         let mut state = self.state.borrow_mut();
+        state.create_initial_database(&server_environment(superuser));
         state
             .calls
             .push(format!("create {} on {}", spec.name, spec.port));

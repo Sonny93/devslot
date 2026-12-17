@@ -26,6 +26,10 @@ const SQL_TIMEOUT: Duration = Duration::from_secs(30);
 const PASSWORD_VARIABLE: &str = "PGPASSWORD";
 const SERVER_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
 const SERVER_USER_VARIABLE: &str = "POSTGRES_USER";
+const SERVER_DATABASE_VARIABLE: &str = "POSTGRES_DB";
+/// Without it the image makes a database named after the superuser, and the
+/// server would never count as empty.
+const SERVER_DATABASE: &str = "postgres";
 const INITDB_ARGUMENTS: &str =
     "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256";
 
@@ -348,20 +352,17 @@ impl SharedDocker for DockerCli {
             "--label".to_owned(),
             format!("{KIND_LABEL}=server"),
             "-e".to_owned(),
-            SERVER_USER_VARIABLE.to_owned(),
-            "-e".to_owned(),
-            SERVER_PASSWORD_VARIABLE.to_owned(),
-            "-e".to_owned(),
             INITDB_ARGUMENTS.to_owned(),
-            spec.image.clone(),
         ];
+        let environment = server_environment(superuser);
         let call = Call {
             step: "run",
-            arguments: arguments.to_vec(),
-            variables: vec![
-                (SERVER_USER_VARIABLE, superuser.user.as_str()),
-                (SERVER_PASSWORD_VARIABLE, superuser.password.as_str()),
-            ],
+            arguments: arguments
+                .into_iter()
+                .chain(passed_by_name(&environment))
+                .chain([spec.image.clone()])
+                .collect(),
+            variables: environment,
             input: None,
             timeout: SLOW_TIMEOUT,
         };
@@ -477,6 +478,22 @@ impl SharedDocker for DockerCli {
         ))
         .map(|_| ())
     }
+}
+
+/// What the image reads at its first start. The values reach it through the
+/// environment of the `docker` process, never its arguments.
+pub(crate) fn server_environment(superuser: &Login) -> Vec<(&'static str, &str)> {
+    vec![
+        (SERVER_USER_VARIABLE, superuser.user.as_str()),
+        (SERVER_PASSWORD_VARIABLE, superuser.password.as_str()),
+        (SERVER_DATABASE_VARIABLE, SERVER_DATABASE),
+    ]
+}
+
+fn passed_by_name(environment: &[(&str, &str)]) -> impl Iterator<Item = String> {
+    environment
+        .iter()
+        .flat_map(|(name, _)| ["-e".to_owned(), (*name).to_owned()])
 }
 
 fn connection_arguments(target: &SqlTarget<'_>) -> Vec<String> {
