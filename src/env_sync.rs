@@ -15,7 +15,7 @@ use crate::checks::finding::{Check, Finding, Level};
 use crate::compose::selection::DevComposeSelection;
 use crate::error::ToolError;
 use crate::project::dotenv_block::{BlockError, split_block};
-use crate::project::env_block_render::{RenderError, place_block, remove_block, render_block};
+use crate::project::env_block_render::{RenderError, place_block, render_block};
 use crate::project::env_file::{
     ENV_FILE, EnvContent, EnvFileError, TEST_ENV_FILE, create_env, create_named_env, env_source,
     read_env, read_named_env, test_env_source, write_env, write_named_env,
@@ -162,7 +162,7 @@ fn test_block_change(
     let block = test_block(test_settings)?;
     let current = read_named_env(&checkout.root, TEST_ENV_FILE);
     let Some(block) = block else {
-        return removal_of(current);
+        return Ok(removal_of(current));
     };
     let (text, needs_creation) = match current {
         Ok(EnvContent::Text(text)) => (text, false),
@@ -183,17 +183,18 @@ fn test_block_change(
     })
 }
 
-fn removal_of(current: Result<EnvContent, EnvFileError>) -> Result<TestBlockChange, EnvSyncError> {
+fn removal_of(current: Result<EnvContent, EnvFileError>) -> TestBlockChange {
     let Ok(EnvContent::Text(text)) = current else {
-        return Ok(TestBlockChange::None);
+        return TestBlockChange::None;
     };
-    if !split_block(&text)?.has_block {
-        return Ok(TestBlockChange::None);
+    match split_block(&text) {
+        Err(error) => TestBlockChange::Unreadable(error.to_string()),
+        Ok(split) if !split.has_block => TestBlockChange::None,
+        Ok(split) => TestBlockChange::Write {
+            text: split.outside,
+            needs_creation: false,
+        },
     }
-    Ok(TestBlockChange::Write {
-        text: remove_block(&text)?,
-        needs_creation: false,
-    })
 }
 
 fn write_test_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncError> {
@@ -442,6 +443,17 @@ mod tests {
         let lines = write_with_tests(root.path());
 
         assert!(lines.iter().any(|line| line.contains("is not written")));
+    }
+
+    #[test]
+    fn should_go_on_when_a_test_env_without_a_test_database_has_a_broken_block() {
+        let root = git_checkout(".env\n.env.test\n");
+        std::fs::write(root.path().join(".env.test"), "# >>> devslot >>>\n").unwrap();
+        let checkout = Checkout::locate(root.path()).unwrap();
+
+        let is_current = is_test_block_current(&checkout, &[]).unwrap();
+
+        assert!(is_current);
     }
 
     #[test]
