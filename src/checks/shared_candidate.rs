@@ -2,12 +2,84 @@
 
 use super::finding::{Check, Finding, Level};
 use crate::shared::candidate::{SharedCandidate, Verdict};
+use crate::shared::model::SharedUse;
+
+/// The text of a compose file that is not the dev compose.
+pub struct OtherComposeFile {
+    /// Its name, relative to the checkout root.
+    pub name: String,
+    /// Its content, read as text and never run.
+    pub text: String,
+}
 
 /// Says, for each service that looks like a shared database, what is missing
 /// (the `scale` line) or why it cannot be shared. Both are for information
 /// only: a service that does not opt in keeps its own container.
 pub fn check_shared_candidates(candidates: &[SharedCandidate]) -> Vec<Finding> {
     candidates.iter().filter_map(finding_of).collect()
+}
+
+/// Warns about each other compose file that publishes the port of a shareable
+/// service: `.env` gives it the port of the shared server, already taken.
+pub fn check_shared_port_published(
+    candidates: &[SharedCandidate],
+    others: &[OtherComposeFile],
+) -> Vec<Finding> {
+    candidates
+        .iter()
+        .filter_map(|candidate| match &candidate.verdict {
+            Verdict::Eligible(shared) => Some(shared),
+            Verdict::NeedsScaleLine(_) | Verdict::Refused(_) => None,
+        })
+        .flat_map(|shared| published_findings(shared, others))
+        .collect()
+}
+
+fn published_findings(shared: &SharedUse, others: &[OtherComposeFile]) -> Vec<Finding> {
+    let variable = &shared.port_variable;
+    let target = shared.family.container_port();
+    others
+        .iter()
+        .filter(|file| {
+            file.text
+                .lines()
+                .any(|line| publishes(line, variable, target))
+        })
+        .map(|file| {
+            let message = format!(
+                "{} publishes {variable}, which points at the shared server once {} is shared: starting this file would try to take that port",
+                file.name, shared.service
+            );
+            Finding::new(Level::Warning, Check::SharedPortPublished, message)
+                .in_file(&file.name)
+                .in_service(&shared.service)
+        })
+        .collect()
+}
+
+/// Whether the compose line publishes `variable` as the host port of `target`,
+/// in the short syntax (`${VAR}:5432`) or the long one (`published: ${VAR}`).
+fn publishes(line: &str, variable: &str, target: u16) -> bool {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return false;
+    }
+    let Some(after) = after_reference(line, variable) else {
+        return false;
+    };
+    line.starts_with("published:") || after.contains(&format!(":{target}"))
+}
+
+/// What follows the first `${variable...}` or `$variable` of `line`.
+fn after_reference<'line>(line: &'line str, variable: &str) -> Option<&'line str> {
+    line.match_indices('$').find_map(|(start, _)| {
+        let name = &line[start + 1..];
+        let name = name.strip_prefix('{').unwrap_or(name);
+        let after = name.strip_prefix(variable)?;
+        let is_longer_name = after
+            .starts_with(|character: char| character.is_ascii_alphanumeric() || character == '_');
+        (!is_longer_name).then_some(after)
+    })
 }
 
 fn finding_of(candidate: &SharedCandidate) -> Option<Finding> {
@@ -86,5 +158,46 @@ mod tests {
                 .message
                 .contains("it has a build; it has a command")
         );
+    }
+
+    fn other(text: &str) -> OtherComposeFile {
+        OtherComposeFile {
+            name: "compose.yml".to_owned(),
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn should_warn_when_another_compose_file_publishes_the_shared_port() {
+        let candidates = [candidate(Verdict::Eligible(shared_use()))];
+        let port = shared_use().port_variable;
+
+        for line in [
+            format!("      - \"${{{port}:-5432}}:5432\""),
+            format!("      - 127.0.0.1:${port}:5432"),
+            format!("        published: ${{{port}}}"),
+        ] {
+            let findings = check_shared_port_published(&candidates, &[other(&line)]);
+
+            assert_eq!(findings.len(), 1, "{line}");
+            assert_eq!(findings[0].check, Check::SharedPortPublished);
+        }
+    }
+
+    #[test]
+    fn should_stay_silent_when_the_other_compose_file_does_not_take_the_shared_port() {
+        let candidates = [candidate(Verdict::Eligible(shared_use()))];
+        let port = shared_use().port_variable;
+
+        for line in [
+            format!("      # - ${{{port}}}:5432"),
+            format!("      - ${{{port}_TEST}}:5432"),
+            format!("      DATABASE_URL: postgres://db:${{{port}}}/app"),
+            "      - \"5432:5432\"".to_owned(),
+        ] {
+            let findings = check_shared_port_published(&candidates, &[other(&line)]);
+
+            assert_eq!(findings, Vec::new(), "{line}");
+        }
     }
 }

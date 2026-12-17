@@ -1,5 +1,7 @@
 //! `ds doctor`: checkout, config, discovery and checks, without writing anything.
 
+use std::path::Path;
+
 use crate::analysis::{CheckoutAnalysis, ProbeOutcome, ProbeScope, selection_findings};
 use crate::checkout::Checkout;
 use crate::checks::env::{EnvCheckInput, check_env};
@@ -9,7 +11,9 @@ use crate::checks::forced_port_shared::{
     OtherForcing, OwnForcedPort, SharedForcingInput, check_forced_port_shared,
 };
 use crate::checks::session::{SessionRoot, check_session_root};
-use crate::checks::shared_candidate::check_shared_candidates;
+use crate::checks::shared_candidate::{
+    OtherComposeFile, check_shared_candidates, check_shared_port_published,
+};
 use crate::checks::slot::{SlotCheckInput, check_slot_geometry};
 use crate::checks::tunneler::check_tunneler;
 use crate::checks::ui::check_ui;
@@ -21,6 +25,7 @@ use crate::cli::output::write_stdout;
 use crate::cli::render::render_text;
 use crate::cli::style::{ColorChoice, Style};
 use crate::commands::machine::{Machine, locate_checkout};
+use crate::compose::selection::scan_set;
 use crate::compose::sentinels::usual_value;
 use crate::docker::{ComposeCli, DockerCompose};
 use crate::effective_port::{effective_ports, forced_port_of, read_forcing_settings};
@@ -127,9 +132,7 @@ pub fn run_doctor(
     findings.extend(forced_port_findings(checkout, &analysis, registry));
     findings.extend(check_vite(&checkout.root, &analysis.vite, &analysis.ports));
     findings.extend(slot_check.and_then(check_slot_geometry));
-    findings.extend(check_shared_candidates(
-        analysis.shared_candidates.as_deref().unwrap_or_default(),
-    ));
+    findings.extend(shared_findings(&checkout.root, &analysis));
     findings.extend(check_session_root(session_root));
     findings.extend(check_web_port(
         analysis.config.web_port.as_deref(),
@@ -143,6 +146,27 @@ pub fn run_doctor(
         ports: analysis.ports,
         findings,
     })
+}
+
+fn shared_findings(root: &Path, analysis: &CheckoutAnalysis) -> Vec<Finding> {
+    let candidates = analysis.shared_candidates.as_deref().unwrap_or_default();
+    let mut findings = check_shared_candidates(candidates);
+    findings.extend(check_shared_port_published(
+        candidates,
+        &other_compose_files(root, analysis.dev_file()),
+    ));
+    findings
+}
+
+fn other_compose_files(root: &Path, dev_file: Option<&str>) -> Vec<OtherComposeFile> {
+    scan_set(root)
+        .into_iter()
+        .filter(|name| Some(name.as_str()) != dev_file)
+        .filter_map(|name| {
+            let text = std::fs::read_to_string(root.join(&name)).ok()?;
+            Some(OtherComposeFile { name, text })
+        })
+        .collect()
 }
 
 fn forced_port_findings(

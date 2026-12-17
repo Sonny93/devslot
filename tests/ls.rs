@@ -168,7 +168,7 @@ fn should_ask_docker_once_for_the_whole_machine_when_listing() {
 
     let log = machines.machine.docker_log();
     assert_eq!(log.len(), 1, "{log:?}");
-    assert!(log[0].contains("ps --filter label=com.docker.compose.project --format"));
+    assert!(log[0].contains("ps --all --no-trunc --format"), "{log:?}");
 }
 
 #[test]

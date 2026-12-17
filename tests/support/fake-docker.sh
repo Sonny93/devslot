@@ -27,7 +27,7 @@
 # prints the file $DOCKER_FAKE_NETWORKS when set; `docker rm` and `network rm`
 # exit 0 after logging. Their names in $DOCKER_FAKE_FAIL_COMMANDS are
 # `docker_ps`, `docker_rm`, `network_ls`, `network_rm`, `volume_ls`, `volume_rm`.
-# `docker ps --filter label=com.docker.compose.project --format ...` (the
+# `docker ps --all --no-trunc --format ...` (the
 # machine-wide listing of `ds ls`) prints the file $DOCKER_FAKE_RUNNING_PROJECTS
 # when set, one line per container, `<project>` or `<project><TAB><service>`, else
 # nothing. It fails with the

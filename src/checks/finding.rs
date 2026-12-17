@@ -107,6 +107,9 @@ pub enum Check {
     UiPortInSlotRange,
     /// A service that could run on a shared server, or why it cannot.
     SharedCandidate,
+    /// Another compose file publishes the port variable that sharing points at
+    /// the shared server.
+    SharedPortPublished,
 }
 
 /// One problem found in the project.

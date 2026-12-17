@@ -95,11 +95,6 @@ pub struct SqlTarget<'a> {
 pub trait SharedDocker {
     /// The state of the container `name`.
     fn status(&self, name: &str) -> Result<ContainerStatus, SharedError>;
-    /// The full id of the running container `name`, for its cgroup; `None`
-    /// when it cannot be told.
-    fn container_id(&self, _name: &str) -> Option<String> {
-        None
-    }
     /// The folder of `image` that holds its data, pulling the image when needed.
     fn volume_path(&self, image: &str) -> Result<String, SharedError>;
     /// Creates and starts the container with `superuser` as its first role.
@@ -304,20 +299,6 @@ impl SharedDocker for DockerCli {
             return Ok(ContainerStatus::Missing);
         }
         Ok(parse_status(&finished.stdout))
-    }
-
-    fn container_id(&self, name: &str) -> Option<String> {
-        let call = Self::simple(
-            "inspect",
-            &["inspect", "--format", "{{.Id}}", name],
-            FAST_TIMEOUT,
-        );
-        let finished = self
-            .run(&call)
-            .ok()
-            .filter(|finished| finished.is_success)?;
-        let id = finished.stdout.trim().to_owned();
-        (!id.is_empty() && id.chars().all(|character| character.is_ascii_hexdigit())).then_some(id)
     }
 
     fn volume_path(&self, image: &str) -> Result<String, SharedError> {

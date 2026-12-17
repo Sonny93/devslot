@@ -4,6 +4,7 @@
 //! no lock, no `git` or `claude` call. The files read per instance are small
 //! and bounded: its `devslot.local.toml`, its `devslot.toml`, its `HEAD`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -16,7 +17,7 @@ use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
 use crate::commands::info::info_port;
 use crate::commands::machine::Machine;
-use crate::compose::runner::{ComposeRunner, DockerRunner, RunningServices};
+use crate::compose::runner::{ComposeRunner, DockerRunner, ListedContainer, RunningServices};
 use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
 };
@@ -35,7 +36,6 @@ use crate::report::{
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
-use crate::shared::docker::{ContainerStatus, DockerCli, SharedDocker};
 use crate::shared::model::SharedServerRecord;
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
 use crate::ui_setting::DEFAULT_UI_PORT;
@@ -86,6 +86,7 @@ struct SystemProbe {
     ui_endpoint: UiEndpoint,
     kept: Vec<KeptWorktree>,
     tunneler_host: Option<TunnelerHost>,
+    containers: Option<BTreeMap<String, ListedContainer>>,
 }
 
 impl InstanceProbe for SystemProbe {
@@ -129,17 +130,16 @@ impl InstanceProbe for SystemProbe {
     }
 
     fn shared_state(&self, server: &SharedServerRecord) -> (Option<SharedState>, Option<u64>) {
-        let docker = DockerCli::from_environment();
-        match docker.status(&server.name) {
-            Ok(ContainerStatus::Running { .. }) => (
+        let Some(containers) = &self.containers else {
+            return (None, None);
+        };
+        match containers.get(&server.name) {
+            Some(container) if container.is_running => (
                 Some(SharedState::Running),
-                docker
-                    .container_id(&server.name)
-                    .and_then(|id| memory_of_container(&id)),
+                memory_of_container(&container.id),
             ),
-            Ok(ContainerStatus::Stopped { .. }) => (Some(SharedState::Stopped), None),
-            Ok(ContainerStatus::Missing) => (Some(SharedState::Missing), None),
-            Err(_) => (None, None),
+            Some(_) => (Some(SharedState::Stopped), None),
+            None => (Some(SharedState::Missing), None),
         }
     }
 }
@@ -150,6 +150,9 @@ const MEMORY_FILE_CANDIDATES: [&str; 2] = [
 ];
 
 fn memory_of_container(id: &str) -> Option<u64> {
+    if id.is_empty() || !id.chars().all(|character| character.is_ascii_hexdigit()) {
+        return None;
+    }
     MEMORY_FILE_CANDIDATES.iter().find_map(|template| {
         let text = std::fs::read_to_string(template.replace("{id}", id)).ok()?;
         text.trim().parse().ok()
@@ -181,7 +184,11 @@ fn shared_report(registry: &Registry, probe: &dyn InstanceProbe) -> Vec<SharedSe
 pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
     let registry = machine.store.read()?;
-    let running = DockerRunner::from_environment().running_services().ok();
+    let (running, containers) = DockerRunner::from_environment()
+        .list_containers()
+        .ok()
+        .map(|listing| (listing.running_services, listing.containers))
+        .unzip();
     let global = GlobalConfig::load(&machine.paths.config_file).ok();
     let kept = kept_worktrees::list(machine.paths.state_directory());
     let probe = SystemProbe {
@@ -192,6 +199,7 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
             TunnelerSetting::Host(host) => Some(host),
             TunnelerSetting::NotSet | TunnelerSetting::Invalid { .. } => None,
         }),
+        containers,
     };
     let report = list_report(
         &registry,

@@ -22,24 +22,65 @@ const CONTAINERS_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTING_TIMEOUT: Duration = Duration::from_secs(30);
 const MODEL_TIMEOUT: Duration = Duration::from_secs(30);
 const NOT_PUBLISHED: u16 = 0;
-const RUNNING_SERVICES_FORMAT: &str =
-    "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}";
+const CONTAINER_LISTING_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.ID}}\t{{.Names}}";
+/// The states `docker inspect` also reports as running.
+const RUNNING_STATES: [&str; 3] = ["running", "restarting", "paused"];
 
 /// The compose projects with a running container, each with the services of
 /// its running containers (empty when Docker did not give the service label).
 pub type RunningServices = BTreeMap<String, BTreeSet<String>>;
 
-fn parse_running_services(text: &str) -> RunningServices {
-    let mut running = RunningServices::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let (project, service) = line.split_once('\t').unwrap_or((line, ""));
-        let services = running.entry(project.trim().to_owned()).or_default();
-        let service = service.trim();
+/// A container of the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedContainer {
+    /// Its full id.
+    pub id: String,
+    /// Whether it runs.
+    pub is_running: bool,
+}
+
+/// What one `docker ps` tells about every container of the machine.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContainerListing {
+    /// The running services of each compose project.
+    pub running_services: RunningServices,
+    /// Every container by name, stopped ones included.
+    pub containers: BTreeMap<String, ListedContainer>,
+}
+
+fn parse_container_listing(text: &str) -> ContainerListing {
+    let mut listing = ContainerListing::default();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        add_listed_line(&mut listing, line);
+    }
+    listing
+}
+
+fn add_listed_line(listing: &mut ContainerListing, line: &str) {
+    let mut fields = line.split('\t').map(str::trim);
+    let project = fields.next().unwrap_or_default();
+    let service = fields.next().unwrap_or_default();
+    let is_running = fields
+        .next()
+        .is_none_or(|state| RUNNING_STATES.contains(&state));
+    let id = fields.next().unwrap_or_default();
+    let names = fields.next().unwrap_or_default();
+    for name in names.split(',').filter(|name| !name.is_empty()) {
+        let container = ListedContainer {
+            id: id.to_owned(),
+            is_running,
+        };
+        listing.containers.insert(name.to_owned(), container);
+    }
+    if is_running && !project.is_empty() {
+        let services = listing
+            .running_services
+            .entry(project.to_owned())
+            .or_default();
         if !service.is_empty() {
             services.insert(service.to_owned());
         }
     }
-    running
 }
 
 /// Why a command that acts on an instance did not complete. No message quotes
@@ -137,7 +178,7 @@ pub trait ComposeRunner {
     /// The compose projects that have at least one running container, with
     /// the services of those containers, for the whole machine, found by
     /// label alone in one call.
-    fn running_services(&self) -> Result<RunningServices, RunnerError>;
+    fn list_containers(&self) -> Result<ContainerListing, RunnerError>;
 
     /// `volume rm`: no call when `names` is empty.
     fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError>;
@@ -328,13 +369,13 @@ impl ComposeRunner for DockerRunner {
         self.list_names(command, "volume ls")
     }
 
-    fn running_services(&self) -> Result<RunningServices, RunnerError> {
+    fn list_containers(&self) -> Result<ContainerListing, RunnerError> {
         let mut command = self.plain_command(&[]);
         command
-            .args(["ps", "--filter", "label=com.docker.compose.project"])
-            .args(["--format", RUNNING_SERVICES_FORMAT]);
+            .args(["ps", "--all", "--no-trunc"])
+            .args(["--format", CONTAINER_LISTING_FORMAT]);
         let text = self.run_captured(command, self.containers_timeout, "ps")?;
-        Ok(parse_running_services(&text))
+        Ok(parse_container_listing(&text))
     }
 
     fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError> {
@@ -598,9 +639,12 @@ pub mod testing {
             Ok(self.volumes.clone())
         }
 
-        fn running_services(&self) -> Result<RunningServices, RunnerError> {
+        fn list_containers(&self) -> Result<ContainerListing, RunnerError> {
             self.record("docker ps", None, Vec::new())?;
-            Ok(self.running_services.clone())
+            Ok(ContainerListing {
+                running_services: self.running_services.clone(),
+                ..ContainerListing::default()
+            })
         }
 
         fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError> {
@@ -722,7 +766,10 @@ mod tests {
             ),
         );
 
-        let running = DockerRunner::new(program).running_services().unwrap();
+        let running = DockerRunner::new(program)
+            .list_containers()
+            .unwrap()
+            .running_services;
 
         assert_eq!(
             running
@@ -741,8 +788,29 @@ mod tests {
         assert_eq!(
             logged(&log),
             [
-                "ps --filter label=com.docker.compose.project --format {{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}"
+                "ps --all --no-trunc --format {{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.ID}}\t{{.Names}}"
             ]
+        );
+    }
+
+    #[test]
+    fn should_keep_stopped_containers_out_of_the_running_services_when_listing() {
+        let listing = parse_container_listing(
+            "app\tdb\texited\taaaa\tapp-db-1\n\t\trunning\tbbbb\tdevslot-postgres-18\n",
+        );
+
+        assert_eq!(listing.running_services, RunningServices::new());
+        assert_eq!(
+            listing.containers,
+            [
+                ("app-db-1", "aaaa", false),
+                ("devslot-postgres-18", "bbbb", true)
+            ]
+            .map(|(name, id, is_running)| {
+                let id = id.to_owned();
+                (name.to_owned(), ListedContainer { id, is_running })
+            })
+            .into()
         );
     }
 
