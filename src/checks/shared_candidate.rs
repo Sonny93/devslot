@@ -61,6 +61,7 @@ fn published_findings(shared: &SharedUse, others: &[OtherComposeFile]) -> Vec<Fi
 /// in the short syntax (`${VAR}:5432`) or the long one (`published: ${VAR}`).
 fn publishes(line: &str, variable: &str, target: u16) -> bool {
     let line = line.trim();
+    let line = line.strip_prefix("- ").map_or(line, str::trim_start);
     if line.starts_with('#') {
         return false;
     }
@@ -176,6 +177,7 @@ mod tests {
             format!("      - \"${{{port}:-5432}}:5432\""),
             format!("      - 127.0.0.1:${port}:5432"),
             format!("        published: ${{{port}}}"),
+            format!("      - published: ${{{port}}}"),
         ] {
             let findings = check_shared_port_published(&candidates, &[other(&line)]);
 
