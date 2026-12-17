@@ -15,7 +15,7 @@ use crate::registry::lock::RegistryLock;
 use crate::registry::record::{InstanceRecord, Registry, RegistryChange};
 use crate::registry::store::RegistryStore;
 
-use super::docker::{ContainerStatus, SharedDocker, SqlTarget};
+use super::docker::{SharedDocker, SqlTarget};
 use super::error::SharedError;
 use super::model::{SharedAssignment, SharedServerRecord, SharedUse};
 use super::names;
@@ -111,15 +111,8 @@ impl Lifecycle<'_> {
         };
         let mut activated = Vec::new();
         for (server_record, assignment) in pending {
-            match self.activate(&server_record, &assignment) {
-                Ok(port) => {
-                    activated.push((server_record, SharedAssignment { port, ..assignment }));
-                }
-                Err(failure) => {
-                    self.forget_unstarted_server(&server_record)?;
-                    return Err(failure);
-                }
-            }
+            let port = self.activate(&server_record, &assignment)?;
+            activated.push((server_record, SharedAssignment { port, ..assignment }));
         }
         let pending = activated;
         let is_first_activation = !pending.is_empty();
@@ -159,8 +152,11 @@ impl Lifecycle<'_> {
     ) -> Result<u16, SharedError> {
         self.with_server(&server_record.name, |context| {
             let current = self.registered_server(server_record)?;
-            server::ensure_running(context, &current)?;
-            server::provision(context, &current, assignment)?;
+            server::ensure_running(context, &current)
+                .and_then(|_| server::provision(context, &current, assignment))
+                .inspect_err(|_| {
+                    let _ = self.forget_unstarted_server(context, &current);
+                })?;
             Ok(current.port)
         })
     }
@@ -181,27 +177,27 @@ impl Lifecycle<'_> {
     }
 
     /// Forgets a server that could not be started and holds nothing, so the
-    /// next try picks its port again.
+    /// next try picks its port again. The caller holds the server lock.
     fn forget_unstarted_server(
         &self,
+        context: &ServerContext<'_>,
         server_record: &SharedServerRecord,
     ) -> Result<(), SharedError> {
+        if !server::is_gone(context, server_record)? {
+            return Ok(());
+        }
         let name = &server_record.name;
-        self.with_server(name, |context| {
-            if !server::is_gone(context, server_record)? {
-                return Ok(());
+        self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
+            if !has_created_database(locked.registry(), name) {
+                locked.apply(&[RegistryChange::RemoveSharedServer(name.clone())])?;
             }
-            self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
-                if !has_created_database(locked.registry(), name) {
-                    locked.apply(&[RegistryChange::RemoveSharedServer(name.clone())])?;
-                }
-                Ok(())
-            })
+            Ok(())
         })
     }
 
     /// Starts the servers of the switched uses of `instance` that are not
-    /// running, and makes their databases again when they are missing.
+    /// running, and makes their databases again when they are missing, a lost
+    /// volume of a running server included.
     pub fn ensure_servers(&self, instance: &InstanceRecord) -> Result<(), SharedError> {
         let registry = self.store.read()?;
         for assignment in switched_assignments(instance) {
@@ -209,9 +205,8 @@ impl Lifecycle<'_> {
                 continue;
             };
             self.with_server(&server_record.name, |context| {
-                let status = context.docker.status(&server_record.name)?;
                 server::ensure_running(context, &server_record)?;
-                if matches!(status, ContainerStatus::Running { .. }) {
+                if server::is_provisioned(context, &server_record, &assignment)? {
                     return Ok(());
                 }
                 server::provision(context, &server_record, &assignment)
@@ -1108,6 +1103,20 @@ mod tests {
             machine.store.read().unwrap().shared_servers,
             vec![server_record]
         );
+    }
+
+    #[test]
+    fn should_make_the_database_of_a_neighbour_again_when_the_server_already_runs() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        machine.docker.state.borrow_mut().databases.clear();
+
+        lifecycle.ensure_servers(&machine.instance(&path)).unwrap();
+
+        let database = assignment_of(&machine.instance(&path)).database;
+        assert!(machine.docker.has_database(&database));
     }
 
     #[test]

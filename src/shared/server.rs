@@ -326,6 +326,17 @@ fn check_role_is_ours(
     Ok(())
 }
 
+/// Whether the role and the database of `assignment` both exist.
+pub fn is_provisioned(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+    assignment: &SharedAssignment,
+) -> Result<bool, SharedError> {
+    let login = superuser_of(ctx, server)?;
+    let found = probe(ctx, server, &login, assignment)?;
+    Ok(found.has_role && found.has_database)
+}
+
 /// Creates the role and the database of `assignment` when they are missing,
 /// and applies the password of the role. A role or a database that exists and
 /// is not marked as made by this registry is refused, never taken over.

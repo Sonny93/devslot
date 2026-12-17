@@ -51,8 +51,8 @@ pub fn prepare_shared(
         ready_timeout: READY_TIMEOUT,
         lock_timeout: SERVER_LOCK_TIMEOUT,
     };
+    lifecycle.ensure_servers(&instance)?;
     if !needs_preparation(&instance) {
-        lifecycle.ensure_servers(&instance)?;
         return Ok(instance);
     }
     let Some(prepared) = lifecycle.prepare_instance(&instance.path)? else {
