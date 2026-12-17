@@ -6,6 +6,10 @@ const MAX_NAME_LENGTH: usize = 255;
 const DIGEST_LENGTH: usize = 16;
 const LOG_LINES: &str = "200";
 
+/// The script modules of the page, served at `/assets/<name>`. A page ticket
+/// that adds a module adds its name here and its file in `assets.rs`.
+pub const MODULES: [&str; 4] = ["instances.js", "panel.js", "state.js", "view.js"];
+
 /// A page or file the server holds, by its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asset {
@@ -15,6 +19,8 @@ pub enum Asset {
     Stylesheet,
     /// `/assets/app.js`.
     Script,
+    /// `/assets/<name>`, one of [`MODULES`].
+    Module(&'static str),
 }
 
 /// A read of one instance.
@@ -198,10 +204,18 @@ pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
         [""] => allow_get(is_post, Route::Asset(Asset::Page)),
         ["assets", "app.css"] => allow_get(is_post, Route::Asset(Asset::Stylesheet)),
         ["assets", "app.js"] => allow_get(is_post, Route::Asset(Asset::Script)),
+        ["assets", file] => match module_named(file) {
+            Some(module) => allow_get(is_post, Route::Asset(Asset::Module(module))),
+            None => Err(RouteError::NotFound),
+        },
         ["api", "state"] => allow_get(is_post, Route::State),
         ["api", "instances", name, rest @ ..] => instance_route(is_post, name, rest),
         _ => Err(RouteError::NotFound),
     }
+}
+
+fn module_named(file: &str) -> Option<&'static str> {
+    MODULES.iter().copied().find(|module| *module == file)
 }
 
 fn allow_get(is_post: bool, route: Route) -> Result<Route, RouteError> {
@@ -421,6 +435,28 @@ mod tests {
             Err(RouteError::NotFound)
         );
         assert_eq!(route("GET", "/assets/other.js"), Err(RouteError::NotFound));
+    }
+
+    #[test]
+    fn should_serve_each_script_module_by_name_only() {
+        for module in MODULES {
+            assert_eq!(
+                route("GET", &format!("/assets/{module}")),
+                Ok(Route::Asset(Asset::Module(module)))
+            );
+        }
+        assert_eq!(
+            route("GET", "/assets/instances.js/"),
+            Err(RouteError::NotFound)
+        );
+        assert_eq!(
+            route("GET", "/assets/../state.js"),
+            Err(RouteError::NotFound)
+        );
+        assert_eq!(
+            route("POST", "/assets/view.js"),
+            Err(RouteError::MethodNotAllowed)
+        );
     }
 
     #[test]

@@ -6,16 +6,37 @@
     <meta name="color-scheme" content="light dark" />
     <title>devslot</title>
     <link rel="stylesheet" href="/assets/app.css" />
-    <script src="/assets/app.js" defer></script>
+    <script type="module" src="/assets/app.js"></script>
   </head>
   <body>
-    <header class="banner">
-      <h1 class="banner-title">devslot</h1>
-      <p class="banner-machine" id="machine"></p>
+    <header class="topbar">
+      <h1 class="topbar-title">devslot <span id="machine" class="topbar-machine"></span></h1>
+      <form class="search" role="search" id="search-form">
+        <label for="search">Rechercher un projet, un worktree ou une branche</label>
+        <input id="search" type="search" autocomplete="off" placeholder="Rechercher (Ctrl+K)" />
+      </form>
+      <p class="topbar-read">Dernière lecture : <time id="read-at">jamais</time></p>
+      <button type="button" id="refresh" class="button">Actualiser</button>
     </header>
-    <p class="notice" id="notice" role="status" hidden></p>
-    <main id="content">
-      <noscript>Cette page a besoin de JavaScript.</noscript>
-    </main>
+    <div class="banner" id="alert" role="alert" hidden>
+      <p id="alert-text"></p>
+      <button type="button" id="retry" class="button">Réessayer</button>
+    </div>
+    <p class="visually-hidden" id="announce" role="status"></p>
+    <div class="layout">
+      <nav class="sidebar" aria-label="Projets et pages">
+        <ul class="side-list" id="projects"></ul>
+        <ul class="side-list">
+          <li class="side-later">Services <span class="meta">(page à venir)</span></li>
+        </ul>
+      </nav>
+      <main class="content" id="content">
+        <div class="filters" role="group" aria-label="Filtrer les instances" id="filters"></div>
+        <p class="empty" id="empty" hidden></p>
+        <div id="groups"></div>
+        <noscript>Cette page a besoin de JavaScript.</noscript>
+      </main>
+      <section class="panel" id="panel" aria-labelledby="panel-title" hidden></section>
+    </div>
   </body>
 </html>

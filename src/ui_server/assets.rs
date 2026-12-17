@@ -1,5 +1,5 @@
-//! The page and its two files, embedded in the binary: no framework, no build
-//! step and no resource from another origin.
+//! The page, its stylesheet and its script modules, embedded in the binary: no
+//! framework, no build step and no resource from another origin.
 
 use super::reply::Reply;
 use super::routes::Asset;
@@ -8,17 +8,34 @@ const PAGE: &str = include_str!("assets/index.html");
 const STYLESHEET: &str = include_str!("assets/app.css");
 const SCRIPT: &str = include_str!("assets/app.js");
 
+/// The script modules, by the names `routes::MODULES` lists.
+const MODULE_FILES: [(&str, &str); 4] = [
+    ("instances.js", include_str!("assets/instances.js")),
+    ("panel.js", include_str!("assets/panel.js")),
+    ("state.js", include_str!("assets/state.js")),
+    ("view.js", include_str!("assets/view.js")),
+];
+
+fn module_source(name: &str) -> &'static str {
+    MODULE_FILES
+        .iter()
+        .find(|(module, _)| *module == name)
+        .map_or("", |(_, source)| source)
+}
+
 /// The answer for an embedded file.
 pub fn reply_for(asset: Asset) -> Reply {
     match asset {
         Asset::Page => Reply::file("text/html; charset=utf-8", PAGE),
         Asset::Stylesheet => Reply::file("text/css; charset=utf-8", STYLESHEET),
         Asset::Script => Reply::file("text/javascript; charset=utf-8", SCRIPT),
+        Asset::Module(name) => Reply::file("text/javascript; charset=utf-8", module_source(name)),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::routes::MODULES;
     use super::*;
 
     #[test]
@@ -28,8 +45,11 @@ mod tests {
         assert!(!page.contains("http://") && !page.contains("https://"));
         assert!(!page.contains("<style") && !page.contains("style="));
         assert!(!page.contains("onclick") && !page.contains("javascript:"));
-        assert!(!SCRIPT.contains("innerHTML") && !SCRIPT.contains("outerHTML"));
-        assert!(!SCRIPT.contains("insertAdjacentHTML") && !SCRIPT.contains("document.write"));
+        for (_, source) in MODULE_FILES.iter().chain([&("app.js", SCRIPT)]) {
+            assert!(!source.contains("innerHTML") && !source.contains("outerHTML"));
+            assert!(!source.contains("insertAdjacentHTML") && !source.contains("document.write"));
+            assert!(!source.contains("eval(") && !source.contains("new Function"));
+        }
         assert!(!STYLESHEET.contains("url("));
         assert!(!STYLESHEET.contains("@import"));
     }
@@ -37,7 +57,15 @@ mod tests {
     #[test]
     fn should_hold_the_banner_and_the_unreachable_notice() {
         assert!(PAGE.contains("lang=\"fr\""));
-        assert!(SCRIPT.contains("ne répond plus"));
-        assert!(SCRIPT.contains("X-Devslot-UI"));
+        assert!(module_source("state.js").contains("ne répond plus"));
+        assert!(module_source("state.js").contains("X-Devslot-UI"));
+    }
+
+    #[test]
+    fn should_embed_a_file_for_every_routed_module() {
+        for name in MODULES {
+            assert!(!module_source(name).is_empty(), "{name} is not embedded");
+        }
+        assert_eq!(MODULE_FILES.len(), MODULES.len());
     }
 }
