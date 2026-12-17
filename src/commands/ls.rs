@@ -7,9 +7,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::app_status::{AppProbe, app_fields};
+use crate::app_status::{AppProbe, statuses};
 use crate::app_unit::belongs_to_unit;
-use crate::app_unit::{SystemdUserManager, UnitManager, unit_name};
+use crate::app_unit::{ActiveState, SystemdUserManager, UnitDetails, UnitManager, unit_name};
 use crate::branch::current_branch;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
@@ -21,24 +21,39 @@ use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
 };
 use crate::error::ToolError;
+use crate::global_config::GlobalConfig;
 use crate::instance_processes::{ListenerProcess, Survey, is_session_alive, survey_machine};
 use crate::instance_sessions::sessions_of;
 use crate::kept_worktrees;
+use crate::paths::DevslotPaths;
 use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
     AppField, CAPABILITIES, ListReport, ListedInstance, ListedSession, OtherListener,
-    REPORT_VERSION,
+    REPORT_VERSION, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
+use crate::ui_setting::DEFAULT_UI_PORT;
+use crate::ui_unit;
 use crate::worktree_lock::WorktreeKey;
 
 /// The most listeners listed for one instance.
 const MAX_OTHER_LISTENERS: usize = 20;
 
+/// Where the web interface of the machine is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiEndpoint {
+    /// The unit of its server.
+    pub unit: String,
+    /// The port it listens on.
+    pub port: u16,
+}
+
 /// What `ds ls` reads about an instance outside the registry.
 pub trait InstanceProbe {
+    /// The unit and the port of the web interface.
+    fn ui_endpoint(&self) -> UiEndpoint;
     /// The settings that may force the ports of `instance`.
     fn settings(&self, instance: &InstanceRecord) -> Vec<EnvSetting>;
     /// Whether the checkout of `instance` has a `run` key.
@@ -53,9 +68,14 @@ pub trait InstanceProbe {
 
 struct SystemProbe {
     state_directory: PathBuf,
+    ui_endpoint: UiEndpoint,
 }
 
 impl InstanceProbe for SystemProbe {
+    fn ui_endpoint(&self) -> UiEndpoint {
+        self.ui_endpoint.clone()
+    }
+
     fn settings(&self, instance: &InstanceRecord) -> Vec<EnvSetting> {
         read_forcing_settings(instance)
     }
@@ -87,6 +107,7 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     let running = DockerRunner::from_environment().running_projects().ok();
     let probe = SystemProbe {
         state_directory: machine.paths.state_directory().to_path_buf(),
+        ui_endpoint: ui_endpoint_of(&machine.paths),
     };
     let report = list_report(
         &registry,
@@ -103,6 +124,15 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     }
     write_stdout(&text)?;
     Ok(exit_code::SUCCESS)
+}
+
+fn ui_endpoint_of(paths: &DevslotPaths) -> UiEndpoint {
+    let port =
+        GlobalConfig::load(&paths.config_file).map_or(DEFAULT_UI_PORT, |global| global.ui.port());
+    UiEndpoint {
+        unit: ui_unit::unit_name(paths.state_directory()),
+        port,
+    }
 }
 
 fn render(report: &ListReport, registry: &Registry, as_json: bool) -> Result<String, ToolError> {
@@ -151,11 +181,14 @@ pub fn list_report(
         .iter()
         .map(|entry| entry.app_probe.clone())
         .collect();
-    let apps = app_fields(units, &probes, &found.listeners);
+    let endpoint = probe.ui_endpoint();
+    let found_units = statuses(units, &probes, &found.listeners, &endpoint.unit);
+    let apps = found_units.apps;
     let records = probe.records();
     ListReport {
         version: REPORT_VERSION,
         capabilities: CAPABILITIES.to_vec(),
+        ui: ui_report(&endpoint, found_units.extra.as_ref()),
         shared: Vec::new(),
         instances: gathered
             .iter()
@@ -163,6 +196,28 @@ pub fn list_report(
             .map(|(entry, app)| listed_instance(entry, app, running, probe, &records, &found))
             .collect(),
     }
+}
+
+fn ui_report(endpoint: &UiEndpoint, details: Option<&UnitDetails>) -> UiReport {
+    UiReport {
+        state: details.map(|unit| {
+            if is_server_running(unit) {
+                UiState::Running
+            } else {
+                UiState::Stopped
+            }
+        }),
+        port: endpoint.port,
+        url: ui_unit::url(endpoint.port),
+    }
+}
+
+fn is_server_running(details: &UnitDetails) -> bool {
+    details.state.is_loaded
+        && matches!(
+            details.state.active,
+            ActiveState::Active | ActiveState::Activating
+        )
 }
 
 fn gather<'a>(instance: &'a InstanceRecord, probe: &dyn InstanceProbe) -> Gathered<'a> {
@@ -281,6 +336,13 @@ mod tests {
     }
 
     impl InstanceProbe for FakeProbe {
+        fn ui_endpoint(&self) -> UiEndpoint {
+            UiEndpoint {
+                unit: "devslot-ui.service".to_owned(),
+                port: 19999,
+            }
+        }
+
         fn settings(&self, instance: &InstanceRecord) -> Vec<EnvSetting> {
             self.forced.get(&instance.name).cloned().unwrap_or_default()
         }
@@ -430,6 +492,7 @@ mod tests {
 
     fn golden_units() -> FakeUnits {
         FakeUnits::default()
+            .with_running("devslot-ui.service")
             .with_running("devslot-app-app-main.service")
             .with_details(
                 "devslot-app-app-main.service",
@@ -679,7 +742,11 @@ mod tests {
         assert_eq!(printed["version"], json!(1));
         assert_eq!(
             printed["capabilities"],
-            json!(["app", "instance", "logs", "restart", "sessions"])
+            json!(["app", "instance", "logs", "restart", "sessions", "ui"])
+        );
+        assert_eq!(
+            printed["ui"],
+            json!({"state": "running", "port": 19999, "url": "http://localhost:19999"})
         );
         assert_eq!(printed["shared"], json!([]));
         assert_eq!(
@@ -734,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn should_omit_the_app_and_not_call_systemd_when_no_instance_has_a_run_key() {
+    fn should_omit_the_app_and_ask_systemd_only_for_the_interface_when_no_instance_has_a_run_key() {
         let units = FakeUnits::default();
 
         let report = list_report(
@@ -752,7 +819,29 @@ mod tests {
                 .unwrap()
                 .contains_key("app")
         );
-        assert_eq!(units.calls(), Vec::<String>::new());
+        assert_eq!(units.calls(), vec!["details devslot-ui.service".to_owned()]);
+    }
+
+    #[test]
+    fn should_say_the_interface_is_stopped_when_its_unit_is_absent_and_unknown_when_systemd_fails()
+    {
+        let report_with = |units: &FakeUnits| {
+            serde_json::to_value(list_report(
+                &registry_of(vec![]),
+                None,
+                &FakeProbe::default(),
+                units,
+                &nothing_found,
+            ))
+            .unwrap()
+        };
+
+        let stopped = report_with(&FakeUnits::default());
+        let unknown = report_with(&FakeUnits::default().with_failing_details());
+
+        assert_eq!(stopped["ui"]["state"], json!("stopped"));
+        assert_eq!(unknown["ui"]["state"], json!(null));
+        assert_eq!(unknown["ui"]["url"], json!("http://localhost:19999"));
     }
 
     #[test]

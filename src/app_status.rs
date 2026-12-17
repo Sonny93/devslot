@@ -23,24 +23,73 @@ pub fn app_fields(
     probes: &[Option<AppProbe>],
     listeners: &[ListenerProcess],
 ) -> Vec<AppField> {
-    let units: Vec<String> = probes
-        .iter()
-        .flatten()
-        .map(|probe| probe.unit.clone())
-        .collect();
+    let units = app_units_of(probes);
     if units.is_empty() {
         return probes.iter().map(|_| AppField::Absent).collect();
     }
-    let Ok(details) = manager.details(&units) else {
-        return probes
-            .iter()
-            .map(|probe| {
-                probe
-                    .as_ref()
-                    .map_or(AppField::Absent, |_| AppField::Unknown)
-            })
-            .collect();
+    match manager.details(&units) {
+        Ok(details) => fields_from(details, probes, listeners),
+        Err(_) => unknown_fields(probes),
+    }
+}
+
+/// The app fields, and what systemd says about one more unit asked in the
+/// same question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Statuses {
+    /// The `app` field of each instance, in order.
+    pub apps: Vec<AppField>,
+    /// The details of the extra unit; `None` when systemd could not answer.
+    pub extra: Option<UnitDetails>,
+}
+
+/// Like [`app_fields`], with `extra_unit` added to the one question to systemd,
+/// so the extra unit costs no call: systemd is asked even when no app has a probe.
+pub fn statuses(
+    manager: &dyn UnitManager,
+    probes: &[Option<AppProbe>],
+    listeners: &[ListenerProcess],
+    extra_unit: &str,
+) -> Statuses {
+    let mut units = app_units_of(probes);
+    units.push(extra_unit.to_owned());
+    let Ok(mut details) = manager.details(&units) else {
+        return Statuses {
+            apps: unknown_fields(probes),
+            extra: None,
+        };
     };
+    let extra = details.pop();
+    Statuses {
+        apps: fields_from(details, probes, listeners),
+        extra,
+    }
+}
+
+fn app_units_of(probes: &[Option<AppProbe>]) -> Vec<String> {
+    probes
+        .iter()
+        .flatten()
+        .map(|probe| probe.unit.clone())
+        .collect()
+}
+
+fn unknown_fields(probes: &[Option<AppProbe>]) -> Vec<AppField> {
+    probes
+        .iter()
+        .map(|probe| {
+            probe
+                .as_ref()
+                .map_or(AppField::Absent, |_| AppField::Unknown)
+        })
+        .collect()
+}
+
+fn fields_from(
+    details: Vec<UnitDetails>,
+    probes: &[Option<AppProbe>],
+    listeners: &[ListenerProcess],
+) -> Vec<AppField> {
     let mut details = details.into_iter();
     probes
         .iter()
@@ -302,5 +351,44 @@ mod tests {
             units.calls(),
             vec!["details devslot-app-app-1.service devslot-app-app-2.service".to_owned()]
         );
+    }
+
+    #[test]
+    fn should_ask_for_the_extra_unit_in_the_same_call_as_the_apps() {
+        let units = FakeUnits::default();
+
+        let found = statuses(
+            &units,
+            &[Some(probe(None)), None],
+            &[],
+            "devslot-ui.service",
+        );
+
+        assert_eq!(
+            units.calls(),
+            vec!["details devslot-app-app-1.service devslot-ui.service".to_owned()]
+        );
+        assert_eq!(found.apps.len(), 2);
+        assert!(found.extra.is_some());
+    }
+
+    #[test]
+    fn should_ask_systemd_for_the_extra_unit_when_no_instance_has_a_probe() {
+        let units = FakeUnits::default();
+
+        let found = statuses(&units, &[None], &[], "devslot-ui.service");
+
+        assert_eq!(units.calls(), vec!["details devslot-ui.service".to_owned()]);
+        assert_eq!(found.apps, vec![AppField::Absent]);
+    }
+
+    #[test]
+    fn should_give_no_extra_details_and_unknown_apps_when_systemd_cannot_answer() {
+        let units = FakeUnits::default().with_failing_details();
+
+        let found = statuses(&units, &[Some(probe(None))], &[], "devslot-ui.service");
+
+        assert_eq!(found.apps, vec![AppField::Unknown]);
+        assert_eq!(found.extra, None);
     }
 }

@@ -101,6 +101,10 @@ pub enum Check {
     EnvDevslotKeyOutsideBlock,
     /// `[tunneler] host` in the global configuration cannot be used.
     TunnelerHostInvalid,
+    /// `[ui] port` in the global configuration cannot be used.
+    UiPortInvalid,
+    /// `[ui] port` lies inside the range the slots are cut from.
+    UiPortInSlotRange,
 }
 
 /// One problem found in the project.

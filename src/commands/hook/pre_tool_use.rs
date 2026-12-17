@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::command_guard::{is_destructive_ds_command, is_environment_ds_command};
+use super::command_guard::{
+    is_destructive_ds_command, is_environment_ds_command, mentions_loopback_host,
+    mentions_ui_address,
+};
 use super::input::{INPUT_TIMEOUT, read_input_limited};
 use super::write_guard::{GuardOutcome, WRITE_BUDGET, guard_environment, guard_write};
 use crate::cli::exit_code;
@@ -20,15 +23,20 @@ use crate::cli::style::Style;
 use crate::commands::ensure::{EnsureResult, ensure_directory_within};
 use crate::deadline::Deadline;
 use crate::error::ToolError;
+use crate::global_config::GlobalConfig;
+use crate::paths::DevslotPaths;
 use crate::registry::record::InstanceRecord;
+use crate::ui_setting::DEFAULT_UI_PORT;
 
 const HOOK_EVENT_NAME: &str = "PreToolUse";
-pub(super) const DENY_REASON: &str = "Never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance. ds rm, ds prune and ds worktree rm delete data, ds hook is run by Claude Code itself, ds internal by systemd, and other agents work on this machine; ask the user to run it. To remove this session's own worktree, use the ExitWorktree tool with action remove instead. For another worktree, give the user the exact command: ds worktree rm <name> run from the repository (or ds worktree rm <path>), adding --yes when they run it with ! inside Claude Code (no terminal).";
+pub(super) const DENY_REASON: &str = "Never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance. ds rm, ds prune and ds worktree rm delete data, ds hook is run by Claude Code itself, ds internal by systemd, ds ui and its address are the user's interface (never use them, never open them in a browser), and other agents work on this machine; ask the user to run it. To remove this session's own worktree, use the ExitWorktree tool with action remove instead. For another worktree, give the user the exact command: ds worktree rm <name> run from the repository (or ds worktree rm <path>), adding --yes when they run it with ! inside Claude Code (no terminal).";
 /// Claude Code kills the hook after 20 seconds; the work stops before that.
 const HOOK_BUDGET: Duration = Duration::from_secs(15);
 /// A `Write` or `MultiEdit` carries the whole file in its input.
 const MAX_PRE_TOOL_USE_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 const PLAIN_STYLE: Style = Style { color: false };
+const WEB_FETCH_TOOL: &str = "WebFetch";
+const MCP_TOOL_PREFIX: &str = "mcp__";
 
 #[derive(Debug, Deserialize)]
 pub(super) struct PreToolUseInput {
@@ -44,6 +52,16 @@ pub(super) struct PreToolUseInput {
 impl PreToolUseInput {
     fn command(&self) -> Option<&str> {
         self.tool_input.as_ref()?.get("command")?.as_str()
+    }
+
+    fn is_outbound_tool(&self) -> bool {
+        self.tool_name
+            .as_deref()
+            .is_some_and(|name| name == WEB_FETCH_TOOL || name.starts_with(MCP_TOOL_PREFIX))
+    }
+
+    fn serialized_input(&self) -> String {
+        self.tool_input.as_ref().map_or_default(Value::to_string)
     }
 }
 
@@ -76,12 +94,35 @@ fn answer_for(input: &PreToolUseInput, started: Instant) -> Option<String> {
         let deadline = Deadline::starting_at(started, WRITE_BUDGET);
         return decide_write(|| guard_write(input, deadline));
     }
+    if mentions_real_ui_address(input, real_ui_port) {
+        return Some(deny_answer(DENY_REASON));
+    }
+    if input.is_outbound_tool() {
+        return None;
+    }
     let deadline = Deadline::starting_at(started, HOOK_BUDGET);
     decide(
         input,
         || guard_environment(input, deadline),
         |directory| ensure_directory_within(directory, PLAIN_STYLE, Some(deadline)),
     )
+}
+
+/// The port of the user's own web interface, from the global configuration of
+/// this process; the default one when it cannot be read.
+fn real_ui_port() -> u16 {
+    DevslotPaths::from_process()
+        .ok()
+        .and_then(|paths| GlobalConfig::load(&paths.config_file).ok())
+        .map_or(DEFAULT_UI_PORT, |global| global.ui.port())
+}
+
+/// Whether the whole input of the tool, whatever the tool, holds the address of
+/// the user's web interface. The configuration is read only when a loopback
+/// host appears at all.
+fn mentions_real_ui_address(input: &PreToolUseInput, port: impl FnOnce() -> u16) -> bool {
+    let text = input.serialized_input();
+    mentions_loopback_host(&text) && mentions_ui_address(&text, port())
 }
 
 fn decide_write(guard: impl FnOnce() -> GuardOutcome) -> Option<String> {
@@ -407,6 +448,21 @@ mod tests {
     }
 
     #[test]
+    fn should_know_the_outbound_tools_by_name() {
+        let named = |name: &str| PreToolUseInput {
+            tool_name: Some(name.to_owned()),
+            ..input(None)
+        };
+
+        for tool in ["WebFetch", "mcp__claude-in-chrome__navigate"] {
+            assert!(named(tool).is_outbound_tool(), "{tool}");
+        }
+        for tool in ["Bash", "Monitor", "Read", "WebSearch"] {
+            assert!(!named(tool).is_outbound_tool(), "{tool}");
+        }
+    }
+
+    #[test]
     fn should_know_the_write_tools_by_name() {
         let named = |name: &str| PreToolUseInput {
             tool_name: Some(name.to_owned()),
@@ -419,5 +475,72 @@ mod tests {
         for tool in ["Bash", "Read", "Glob"] {
             assert!(!named(tool).is_write_tool(), "{tool}");
         }
+    }
+
+    fn input_of_tool(tool: &str, tool_input: Value) -> PreToolUseInput {
+        PreToolUseInput {
+            cwd: PathBuf::from("/work/app"),
+            tool_name: Some(tool.to_owned()),
+            agent_id: None,
+            tool_input: Some(tool_input),
+        }
+    }
+
+    #[test]
+    fn should_see_the_address_of_the_interface_in_the_input_of_any_tool() {
+        for input in [
+            input_of_tool(
+                "Bash",
+                json!({"command": "curl http://localhost:19999/api/state"}),
+            ),
+            input_of_tool("WebFetch", json!({"url": "http://127.0.0.1:19999/"})),
+            input_of_tool(
+                "mcp__claude-in-chrome__navigate",
+                json!({"url": "http://localhost:19999", "tabId": 1}),
+            ),
+            input_of_tool("Monitor", json!({"command": "curl [::1]:19999"})),
+        ] {
+            assert!(mentions_real_ui_address(&input, || 19999), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn should_leave_other_ports_and_other_hosts_alone() {
+        for input in [
+            input_of_tool("WebFetch", json!({"url": "http://localhost:29999/"})),
+            input_of_tool("WebFetch", json!({"url": "https://example.com:19999/"})),
+            input_of_tool("Bash", json!({"command": "ds ui status"})),
+        ] {
+            assert!(!mentions_real_ui_address(&input, || 19999), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn should_not_read_the_configuration_when_no_loopback_host_is_named() {
+        let input = input_of_tool("Bash", json!({"command": "cargo test"}));
+
+        assert!(!mentions_real_ui_address(&input, || panic!("port read")));
+    }
+
+    #[test]
+    fn should_use_the_configured_port_of_the_interface() {
+        let input = input_of_tool("WebFetch", json!({"url": "http://localhost:20123/"}));
+
+        assert!(mentions_real_ui_address(&input, || 20123));
+        assert!(!mentions_real_ui_address(&input, || 19999));
+    }
+
+    #[test]
+    fn should_deny_ds_ui_start_with_the_deny_reason() {
+        let answer = decide(
+            &input(Some("ds ui start")),
+            || panic!("guard ran"),
+            |_| panic!("ensure ran"),
+        )
+        .unwrap();
+
+        let output = &parsed(&answer)["hookSpecificOutput"];
+        assert_eq!(output["permissionDecision"], "deny");
+        assert_eq!(output["permissionDecisionReason"], DENY_REASON);
     }
 }

@@ -448,3 +448,41 @@ fn should_report_an_error_finding_when_the_tunneler_host_is_invalid() {
             .starts_with("invalid [tunneler] host in ")
     );
 }
+
+fn ui_finding(config: &str, check: &str) -> Option<Value> {
+    let project = Project::from_scenario("template");
+    project
+        .machine()
+        .write_global_config(&format!("{}{config}", support::TEST_SLOTS));
+
+    let run = project.doctor(&["doctor", "--json"]);
+
+    json_of(&run)["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["check"] == check)
+        .cloned()
+}
+
+#[test]
+fn should_report_an_error_finding_when_the_ui_port_is_not_a_port() {
+    let finding = ui_finding("[ui]\nport = 70000\n", "ui_port_invalid").unwrap();
+
+    assert_eq!(finding["level"], "error");
+    assert_eq!(finding["key"], "ui.port");
+}
+
+#[test]
+fn should_report_an_error_finding_when_the_ui_port_lies_inside_the_slot_range() {
+    let finding = ui_finding("[ui]\nport = 14500\n", "ui_port_in_slot_range").unwrap();
+
+    assert_eq!(finding["level"], "error");
+    assert_eq!(finding["key"], "ui.port");
+}
+
+#[test]
+fn should_report_no_ui_finding_when_the_ui_port_is_outside_the_slot_range() {
+    assert!(ui_finding("[ui]\nport = 29999\n", "ui_port_in_slot_range").is_none());
+    assert!(ui_finding("", "ui_port_in_slot_range").is_none());
+}

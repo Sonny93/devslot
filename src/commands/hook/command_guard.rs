@@ -3,6 +3,10 @@
 //! shell command, so it is not a sandbox: a command built at run time gets
 //! through, and a quoted string such as `echo "ds rm"` is denied too.
 
+use std::path::Path;
+
+use crate::paths::{DevslotPaths, PathVariables};
+
 const SEPARATORS: [char; 9] = [';', '&', '|', '(', ')', '{', '}', '\n', '`'];
 const LINE_CONTINUATION: &str = "\\\n";
 const QUOTES: [char; 2] = ['"', '\''];
@@ -12,7 +16,18 @@ const WRAPPERS: [&str; 22] = [
     "builtin",
 ];
 const DESTRUCTIVE_SUBCOMMANDS: [&str; 2] = ["rm", "prune"];
+const UI_SUBCOMMAND: &str = "ui";
+const UI_SERVER_ACTIONS: [&str; 2] = ["start", "stop"];
+const STATE_HOME_ASSIGNMENT: &str = "XDG_STATE_HOME=";
+const CONFIG_HOME_ASSIGNMENT: &str = "XDG_CONFIG_HOME=";
+const LOOPBACK_HOSTS: [&str; 4] = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
+const PARENT_COMPONENT: &str = "..";
 const ENVIRONMENT_SUBCOMMANDS: [&str; 4] = ["up", "run", "reset", "restart"];
+const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+const SYSTEMCTL_PROGRAM: &str = "systemctl";
+const UI_UNIT_NAMES: [&str; 2] = ["devslot-ui", "devslot-ui.service"];
+const ENVIRONMENT_CANCELLING_OPTIONS: [&str; 4] = ["-u", "-i", "-", "--ignore-environment"];
+const UNSET_OPTION_PREFIX: &str = "--unset";
 const PROGRAM_NAME: &str = "ds";
 const PROGRAM_PATH_SUFFIX: &str = "/ds";
 const RUN_SUBCOMMAND: &str = "run";
@@ -26,7 +41,9 @@ const INSTANCE_OPTION_PREFIX: &str = "--instance=";
 const COLOR_OPTION: &str = "--color";
 const COLOR_OPTION_PREFIX: &str = "--color=";
 
-/// Whether `command` runs `ds rm`, `ds prune`, `ds worktree rm`, any
+/// Whether `command` runs `ds rm`, `ds prune`, `ds worktree rm`, `ds ui start`,
+/// `ds ui stop` (unless that very command is given a config folder and a state
+/// folder of its own, see `has_isolated_locations`), any
 /// `ds hook` command, or any `ds` command with `--instance` (Claude Code runs the hooks itself, never through the
 /// Bash tool, so only an agent calling one by hand is blocked): `ds` as a whole word, at the
 /// start of the command or after a separator, a wrapper such as `sudo`,
@@ -36,9 +53,60 @@ const COLOR_OPTION_PREFIX: &str = "--color=";
 /// checked too. A quoted text is also read as a command of its own, so
 /// `bash -c 'ds rm'` is denied.
 pub fn is_destructive_ds_command(command: &str) -> bool {
-    command_segments(command)
-        .iter()
-        .any(|segment| is_destructive_segment(segment))
+    command
+        .replace(LINE_CONTINUATION, " ")
+        .split(is_separator)
+        .any(is_destructive_segment)
+}
+
+/// Whether one segment, or a quoted text inside it read as a command of its
+/// own, is a destructive `ds` command. A quoted text inherits the assignments
+/// written before the program of its segment when that program is a shell
+/// (which runs the text) or `ds` itself (the quotes only protect an argument).
+fn is_destructive_segment(segment: &str) -> bool {
+    let words = words_of(segment);
+    if is_destructive_words(&words, &[]) {
+        return true;
+    }
+    if is_systemctl_on_ui_unit(&words) {
+        return true;
+    }
+    let program_start = program_index(&words).unwrap_or(words.len());
+    let inherited = if words
+        .get(program_start)
+        .is_some_and(|word| is_shell(word) || is_ds_program(word))
+    {
+        &words[..program_start]
+    } else {
+        &[]
+    };
+    segment
+        .split(|character| QUOTES.contains(&character))
+        .any(|quoted| is_destructive_words(&words_of(quoted), inherited))
+}
+
+/// Whether `text` names a loopback host (`localhost`, `127.0.0.1`, `[::1]`,
+/// `0.0.0.0`) and the number `port` as a whole number: `localhost:19999` as well
+/// as `HTTPConnection("localhost", 19999)` or `nc localhost 19999`.
+pub fn mentions_ui_address(text: &str, port: u16) -> bool {
+    let lowered = text.to_lowercase();
+    mentions_loopback_host(&lowered) && contains_whole_number(&lowered, &port.to_string())
+}
+
+fn contains_whole_number(text: &str, number: &str) -> bool {
+    text.match_indices(number).any(|(index, _)| {
+        let before = text[..index].chars().next_back();
+        let after = text[index + number.len()..].chars().next();
+        !before.is_some_and(|character| character.is_ascii_digit())
+            && !after.is_some_and(|character| character.is_ascii_digit())
+    })
+}
+
+/// Whether `text` names a loopback host at all: a cheap test before the
+/// configuration that holds the port is read.
+pub fn mentions_loopback_host(text: &str) -> bool {
+    let lowered = text.to_lowercase();
+    LOOPBACK_HOSTS.iter().any(|host| lowered.contains(host))
 }
 
 /// Whether `command` runs `ds up`, `ds restart`, `ds run` or `ds reset`, found the way
@@ -83,16 +151,12 @@ fn words_of(segment: &str) -> Vec<String> {
     segment.split_whitespace().map(plain_word).collect()
 }
 
-fn is_destructive_segment(segment: &str) -> bool {
-    is_destructive_words(&words_of(segment))
-}
-
 fn subcommands_of_segment(segment: &str) -> Vec<String> {
     subcommands_of_words(&words_of(segment))
 }
 
 fn subcommands_of_words(words: &[String]) -> Vec<String> {
-    let Some(start) = program_index(words) else {
+    let Some(start) = ds_program_index(words) else {
         return Vec::new();
     };
     if !is_ds_program(&words[start]) {
@@ -124,8 +188,8 @@ fn plain_word(word: &str) -> String {
     unquoted.trim_start_matches('\\').to_owned()
 }
 
-fn is_destructive_words(words: &[String]) -> bool {
-    let Some(start) = program_index(words) else {
+fn is_destructive_words(words: &[String], inherited_assignments: &[String]) -> bool {
+    let Some(start) = ds_program_index(words) else {
         return false;
     };
     if !is_ds_program(&words[start]) {
@@ -134,14 +198,109 @@ fn is_destructive_words(words: &[String]) -> bool {
     if has_instance_option(&words[start + 1..]) {
         return true;
     }
+    let assignments: Vec<String> = inherited_assignments
+        .iter()
+        .chain(&words[..start])
+        .cloned()
+        .collect();
     let mut rest = words[start + 1..].iter().map(String::as_str);
     match subcommand_of(&mut rest) {
         Some(subcommand) if DESTRUCTIVE_SUBCOMMANDS.contains(&subcommand) => true,
         Some(HOOK_SUBCOMMAND | INTERNAL_SUBCOMMAND) => true,
         Some(WORKTREE_SUBCOMMAND) => subcommand_of(&mut rest) == Some(WORKTREE_REMOVE_ACTION),
-        Some(RUN_SUBCOMMAND) => is_destructive_words(&nested_command(rest)),
+        Some(UI_SUBCOMMAND) => {
+            !has_isolated_locations(&assignments) && is_ui_server_action(&mut rest)
+        }
+        Some(RUN_SUBCOMMAND) => is_destructive_words(&nested_command(rest), &assignments),
         _ => false,
     }
+}
+
+fn is_shell(word: &str) -> bool {
+    SHELLS.contains(&word.rsplit('/').next().unwrap_or(word))
+}
+
+/// Whether the words run `systemctl` on the unit of the real server, which
+/// would stop the user's interface the way `ds ui stop` does.
+fn is_systemctl_on_ui_unit(words: &[String]) -> bool {
+    words
+        .iter()
+        .position(|word| word.rsplit('/').next() == Some(SYSTEMCTL_PROGRAM))
+        .is_some_and(|start| {
+            words[start + 1..]
+                .iter()
+                .any(|word| UI_UNIT_NAMES.contains(&word.as_str()))
+        })
+}
+
+fn is_ui_server_action<'a>(words: &mut impl Iterator<Item = &'a str>) -> bool {
+    subcommand_of(words).is_some_and(|action| UI_SERVER_ACTIONS.contains(&action))
+}
+
+/// Whether the assignments written before one `ds` command (`NAME=value`
+/// words ahead of the program, `env` arguments included) send devslot to a
+/// config folder and a state folder of its own: both `XDG_CONFIG_HOME` and
+/// `XDG_STATE_HOME` assigned, every time, to an absolute path with no `..`
+/// that differs from the default one. An `export` or a bare assignment on a
+/// line of its own does not count: the next command is judged alone. A server
+/// started that way has its own unit, so it never is the user's interface.
+fn has_isolated_locations(assignments: &[String]) -> bool {
+    if assignments.iter().any(|word| cancels_environment(word)) {
+        return false;
+    }
+    let words = assignments;
+    let states = assigned_values(words, STATE_HOME_ASSIGNMENT);
+    let configs = assigned_values(words, CONFIG_HOME_ASSIGNMENT);
+    !states.is_empty()
+        && !configs.is_empty()
+        && states
+            .iter()
+            .all(|state| configs.iter().all(|config| is_isolated_pair(state, config)))
+}
+
+/// Whether an option of `env` or of a wrapper removes a variable of the
+/// environment the command is given.
+fn cancels_environment(word: &str) -> bool {
+    ENVIRONMENT_CANCELLING_OPTIONS.contains(&word) || word.starts_with(UNSET_OPTION_PREFIX)
+}
+
+fn assigned_values<'a>(words: &'a [String], assignment: &str) -> Vec<&'a str> {
+    words
+        .iter()
+        .filter_map(|word| word.strip_prefix(assignment))
+        .collect()
+}
+
+fn is_isolated_pair(state_home: &str, config_home: &str) -> bool {
+    if !is_plain_absolute_path(state_home) || !is_plain_absolute_path(config_home) {
+        return false;
+    }
+    let home = std::env::var_os("HOME");
+    let defaults = DevslotPaths::from_variables(&PathVariables {
+        config_home: None,
+        state_home: None,
+        home: home.clone(),
+    });
+    let assigned = DevslotPaths::from_variables(&PathVariables {
+        config_home: Some(config_home.into()),
+        state_home: Some(state_home.into()),
+        home,
+    });
+    match (defaults, assigned) {
+        (Ok(defaults), Ok(assigned)) => {
+            assigned.state_directory() != defaults.state_directory()
+                && assigned.config_file != defaults.config_file
+        }
+        _ => false,
+    }
+}
+
+fn is_plain_absolute_path(value: &str) -> bool {
+    let path = Path::new(value);
+    path.is_absolute()
+        && path
+            .components()
+            .all(|component| component.as_os_str() != PARENT_COMPONENT)
 }
 
 /// Whether the arguments of a `ds` command, up to a `--`, name `--instance`:
@@ -162,6 +321,23 @@ fn is_instance_option(word: &str) -> bool {
         .collect();
     let plain = unescaped.trim_start_matches('$');
     plain == INSTANCE_OPTION || plain.starts_with(INSTANCE_OPTION_PREFIX)
+}
+
+/// The index of the `ds` program: the program found by [`program_index`], or,
+/// after a wrapper whose option takes a value (`env -u NAME`, `timeout -s
+/// KILL 5`, `sudo -u user`), the first word that names `ds`.
+fn ds_program_index(words: &[String]) -> Option<usize> {
+    let start = program_index(words)?;
+    let has_wrapper = words[..start]
+        .iter()
+        .any(|word| WRAPPERS.contains(&word.as_str()));
+    if is_ds_program(&words[start]) || !has_wrapper {
+        return Some(start);
+    }
+    words[start..]
+        .iter()
+        .position(|word| is_ds_program(word))
+        .map_or(Some(start), |offset| Some(start + offset))
 }
 
 fn program_index(words: &[String]) -> Option<usize> {
@@ -435,6 +611,176 @@ mod tests {
             "echo ds",
         ] {
             assert!(!is_environment_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_deny_starting_and_stopping_the_web_interface_server() {
+        for command in [
+            "ds ui start",
+            "ds ui stop",
+            "ds --color never ui start",
+            "cd /tmp && ds ui stop",
+            "timeout 5 ds ui start",
+            "ds run -- ds ui start",
+            "bash -c 'ds ui stop'",
+            "ds ui \\\n  start",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_allow_reading_the_state_of_the_web_interface() {
+        for command in ["ds ui status", "ds ui", "ds ui --help", "ds ls"] {
+            assert!(!is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_allow_starting_the_server_when_config_and_state_folders_are_isolated() {
+        for command in [
+            "XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME=/tmp/box/config ds ui start",
+            "ds run -- true; XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME=/tmp/box/config ds ui start",
+            "env XDG_CONFIG_HOME='/tmp/box/config' XDG_STATE_HOME=\"/tmp/box/state\" ds ui stop",
+        ] {
+            assert!(!is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_judge_the_isolation_of_each_ds_command_alone() {
+        for command in [
+            "XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME=/tmp/box/config ds ui start && ds ui stop",
+            "XDG_STATE_HOME=/tmp/s; XDG_CONFIG_HOME=/tmp/c; ds ui start",
+            "export XDG_STATE_HOME=/tmp/s; export XDG_CONFIG_HOME=/tmp/c; ds ui start",
+            "echo XDG_STATE_HOME=/tmp/s XDG_CONFIG_HOME=/tmp/c; ds ui start",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_not_hand_the_assignments_to_a_shell_that_only_reads_a_pipe() {
+        for command in [
+            "XDG_STATE_HOME=/tmp/s XDG_CONFIG_HOME=/tmp/c echo 'ds ui stop' | sh",
+            "XDG_STATE_HOME=/tmp/s XDG_CONFIG_HOME=/tmp/c printf '%s' 'ds ui stop' | bash",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_hand_the_assignments_to_a_shell_that_runs_the_quoted_text() {
+        let command = "XDG_STATE_HOME=/tmp/s XDG_CONFIG_HOME=/tmp/c bash -c 'ds ui start'";
+
+        assert!(!is_destructive_ds_command(command));
+    }
+
+    #[test]
+    fn should_find_ds_after_a_wrapper_option_that_takes_a_value() {
+        for command in [
+            "env -u FOO ds ui start",
+            "timeout -s KILL 5 ds ui start",
+            "timeout -s KILL 5 ds rm",
+            "sudo -u me ds ui start",
+            "XDG_STATE_HOME=/tmp/a XDG_CONFIG_HOME=/tmp/b env -u XDG_STATE_HOME ds ui stop",
+            "XDG_STATE_HOME=/tmp/a XDG_CONFIG_HOME=/tmp/b ds run -- env -u XDG_STATE_HOME ds ui start",
+            "XDG_STATE_HOME=/tmp/a XDG_CONFIG_HOME=/tmp/b bash -c 'env -u XDG_STATE_HOME ds ui start'",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_deny_systemctl_on_the_unit_of_the_real_server() {
+        for command in [
+            "systemctl --user stop devslot-ui",
+            "systemctl --user restart devslot-ui.service",
+            "sudo systemctl --user kill devslot-ui.service",
+            "timeout -s KILL 5 systemctl --user stop devslot-ui.service",
+        ] {
+            assert!(is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_allow_systemctl_on_other_units() {
+        for command in [
+            "systemctl --user status devslot-ui-4dcbd01f.service",
+            "systemctl --user stop devslot-app-x.service",
+            "systemctl --user list-units",
+        ] {
+            assert!(!is_destructive_ds_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_keep_the_isolation_of_a_command_that_ds_run_starts() {
+        let command =
+            "XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME=/tmp/box/config ds run -- ds ui start";
+
+        assert!(!is_destructive_ds_command(command));
+    }
+
+    #[test]
+    fn should_deny_starting_the_server_when_one_folder_stays_the_default_or_cannot_be_read() {
+        let home = std::env::var("HOME").unwrap();
+        for command in [
+            "XDG_STATE_HOME=/tmp/box/state ds ui start".to_owned(),
+            "XDG_CONFIG_HOME=/tmp/box/config ds ui start".to_owned(),
+            format!(
+                "XDG_STATE_HOME={home}/.local/state XDG_CONFIG_HOME=/tmp/box/config ds ui start"
+            ),
+            format!("XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME={home}/.config ds ui start"),
+            "XDG_STATE_HOME=$HOME/.local/state XDG_CONFIG_HOME=/tmp/box/config ds ui start"
+                .to_owned(),
+            "XDG_STATE_HOME=~/.local/state XDG_CONFIG_HOME=/tmp/box/config ds ui start".to_owned(),
+            "XDG_STATE_HOME=/tmp/../x XDG_CONFIG_HOME=/tmp/box/config ds ui start".to_owned(),
+            "XDG_STATE_HOME=relative XDG_CONFIG_HOME=/tmp/box/config ds ui start".to_owned(),
+            format!(
+                "XDG_STATE_HOME=/tmp/box/state XDG_CONFIG_HOME=/tmp/box/config XDG_STATE_HOME={home}/.local/state ds ui start"
+            ),
+        ] {
+            assert!(is_destructive_ds_command(&command), "{command}");
+        }
+    }
+
+    #[test]
+    fn should_find_the_address_of_the_interface_whatever_the_loopback_spelling() {
+        for text in [
+            "curl http://localhost:19999/api/state",
+            "curl -s 127.0.0.1:19999",
+            "open http://[::1]:19999/",
+            "wget 0.0.0.0:19999",
+            "curl http://LOCALHOST:19999",
+            "{\"url\":\"http://localhost:19999\"}",
+        ] {
+            assert!(mentions_ui_address(text, 19999), "{text}");
+        }
+    }
+
+    #[test]
+    fn should_find_the_address_of_the_interface_when_host_and_port_are_apart() {
+        for text in [
+            "python3 -c 'http.client.HTTPConnection(\"localhost\",19999)'",
+            "printf 'GET /' | nc localhost 19999",
+            "socat - TCP:127.0.0.1,19999",
+        ] {
+            assert!(mentions_ui_address(text, 19999), "{text}");
+        }
+    }
+
+    #[test]
+    fn should_not_take_another_port_or_a_longer_number_for_the_interface() {
+        for text in [
+            "curl http://localhost:29999",
+            "curl http://localhost:199990",
+            "curl http://localhost:1999",
+            "curl http://example.com:19999",
+            "19999",
+        ] {
+            assert!(!mentions_ui_address(text, 19999), "{text}");
         }
     }
 }

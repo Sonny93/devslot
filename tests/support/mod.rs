@@ -118,6 +118,11 @@ impl Machine {
         let _ = std::fs::remove_file(self.docker_log_path());
     }
 
+    /// A path in the scratch folder of the machine, where nothing exists yet.
+    pub fn scratch_path(&self, name: &str) -> PathBuf {
+        self.scratch.path().join(name)
+    }
+
     /// Writes a file the fake docker can be pointed at, returns its path.
     pub fn write_scratch(&self, name: &str, content: &str) -> PathBuf {
         let path = self.scratch.path().join(name);
@@ -451,7 +456,8 @@ impl Project {
         run
     }
 
-    fn command(&self, arguments: &[&str], environment: &[(&str, &str)]) -> Command {
+    /// The `ds` command of this project with the pretend machine's environment, not yet run.
+    pub fn command(&self, arguments: &[&str], environment: &[(&str, &str)]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ds"));
         command
             .args(arguments)

@@ -9,8 +9,8 @@ use super::exit_code::{
     describe_env_exit_codes, describe_exit_codes, describe_hook_exit_codes,
     describe_info_exit_codes, describe_logs_exit_codes, describe_ls_exit_codes,
     describe_prune_exit_codes, describe_reset_exit_codes, describe_restart_exit_codes,
-    describe_rm_exit_codes, describe_run_exit_codes, describe_up_exit_codes,
-    describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
+    describe_rm_exit_codes, describe_run_exit_codes, describe_ui_exit_codes,
+    describe_up_exit_codes, describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
 };
 use super::style::ColorChoice;
 
@@ -96,6 +96,10 @@ fn ls_help() -> String {
     help_with(&describe_ls_exit_codes(), &[DOCKER_HELP, XDG_HELP])
 }
 
+fn ui_help() -> String {
+    help_with(&describe_ui_exit_codes(), &[DOCKER_HELP, XDG_HELP])
+}
+
 fn hook_help() -> String {
     help_with(&describe_hook_exit_codes(), &[DOCKER_HELP, XDG_HELP])
 }
@@ -171,6 +175,9 @@ pub enum Command {
     /// Run a command devslot starts for itself (called by systemd, not by hand)
     #[command(hide = true)]
     Internal(InternalArguments),
+    /// Start, stop or look at the local web interface of this machine
+    #[command(after_help = ui_help())]
+    Ui(UiArguments),
     /// Register this checkout if needed and run a command with the instance environment
     #[command(after_help = run_help())]
     Run(RunArguments),
@@ -299,6 +306,25 @@ pub struct LogsArguments {
     pub lines: Option<u32>,
 }
 
+/// The arguments of `ds ui`.
+#[derive(Debug, Args)]
+pub struct UiArguments {
+    /// What to do with the web interface
+    #[command(subcommand)]
+    pub action: UiAction,
+}
+
+/// What `ds ui` does.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum UiAction {
+    /// Start the local server of the web interface and print its address
+    Start,
+    /// Stop the server (the actions it started keep running)
+    Stop,
+    /// Say whether the server runs, where, and what its actions do
+    Status,
+}
+
 /// The arguments of `ds internal`.
 #[derive(Debug, Args)]
 pub struct InternalArguments {
@@ -314,6 +340,17 @@ pub enum InternalAction {
     LaunchApp {
         /// The name of the instance
         instance: String,
+    },
+    /// Serve the web interface on the loopback address (run by its systemd unit)
+    UiServe,
+    /// Run one action of the web interface for an instance and keep its result
+    UiAction {
+        /// The label of the action, such as `start` or `stop-all`
+        action: String,
+        /// The name of the instance
+        instance: String,
+        /// The digest a removal was confirmed with
+        digest: Option<String>,
     },
 }
 

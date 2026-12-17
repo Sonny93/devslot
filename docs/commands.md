@@ -13,6 +13,7 @@ Reference of the `ds` commands. `ds <command> --help` lists the options and the 
 | `ds env [--format sh\|json]` | Prints the environment of the instance. |
 | `ds info [--json]` | Shows the name, slot, host, ports, URLs and services state of this checkout's instance. With `--json`, `host` is the instance's `DEVSLOT_HOST`, and `app_url` is present when `[web] port` names a managed port. With `[tunneler] host` set in the global config, the text has an "Open from your computer (Tunneler)" section and `--json` has `tunneler` (`command` and `url`, the short `tunneler://ds/<host>/<hash>` form when the hash of the name is unique), absent otherwise; see [Configuration](configuration.md#open-an-instance-from-your-computer-tunneler). |
 | `ds ls [--json]` | Lists every instance of the machine with its host, ports (a port forced in `devslot.local.toml` shows its forced value, read from that file of each instance alone), whether its services run and the state of its app (`APP` column: `-` without a `run` key), then the worktrees Claude Code asked to remove that are still there, with the reason. On a narrow terminal the PATH column wraps: `--json` gives the same list without it. |
+| `ds ui start\|stop\|status` | Starts, stops and reports the local web interface server. See [The web interface](#the-web-interface). |
 | `ds ensure` | Registers the checkout and writes its block without starting anything (what the hook runs). A registered checkout is read from the registry only, unless the files port discovery reads (the dev compose file and its overrides, `devslot.toml`, `devslot.local.toml`, `.env.example`) changed since its last registration, or `[env]` refers to a variable the registry does not have yet: the registration is then refreshed, with a compose probe, so a port the project gained is allocated before `ds up`. A refresh that changes nothing in `.env` is silent; a refused one is reported once and the block is still rewritten from the registry. Does nothing in a main checkout covered by the worktree guard. |
 | `ds reset [service]` | Deletes the data of the instance, or of one service, and starts the services again. |
 | `ds rm [--yes]` | Deletes the instance's data, removes the block and opts the checkout out. |
@@ -61,3 +62,23 @@ Refusals print `ds: error: <reason>` on stderr and exit 1. Then, unless `[land] 
 - **Linger.** Without `loginctl enable-linger <user>`, the user manager, and the app with it, stops when the last session of the user ends: `ds up` warns when linger is off.
 
 Exit codes: 0 success, 1 a refusal or an error in the project, 2 the tool itself failed or invalid usage, 4 no instance has the name given to `--instance`, 5 a port of the instance is used by another program (`ds up`, `ds restart`), 6 the app failed to start (`ds up`, `ds restart`), 7 no systemd user manager (`ds up`, `ds restart`). `ds run` exits with the code of the command it runs (126 when it cannot be executed, 127 when it is not found). `--help` of each command lists its codes; `ds --help` also lists the global `--color` option and the environment variables ds reads (`NO_COLOR`, `DEVSLOT_DOCKER`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`). `ds ls --json` and `ds info --json` are versioned contracts; both give each instance a `host`.
+
+## The web interface
+
+`ds ui start` starts a server in the user unit `devslot-ui.service`, waits like `ds up` until the port listens, and prints the address (`http://localhost:19999`, `[ui] port` changes the port) and, with `[tunneler] host` set, the Tunneler command that opens it from your computer. It exits 0, 2 when the unit could not start or did not listen within 3 s, 5 when another program uses the port, 7 without a systemd user manager. When the server already runs it says so and exits 0; when it was started by another build of `ds` or with other folders, it also prints `ds ui stop && ds ui start` and restarts nothing. `ds ui stop` stops the unit and exits 0 even when nothing ran: the actions already started keep running. `ds ui status` prints `state: running|stopped|unknown`, the URL and the actions in progress or last finished.
+
+The server answers only the user that runs it, on `127.0.0.1`, with no authentication: reach it from another computer through an SSH tunnel to the loopback port. `ds ls --json` carries `ui` (`state`, `port`, `url`) and the `ui` capability. The rules are in [Business rules](rules.md#the-web-interface) and the decisions in [decisions](decisions.md).
+
+**Trying a build without touching the real server.** A sandbox needs its own folders and port, set on the command line of `ds ui start` itself (the hook refuses the command otherwise, and also any command that names the real port):
+
+```sh
+mkdir -p /tmp/ds-ui/config/devslot /tmp/ds-ui/state
+printf '[ui]\nport = 29999\n' > /tmp/ds-ui/config/devslot/config.toml
+XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/ds ui start
+curl -H 'X-Devslot-UI: 1' http://localhost:29999/api/state
+XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/ds ui stop
+```
+
+`ds ui start` refuses (exit 1) a state folder that is not the default one when its `[ui] port` is the port of the real server, so a sandbox never takes the user's port.
+
+The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one. It still uses the user's systemd manager and, unless `DEVSLOT_DOCKER` points elsewhere, the real Docker, but its registry is empty.

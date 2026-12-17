@@ -46,6 +46,11 @@ impl TunnelerHost {
         check_segment(value, MAX_HOST_LENGTH)?;
         Ok(Self(value.to_owned()))
     }
+
+    /// The alias as written.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The command and the link that open an instance through Tunneler, in the

@@ -544,11 +544,20 @@ mod tests {
         }
     }
 
+    fn stopped_ui() -> crate::report::UiReport {
+        crate::report::UiReport {
+            state: Some(crate::report::UiState::Stopped),
+            port: 19999,
+            url: "http://localhost:19999".to_owned(),
+        }
+    }
+
     #[test]
     fn should_render_the_table_the_ports_and_the_opted_out_paths_when_listing() {
         let report = ListReport {
             version: 1,
             capabilities: Vec::new(),
+            ui: stopped_ui(),
             shared: Vec::new(),
             instances: vec![listed("app-3f2a", Some(true)), listed("web-9b1c", None)],
         };
@@ -606,6 +615,7 @@ mod tests {
         let report = ListReport {
             version: 1,
             capabilities: Vec::new(),
+            ui: stopped_ui(),
             shared: Vec::new(),
             instances: Vec::new(),
         };
@@ -621,6 +631,7 @@ mod tests {
         let report = ListReport {
             version: 1,
             capabilities: Vec::new(),
+            ui: stopped_ui(),
             shared: Vec::new(),
             instances: vec![listed("app-3f2a", Some(false))],
         };

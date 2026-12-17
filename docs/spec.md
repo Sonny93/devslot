@@ -28,7 +28,7 @@ Goals:
 
 Recommended syntax in dev compose files: `127.0.0.1:${DB_PORT:-5432}:5432`. With the default value, the compose file still works on its own.
 
-Out of scope: services shared between instances, a resident supervisor (devslot starts the app in a systemd unit and stops it, nothing more), named URLs through a proxy (a host per instance, `<name>.localhost`, exists since 2026-11-18, opt-in through `[web] port`: see [decisions](decisions.md)), remapping of hardcoded ports, Windows and macOS (the code stays portable, but nothing is tested on them).
+Out of scope: services shared between instances, a resident supervisor (devslot starts the app in a systemd unit and stops it, nothing more; the only resident part is the optional web interface server, `ds ui start`), named URLs through a proxy (a host per instance, `<name>.localhost`, exists since 2026-11-18, opt-in through `[web] port`: see [decisions](decisions.md)), remapping of hardcoded ports, Windows and macOS (the code stays portable, but nothing is tested on them).
 
 ## Concepts
 
@@ -256,6 +256,9 @@ require_exclude = []           # wins over require
 
 [tunneler]
 host = "vega"                  # SSH alias of this server on your computer; absent means off
+
+[ui]
+port = 19999                   # port of the web interface server (127.0.0.1), outside the slot range
 ```
 
 `[env]` keys match `[A-Za-z_][A-Za-z0-9_]*`, values are strings or integers, and `${NAME}` is replaced by an instance variable (an unknown name is an error; `${DEVSLOT_HOST}` is the instance's host). Reserved names and a denylist of names that make programs run code are refused. The committed `devslot.toml` may only set keys already declared in `.env` or `.env.example`; a managed port may be forced only in `devslot.local.toml`. `ds info` shows where the compose file choice comes from: `devslot.toml`, `devslot.local.toml` or `detected`.
@@ -269,7 +272,8 @@ host = "vega"                  # SSH alias of this server on your computer; abse
 ```json
 {
   "version": 1,
-  "capabilities": ["app", "instance", "logs", "restart", "sessions"],
+  "capabilities": ["app", "instance", "logs", "restart", "sessions", "ui"],
+  "ui": { "state": "running", "port": 19999, "url": "http://localhost:19999" },
   "shared": [],
   "instances": [
     {
@@ -297,7 +301,7 @@ host = "vega"                  # SSH alias of this server on your computer; abse
 
 `shared` is an array of objects, always empty in v1; a client ignores keys it does not know. `project` is the raw repository name (the folder name outside git): the same for every worktree of a repository and not unique across repositories, so a client must not key on it. `worktree` is `true` for a linked git worktree, `false` for the main checkout or outside git, and `null` when the entry predates the field. Both are stored in the registry at registration, so `ds ls` runs no git. `app_url` is the one of `ds info --json`, `null` without `[web] port`. `services_running` is `null` when Docker could not tell. Only web ports have a `url`. `port` is the effective port: the one allocated in the slot, or the value `devslot.local.toml` forces for that variable when it is canonical (1 to 65535, no sign or leading zero). `"forced": true` marks a forced port, absent otherwise; it lies outside the slot `range` and may be shared with another instance, so a consumer must not key on the port alone. `ds ls` reads only the `devslot.local.toml` of each instance, and lists the allocated ports when that file is missing or malformed.
 
-`capabilities` lists what this `ds` offers (`app`: the `app` field and the background app; `instance`: `--instance <name>` on `up`, `down`, `restart` and `logs`; `logs`; `restart`; `sessions`: the `sessions` and `other_listeners` fields); a client ignores the ones it does not know. `branch` is the short branch name from `HEAD` (a linked worktree is followed through its `.git` file), `null` when detached, unreadable or outside git; devslot reads regular files of at most 1 KiB and never runs `git` for it. `app` is omitted when the checkout has no `run` key, and `null` when systemd could not answer within 2 s. Otherwise `state` is `running`, `starting` (the unit is active and, with `[web] port`, nothing of it listens on the web port yet), `stopping`, `stopped` (inactive, or a unit systemd does not hold, as after a reboot) or `failed`; `since` is the RFC 3339 UTC date of the last state change (`null` when the unit is not loaded); `memory_bytes` is present for `running`, `starting` and `stopping`; `failure` (`exit-code`, `signal`, `oom-kill`, `timeout`, `core-dump`, `other`) only for `failed`, with `exit_status` for `exit-code`. `sessions` lists at most 20 live Claude Code sessions in the checkout as `{id, title}` (`null` when unknown), from the worktree leases, the records the `SessionStart` hook writes and the `claude` processes whose working directory is in the checkout; `title` is the name given with `--name` or `/rename` as it was when the session started, so an empty list proves nothing about the worktree being free. `other_listeners` lists at most 20 processes of the same user, `{port, pid, comm}`, that listen on a port of the instance without belonging to its app unit. `ds ls` asks systemd once for all the units and reads `/proc` once for all the instances.
+`capabilities` lists what this `ds` offers (`app`: the `app` field and the background app; `instance`: `--instance <name>` on `up`, `down`, `restart` and `logs`; `logs`; `restart`; `sessions`: the `sessions` and `other_listeners` fields; `ui`: the root `ui` key, `state` being `running`, `stopped`, or `null` when systemd could not answer); a client ignores the ones it does not know. `branch` is the short branch name from `HEAD` (a linked worktree is followed through its `.git` file), `null` when detached, unreadable or outside git; devslot reads regular files of at most 1 KiB and never runs `git` for it. `app` is omitted when the checkout has no `run` key, and `null` when systemd could not answer within 2 s. Otherwise `state` is `running`, `starting` (the unit is active and, with `[web] port`, nothing of it listens on the web port yet), `stopping`, `stopped` (inactive, or a unit systemd does not hold, as after a reboot) or `failed`; `since` is the RFC 3339 UTC date of the last state change (`null` when the unit is not loaded); `memory_bytes` is present for `running`, `starting` and `stopping`; `failure` (`exit-code`, `signal`, `oom-kill`, `timeout`, `core-dump`, `other`) only for `failed`, with `exit_status` for `exit-code`. `sessions` lists at most 20 live Claude Code sessions in the checkout as `{id, title}` (`null` when unknown), from the worktree leases, the records the `SessionStart` hook writes and the `claude` processes whose working directory is in the checkout; `title` is the name given with `--name` or `/rename` as it was when the session started, so an empty list proves nothing about the worktree being free. `other_listeners` lists at most 20 processes of the same user, `{port, pid, comm}`, that listen on a port of the instance without belonging to its app unit. `ds ls` asks systemd once for all the units and reads `/proc` once for all the instances.
 
 `ds info --json` of a registered checkout has `version`, `registered: true`, `name`, `project` and `worktree` (as in `ds ls --json`), `path`, `slot`, `host`, `app_url` (`http://<host>:<port>` when `[web] port` names a managed web port, `null` otherwise), `range` (`[first, last]`), `compose_file`, `compose_file_origin`, `ports` (same shape as above), `services` (`running`, `stopped`, `none` or `unknown`) and, only when `[tunneler] host` is valid in the global config, `tunneler` (`{"command": "tunneler devslot <host> <instance>", "url": "tunneler://ds/<host>/<hash>"}`; `url` is `tunneler://devslot/<host>/<instance>`, both segments percent-encoded, when the hash is not unique in the registry or the name has none, see [Configuration](configuration.md#open-an-instance-from-your-computer-tunneler)). `ds ls --json` has no `tunneler`. An unregistered checkout gives `version`, `registered: false`, `path` and `opted_out`.
 
@@ -317,6 +321,7 @@ A single Rust binary named `ds` (crate `devslot`), edition 2024, clippy pedantic
 | Lock | `flock` on `registry.lock`, through the standard library |
 | Processes and ports (Unix) | `rustix`: process scan, pidfd signals, port binding |
 | Launching the app | A transient systemd user unit (`systemd-run --user`) that runs `ds internal launch-app`, which `exec`s `/bin/sh -c <run>`; `systemctl --user`, `journalctl --user` and the cgroup tree of the unit for the rest |
+| Web interface | `httparse` (a parser only) with a bounded accept loop of its own: `tiny_http` has no bound on a header line, no read timeout and no connection cap; a thread per connection, every route a fixed `ds` subprocess. See [decisions](decisions.md) |
 | Docker | Calls to the `docker compose` command, no SDK; `DEVSLOT_DOCKER` names another program |
 
 Tests: unit tests next to the code, and integration tests in `tests/` with a fake `docker` (a script designated by `DEVSLOT_DOCKER`) so CI does not depend on a real daemon.

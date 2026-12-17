@@ -12,6 +12,7 @@
 # $SYSTEMD_FAKE_START_STATE (default `active`) is the state of a unit systemd-run starts.
 # $SYSTEMD_FAKE_STOP_FAILS (when set) makes `systemctl stop` fail.
 # $SYSTEMD_FAKE_JOURNAL (a file) is what journalctl prints.
+# `systemctl show --timestamp=unix ... <unit>...` prints one block per unit, as the listing does.
 
 state="${SYSTEMD_FAKE_STATE:?}"
 mkdir -p "$state"
@@ -55,6 +56,24 @@ case "$verb" in
     show)
         if [ "$2" = "--property=Version" ]; then
             echo "Version=257"
+            exit 0
+        fi
+        if [ "$2" = "--timestamp=unix" ]; then
+            shift 2
+            for argument in "$@"; do
+                case "$argument" in
+                    --*) continue ;;
+                esac
+                current="$(unit_state "$argument")"
+                echo "Id=$argument"
+                if [ -z "$current" ]; then
+                    printf 'LoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\n\n'
+                elif [ "$current" = "failed" ]; then
+                    printf 'LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=1\n\n'
+                else
+                    printf 'LoadState=loaded\nActiveState=active\nSubState=running\nResult=success\nStateChangeTimestamp=@1765856000.000000\n\n'
+                fi
+            done
             exit 0
         fi
         current="$(unit_state "$2")"

@@ -124,6 +124,28 @@ pub enum InfoReport {
     Unregistered(UnregisteredInfo),
 }
 
+/// Whether the server of the web interface runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UiState {
+    /// The unit of the server is active.
+    Running,
+    /// There is no unit, or it ended.
+    Stopped,
+}
+
+/// The `ui` key of `ds ls --json`: where the web interface is, and whether its
+/// server runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UiReport {
+    /// `None` (`null`) when systemd could not be asked.
+    pub state: Option<UiState>,
+    /// The port of the interface.
+    pub port: u16,
+    /// Its address.
+    pub url: String,
+}
+
 /// A service shared between instances. v1 has none, so no value exists; a
 /// later version adds objects to the `shared` array, and a client ignores the
 /// keys it does not know.
@@ -135,8 +157,8 @@ pub enum SharedService {}
 /// `ds up` starts the app in the background; `"logs"`: `ds logs`; `"restart"`:
 /// `ds restart`; `"instance"`: `--instance <name>` of `ds up`, `ds down`,
 /// `ds restart` and `ds logs`; `"sessions"`: the `sessions` and
-/// `other_listeners` fields.
-pub const CAPABILITIES: [&str; 5] = ["app", "instance", "logs", "restart", "sessions"];
+/// `other_listeners` fields; `"ui"`: the `ui` field, and `ds ui`.
+pub const CAPABILITIES: [&str; 6] = ["app", "instance", "logs", "restart", "sessions", "ui"];
 
 /// Where the app of an instance is, as systemd tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -303,6 +325,8 @@ pub struct ListReport {
     pub version: u8,
     /// What this `ds` offers a client; see [`CAPABILITIES`].
     pub capabilities: Vec<&'static str>,
+    /// The web interface of this machine.
+    pub ui: UiReport,
     /// Services shared between instances: always empty in v1.
     pub shared: Vec<SharedService>,
     /// Every instance of the machine.

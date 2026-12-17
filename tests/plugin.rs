@@ -76,7 +76,10 @@ fn should_hook_the_four_events_with_their_timeouts() {
     assert_eq!(timeout_of("WorktreeRemove"), 180);
     assert_eq!(timeout_of("PreToolUse"), 20);
     assert_eq!(timeout_of("SessionStart"), 10);
-    assert_eq!(hooks["hooks"]["PreToolUse"][0]["matcher"], "Bash|Monitor");
+    assert_eq!(
+        hooks["hooks"]["PreToolUse"][0]["matcher"],
+        "Bash|Monitor|WebFetch|mcp__.*"
+    );
 }
 
 #[test]

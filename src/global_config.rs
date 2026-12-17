@@ -1,6 +1,6 @@
 //! The global configuration, `config.toml` in the devslot config folder.
 //!
-//! Only `[slots]`, `[auto]`, `[write]`, `[worktrees]`, `[app]` and `[tunneler]` are modeled; other
+//! Only `[slots]`, `[auto]`, `[write]`, `[worktrees]`, `[app]`, `[tunneler]` and `[ui]` are modeled; other
 //! keys and tables are accepted and ignored.
 
 use std::io;
@@ -17,6 +17,7 @@ use crate::project::bounded_read::{BoundedRead, Unreadable, read_bounded};
 use crate::project_config::ProjectConfig;
 use crate::require_scope::RequireScope;
 use crate::tunneler::{TunnelerHost, TunnelerSetting};
+use crate::ui_setting::UiSetting;
 
 /// The largest slot size a configuration may ask for.
 pub const MAX_SLOT_SIZE: u16 = 100;
@@ -84,6 +85,7 @@ struct RawGlobalConfig {
     #[serde(default)]
     app: RawApp,
     tunneler: Option<RawTunneler>,
+    ui: Option<RawUi>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -91,6 +93,25 @@ struct RawApp {
     path: Option<Vec<String>>,
     memory_max: Option<String>,
     memory_max_total: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RawUi {
+    Table(RawUiTable),
+    Other(IgnoredAny),
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawUiTable {
+    port: Option<RawUiPort>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RawUiPort {
+    Number(i64),
+    Other(IgnoredAny),
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,6 +187,11 @@ impl SlotGeometry {
         (u32::from(self.last_port) - u32::from(self.first_port) + 1) / u32::from(self.size)
     }
 
+    /// Whether `port` lies in the range the slots are cut from.
+    pub fn contains_port(self, port: u16) -> bool {
+        (self.first_port..=self.last_port).contains(&port)
+    }
+
     /// The ports of slot `slot`; `None` past the last slot.
     pub fn range_of(self, slot: u32) -> Option<PortRange> {
         if slot >= self.slot_count() {
@@ -198,6 +224,8 @@ pub struct GlobalConfig {
     pub app: AppSetting,
     /// `[tunneler] host`, read leniently: a bad value never fails the load.
     pub tunneler: TunnelerSetting,
+    /// `[ui] port`, read leniently: a bad value never fails the load.
+    pub ui: UiSetting,
 }
 
 /// `[app]`: the `PATH` and the memory ceilings of the apps devslot runs.
@@ -233,6 +261,7 @@ impl Default for GlobalConfig {
             require: RequireScope::default(),
             app: AppSetting::default(),
             tunneler: TunnelerSetting::NotSet,
+            ui: UiSetting::NotSet,
         }
     }
 }
@@ -300,6 +329,7 @@ impl GlobalConfig {
             require,
             app: app_from(raw.app, home).map_err(invalid)?,
             tunneler: tunneler_from(raw.tunneler),
+            ui: ui_from(raw.ui),
         })
     }
 
@@ -410,6 +440,25 @@ fn tunneler_from(raw: Option<RawTunneler>) -> TunnelerSetting {
             Ok(host) => TunnelerSetting::Host(host),
             Err(reason) => TunnelerSetting::Invalid { reason },
         },
+    }
+}
+
+fn ui_from(raw: Option<RawUi>) -> UiSetting {
+    let table = match raw {
+        None => return UiSetting::NotSet,
+        Some(RawUi::Table(table)) => table,
+        Some(RawUi::Other(_)) => {
+            return UiSetting::Invalid {
+                reason: "[ui] must be a table, not a single value".to_owned(),
+            };
+        }
+    };
+    match table.port {
+        None => UiSetting::NotSet,
+        Some(RawUiPort::Other(_)) => UiSetting::Invalid {
+            reason: "must be an integer".to_owned(),
+        },
+        Some(RawUiPort::Number(number)) => UiSetting::from_integer(number),
     }
 }
 

@@ -12,6 +12,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 - `--instance <name>` on `ds up`, `ds down`, `ds restart` and `ds logs`: act on a registered instance from any folder, for remote clients. Exit 4 for an unknown name, 5 for a port used by another program. The hook refuses `--instance` from agents; `ds ls --json` lists `"instance"` in `capabilities`.
 
+- `ds ui start`, `ds ui stop` and `ds ui status`: a local web interface server, started on demand in its own systemd user unit and listening on `127.0.0.1` only (port 19999, `[ui] port` in the global config). It runs a fixed set of `ds` commands through a small API and serves a page shell. `ds ls --json` gains a `ui` key and the `"ui"` capability; `ds doctor` checks `[ui] port`. The hook keeps agents away from it.
+
 ### Changed
 
 - **Breaking:** `ds up` and `ds restart` exit 5 instead of 1 when a port of the instance is used by another program.

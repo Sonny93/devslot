@@ -25,7 +25,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Monitor",
+        "matcher": "Bash|Monitor|WebFetch|mcp__.*",
         "hooks": [
           {
             "type": "command",

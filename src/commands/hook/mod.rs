@@ -52,6 +52,7 @@ mod agent_rules_tests {
     const TUNNELER_COMMAND: &str = "tunneler";
     const DISCARD_FLAG: &str = "discard_changes";
     const INSTANCE_OPTION: &str = "--instance";
+    const UI_COMMAND: &str = "ds ui";
 
     fn readme_rules() -> &'static str {
         let from_heading = README
@@ -123,6 +124,15 @@ mod agent_rules_tests {
                 ("DENY_REASON", DENY_REASON),
             ],
             &[INSTANCE_OPTION],
+        ));
+        problems.extend(missing(
+            &[
+                ("SKILL.md", SKILL),
+                ("the README rules for agents", readme_rules()),
+                ("GUIDANCE", GUIDANCE),
+                ("DENY_REASON", DENY_REASON),
+            ],
+            &[UI_COMMAND],
         ));
 
         assert_eq!(problems, Vec::<String>::new());

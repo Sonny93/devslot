@@ -657,11 +657,137 @@ fn should_deny_the_command_when_it_runs_ds_rm_ds_prune_ds_worktree_rm_or_a_hook(
         assert_eq!(output["permissionDecision"], "deny", "{command}");
         assert_eq!(
             output["permissionDecisionReason"],
-            "Never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance. ds rm, ds prune and ds worktree rm delete data, ds hook is run by Claude Code itself, ds internal by systemd, and other agents work on this machine; ask the user to run it. To remove this session's own worktree, use the ExitWorktree tool with action remove instead. For another worktree, give the user the exact command: ds worktree rm <name> run from the repository (or ds worktree rm <path>), adding --yes when they run it with ! inside Claude Code (no terminal).",
+            "Never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance. ds rm, ds prune and ds worktree rm delete data, ds hook is run by Claude Code itself, ds internal by systemd, ds ui and its address are the user's interface (never use them, never open them in a browser), and other agents work on this machine; ask the user to run it. To remove this session's own worktree, use the ExitWorktree tool with action remove instead. For another worktree, give the user the exact command: ds worktree rm <name> run from the repository (or ds worktree rm <path>), adding --yes when they run it with ! inside Claude Code (no terminal).",
             "{command}"
         );
     }
     assert!(!project.machine().registry_path().exists());
+}
+
+fn tool_use(project: &Project, tool_name: &str, tool_input: &Value) -> Run {
+    let fields = json!({
+        "cwd": project.path(),
+        "tool_name": tool_name,
+        "tool_input": tool_input,
+    });
+    project.run_hook("pre-tool-use", &input_for("PreToolUse", &fields), &[])
+}
+
+fn is_denied(run: &Run) -> bool {
+    run.stdout.contains("\"permissionDecision\":\"deny\"")
+}
+
+#[test]
+fn should_deny_ds_ui_start_and_stop_when_the_command_does_not_isolate_the_folders() {
+    let project = git_project();
+    for command in [
+        "ds ui start",
+        "ds ui stop",
+        "cd x && ds ui start",
+        "XDG_STATE_HOME=/tmp/sandbox-state ds ui start",
+        "XDG_CONFIG_HOME=/tmp/sandbox-config ds ui start",
+        "XDG_STATE_HOME=/tmp/sandbox-state XDG_CONFIG_HOME=../config ds ui start",
+    ] {
+        let run = pre_tool_use(&project, Some(command), &[]);
+
+        assert_eq!(run.status, 0, "{command}: {}", run.stderr);
+        assert!(is_denied(&run), "{command}: {}", run.stdout);
+    }
+}
+
+#[test]
+fn should_allow_ds_ui_status_and_the_sandboxed_start_when_both_folders_are_isolated() {
+    let project = git_project();
+    for command in [
+        "ds ui status",
+        "XDG_STATE_HOME=/tmp/sandbox-state XDG_CONFIG_HOME=/tmp/sandbox-config ds ui start",
+        "env XDG_CONFIG_HOME=/tmp/sandbox-config XDG_STATE_HOME=/tmp/sandbox-state ds ui stop",
+    ] {
+        let run = pre_tool_use(&project, Some(command), &[]);
+
+        assert_eq!(run.status, 0, "{command}: {}", run.stderr);
+        assert!(!is_denied(&run), "{command}: {}", run.stdout);
+    }
+}
+
+#[test]
+fn should_deny_a_tool_that_names_the_address_of_the_real_interface() {
+    let project = git_project();
+    for (tool_name, tool_input) in [
+        (
+            "Bash",
+            json!({"command": "curl -H 'X-Devslot-UI: 1' http://localhost:19999/api/state"}),
+        ),
+        ("Bash", json!({"command": "grep -r 127.0.0.1:19999 ."})),
+        (
+            "WebFetch",
+            json!({"url": "http://localhost:19999/", "prompt": "read it"}),
+        ),
+        (
+            "Monitor",
+            json!({"command": "curl http://[::1]:19999/api/state"}),
+        ),
+        (
+            "mcp__claude-in-chrome__navigate",
+            json!({"url": "http://127.0.0.1:19999", "tabId": 1}),
+        ),
+    ] {
+        let run = tool_use(&project, tool_name, &tool_input);
+
+        assert_eq!(run.status, 0, "{tool_name}: {}", run.stderr);
+        assert!(is_denied(&run), "{tool_name}: {}", run.stdout);
+    }
+}
+
+#[test]
+fn should_allow_a_tool_that_names_another_port_or_a_longer_number() {
+    let project = git_project();
+    for (tool_name, tool_input) in [
+        (
+            "Bash",
+            json!({"command": "curl http://localhost:29999/api/state"}),
+        ),
+        ("Bash", json!({"command": "curl http://localhost:199990/"})),
+        (
+            "WebFetch",
+            json!({"url": "http://localhost:3000/", "prompt": "read it"}),
+        ),
+        (
+            "mcp__claude-in-chrome__navigate",
+            json!({"url": "https://example.com:19999", "tabId": 1}),
+        ),
+    ] {
+        let run = tool_use(&project, tool_name, &tool_input);
+
+        assert_eq!(run.status, 0, "{tool_name}: {}", run.stderr);
+        assert!(!is_denied(&run), "{tool_name}: {}", run.stdout);
+    }
+}
+
+#[test]
+fn should_deny_the_address_of_the_port_set_in_the_global_config() {
+    let project = git_project();
+    project
+        .machine()
+        .write_global_config(&format!("{TEST_SLOTS}[ui]\nport = 24680\n"));
+
+    let on_configured_port = tool_use(
+        &project,
+        "WebFetch",
+        &json!({"url": "http://localhost:24680/", "prompt": "read it"}),
+    );
+    let on_default_port = tool_use(
+        &project,
+        "WebFetch",
+        &json!({"url": "http://localhost:19999/", "prompt": "read it"}),
+    );
+
+    assert!(
+        is_denied(&on_configured_port),
+        "{}",
+        on_configured_port.stdout
+    );
+    assert!(!is_denied(&on_default_port), "{}", on_default_port.stdout);
 }
 
 #[test]
@@ -782,7 +908,7 @@ fn should_print_the_info_and_the_guidance_when_the_checkout_is_registered() {
     assert!(run.stdout.contains("Services:      run ds info to check\n"));
     assert!(run.stdout.contains("DB_PORT"));
     assert!(run.stdout.ends_with(
-        "Use ds info --json for ports and URLs (open app_url when it has one; when you give the user a URL of this instance, also give the tunneler command and link that ds info --json gives, when it has them: they open the instance from the user's computer); ds up starts the services, then the app in the background as a systemd unit, and returns (it waits for the web port, up to 60 s: give Bash an explicit timeout of 240000 ms; exit 6 means the app failed to start and the last log lines follow); ds up --no-run starts the services only; ds logs reads the output of the app (-f follows, -n sets the lines); ds restart applies a change of devslot.toml, .env or [env]; leave the environment running when you hand the work back for review; ds reset resets the data; ds down stops the app and the services, including processes started earlier; devslot never changes the project: when the app hardcodes a port or a URL or needs several processes, the project declares it in devslot.toml (run, [ports] extra, [env], [web] port), ds doctor says what to change, and you never run on the default ports instead; a service's own CLI runs with ds run -- docker compose -f <dev compose> exec <service> <cli>; never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance; never run ds rm, ds prune, ds worktree rm or delete containers or volumes by hand. When the devslot worktree guard is on, enter a worktree with the EnterWorktree tool before writing code or starting an environment, and run ds worktree land only after the user's explicit go-ahead (the \"ok, livre\" of the delivery, or /devslot:finish): it fast-forwards the base, then pushes it (never forced, and you never push the base yourself) and deletes the branch of the worktree on the remote when that is safe; fast-forward only: when the base moved, git rebase it in the worktree, resolve, commit, run ds worktree land again; once the user gave that go-ahead, close the task without asking anything about the worktree or the conversation: run ds worktree land with an explicit Bash timeout of 180000 ms, read the line that starts with land: and the exit code (no line, or an unreadable one: keep the worktree); only when the exit code is 0 and the line says base=pushed or base=no-remote, leave with ExitWorktree, action remove and discard_changes true (removing it also stops the app and deletes the instance's containers and volumes, so no ds down first); base=disabled ([land] push = false): keep the worktree, push the branch (git push origin <branch>, never the base) and report that the branch is pushed and a pull request is to open; exit 3: keep the worktree and report the reason in the line (for ambiguous-remote, give git config remote.pushDefault <name>), never force; end with a report readable alone: what moved on the base, how many commits of the base outside the branch were pushed too when the land output says so, then either that the worktree and branches are deleted and the user can close the conversation, or what remains and why; the user can also type /devslot:finish, which is the go-ahead. To remove this session's worktree when the user asks, leave it with the ExitWorktree tool, action remove and discard_changes true, never keep followed by a removal command; if it says the worktree was kept, ds ls says why.\n"
+        "Use ds info --json for ports and URLs (open app_url when it has one; when you give the user a URL of this instance, also give the tunneler command and link that ds info --json gives, when it has them: they open the instance from the user's computer); ds up starts the services, then the app in the background as a systemd unit, and returns (it waits for the web port, up to 60 s: give Bash an explicit timeout of 240000 ms; exit 6 means the app failed to start and the last log lines follow); ds up --no-run starts the services only; ds logs reads the output of the app (-f follows, -n sets the lines); ds restart applies a change of devslot.toml, .env or [env]; leave the environment running when you hand the work back for review; ds reset resets the data; ds down stops the app and the services, including processes started earlier; devslot never changes the project: when the app hardcodes a port or a URL or needs several processes, the project declares it in devslot.toml (run, [ports] extra, [env], [web] port), ds doctor says what to change, and you never run on the default ports instead; a service's own CLI runs with ds run -- docker compose -f <dev compose> exec <service> <cli>; never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance; never use ds ui or its address, and never open it in a browser: it is the user's interface; never run ds rm, ds prune, ds worktree rm or delete containers or volumes by hand. When the devslot worktree guard is on, enter a worktree with the EnterWorktree tool before writing code or starting an environment, and run ds worktree land only after the user's explicit go-ahead (the \"ok, livre\" of the delivery, or /devslot:finish): it fast-forwards the base, then pushes it (never forced, and you never push the base yourself) and deletes the branch of the worktree on the remote when that is safe; fast-forward only: when the base moved, git rebase it in the worktree, resolve, commit, run ds worktree land again; once the user gave that go-ahead, close the task without asking anything about the worktree or the conversation: run ds worktree land with an explicit Bash timeout of 180000 ms, read the line that starts with land: and the exit code (no line, or an unreadable one: keep the worktree); only when the exit code is 0 and the line says base=pushed or base=no-remote, leave with ExitWorktree, action remove and discard_changes true (removing it also stops the app and deletes the instance's containers and volumes, so no ds down first); base=disabled ([land] push = false): keep the worktree, push the branch (git push origin <branch>, never the base) and report that the branch is pushed and a pull request is to open; exit 3: keep the worktree and report the reason in the line (for ambiguous-remote, give git config remote.pushDefault <name>), never force; end with a report readable alone: what moved on the base, how many commits of the base outside the branch were pushed too when the land output says so, then either that the worktree and branches are deleted and the user can close the conversation, or what remains and why; the user can also type /devslot:finish, which is the go-ahead. To remove this session's worktree when the user asks, leave it with the ExitWorktree tool, action remove and discard_changes true, never keep followed by a removal command; if it says the worktree was kept, ds ls says why.\n"
     ));
     assert_eq!(project.machine().docker_log(), Vec::<String>::new());
 }

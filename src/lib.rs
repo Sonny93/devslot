@@ -57,6 +57,9 @@ pub mod shell_quote;
 #[cfg(test)]
 pub(crate) mod test_executable;
 pub mod tunneler;
+pub mod ui_server;
+pub mod ui_setting;
+pub mod ui_unit;
 pub mod worktree_guard;
 pub mod worktree_identity;
 pub mod worktree_lock;
@@ -82,6 +85,7 @@ use commands::reset::run_reset;
 use commands::restart::run_restart;
 use commands::rm::run_rm;
 use commands::run::run_command;
+use commands::ui::run_ui;
 use commands::up::run_up;
 use commands::worktree_land::run_worktree_land;
 use commands::worktree_rm::run_worktree_rm;
@@ -115,6 +119,7 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Reset(arguments) => run_reset(arguments.service.as_deref()),
         Command::Rm(arguments) => run_rm(arguments.yes.into()),
         Command::Run(arguments) => run_command(&arguments.command, cli.color),
+        Command::Ui(arguments) => run_ui(arguments.action),
         Command::Up(arguments) => run_up(cli.color, arguments),
         Command::Worktree(arguments) => match &arguments.action {
             WorktreeAction::Land(land) => run_worktree_land(land),

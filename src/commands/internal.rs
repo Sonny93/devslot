@@ -11,7 +11,9 @@ use crate::cli::args::InternalAction;
 use crate::cli::exit_code;
 use crate::commands::launch::exec_shell_script;
 use crate::commands::machine::{Machine, load_instance_context};
+use crate::commands::ui::serve::run_ui_serve;
 use crate::error::ToolError;
+use crate::ui_server::wrapper::run_ui_action;
 
 const OWN_CGROUP_FILE: &str = "/proc/self/cgroup";
 const NOT_IN_UNIT_MESSAGE: &str =
@@ -21,6 +23,12 @@ const NOT_IN_UNIT_MESSAGE: &str =
 pub fn run_internal(action: &InternalAction) -> Result<u8, ToolError> {
     match action {
         InternalAction::LaunchApp { instance } => launch_app(instance),
+        InternalAction::UiServe => run_ui_serve(),
+        InternalAction::UiAction {
+            action,
+            instance,
+            digest,
+        } => run_ui_action(action, instance, digest.as_deref()),
     }
 }
 

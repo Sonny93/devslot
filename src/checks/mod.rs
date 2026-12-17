@@ -10,6 +10,7 @@ pub mod local_host;
 pub mod session;
 pub mod slot;
 pub mod tunneler;
+pub mod ui;
 pub mod vite;
 pub mod vite_ports;
 pub mod web_port;

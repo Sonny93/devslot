@@ -103,6 +103,15 @@ An invalid value never breaks anything else: `ds info` prints an error on stderr
 
 One alias serves every computer, so each of them must name the server the same way in its SSH config. The long link needs a version of Tunneler that has the `devslot` command, the short link Tunneler 0.8.0 or later.
 
+## Web interface port
+
+`[ui] port` in the global config is the port of the web interface server (`ds ui start`), 19999 by default, on `127.0.0.1` only. It must be a port from 1024 to 65535 outside the range of the slots, or an instance could be given it: `ds doctor` reports an error (`ui_port_invalid`, `ui_port_in_slot_range`) and the server uses the default port while the value is invalid. Restart the server (`ds ui stop && ds ui start`) after changing it.
+
+```toml
+[ui]
+port = 19999
+```
+
 ## Worktree guard
 
 `[worktrees] require` lists the path globs (same syntax as `[auto] include`, `~` allowed) of the checkouts the worktree guard covers; `require_exclude` removes some of them. Unlike `[auto]`, an empty `require` covers nothing: the guard is off until you name what it covers. An invalid glob is a configuration error that names the key (`[worktrees] require` or `[worktrees] require_exclude`). What the guard does is in [Worktrees](worktrees.md#worktree-guard).

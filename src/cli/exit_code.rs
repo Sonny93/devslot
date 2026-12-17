@@ -210,6 +210,29 @@ pub fn describe_ls_exit_codes() -> String {
     ])
 }
 
+/// The exit codes in the form `ds ui --help` shows them.
+pub fn describe_ui_exit_codes() -> String {
+    format_codes(&[
+        (
+            SUCCESS,
+            "the server was started, was already running, or was stopped (also when it was not running); status printed",
+        ),
+        (USAGE, "invalid usage"),
+        (
+            PORT_BUSY,
+            "start: another program listens on the port of the interface",
+        ),
+        (
+            NO_SERVICE_MANAGER,
+            "start: the systemd user manager cannot be reached from this process",
+        ),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed (unreadable configuration or state folder)",
+        ),
+    ])
+}
+
 /// The exit codes in the form `ds hook --help` shows them.
 pub fn describe_hook_exit_codes() -> String {
     format_codes(&[

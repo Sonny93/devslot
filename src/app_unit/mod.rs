@@ -19,7 +19,7 @@ use thiserror::Error;
 pub use cgroup::{SYSTEM_CGROUP_ROOT, belongs_to_unit, kill_unit_by_cgroup};
 pub use fingerprint::{fingerprint_of, forget_fingerprint, read_fingerprint, record_fingerprint};
 pub use path::{PathSources, mise_data_directory_from_environment};
-pub use systemd::{JOURNALCTL_VARIABLE, SystemdUserManager, program_from};
+pub use systemd::{JOURNALCTL_VARIABLE, SYSTEMD_RUN_VARIABLE, SystemdUserManager, program_from};
 
 /// The slice that holds every app unit, so one memory ceiling covers them all.
 pub const SLICE: &str = "devslot.slice";
@@ -101,6 +101,20 @@ pub struct UnitSpec {
     /// (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`), when the caller set them: the
     /// user manager does not know them.
     pub registry_locations: Vec<(String, String)>,
+}
+
+/// What starts a service that belongs to devslot itself and not to an app: it
+/// sits outside the app slice, so the memory ceilings of the apps never apply to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceSpec {
+    /// The name of the unit.
+    pub unit: String,
+    /// What the unit is, for `systemctl status`.
+    pub description: String,
+    /// The program and its arguments.
+    pub command: Vec<String>,
+    /// The variables the program needs, name and value.
+    pub environment: Vec<(String, String)>,
 }
 
 /// Where a unit is in its life.

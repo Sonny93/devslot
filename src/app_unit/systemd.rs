@@ -8,8 +8,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::{
-    ActiveState, SLICE, StartOutcome, UnitDetails, UnitError, UnitManager, UnitSpec, UnitState,
-    is_app_unit,
+    ActiveState, SLICE, ServiceSpec, StartOutcome, UnitDetails, UnitError, UnitManager, UnitSpec,
+    UnitState, is_app_unit,
 };
 use crate::process::{CaptureFailure, CapturedOutput, capture_with_timeout};
 
@@ -86,6 +86,38 @@ impl SystemdUserManager {
             command.env(RUNTIME_DIRECTORY_VARIABLE, directory);
         }
         command
+    }
+
+    /// Starts `spec` as a transient service outside the app slice, with no
+    /// restart and no start at boot.
+    pub fn start_service(&self, spec: &ServiceSpec) -> Result<StartOutcome, UnitError> {
+        let mut command = Self::command(program_from(SYSTEMD_RUN_VARIABLE, SYSTEMD_RUN));
+        command
+            .arg(USER_FLAG)
+            .args(["--quiet", "--collect"])
+            .arg(format!("--unit={}", spec.unit))
+            .arg(format!("--description={}", spec.description))
+            .arg("--property=Type=exec")
+            .arg("--property=Restart=no")
+            .arg("--property=KillMode=control-group")
+            .arg(format!("--property=TimeoutStopSec={STOP_TIMEOUT_SECONDS}"))
+            .arg("--property=WorkingDirectory=/");
+        for (name, value) in &spec.environment {
+            command.arg(format!("--setenv={name}={value}"));
+        }
+        command.arg("--").args(&spec.command);
+        let output = Self::run_within(SYSTEMD_RUN, command, START_TIMEOUT)?;
+        if output.status.success() {
+            return Ok(StartOutcome::Started);
+        }
+        let message = first_line_of(&output.stderr);
+        if message.contains(ALREADY_LOADED_MESSAGE) {
+            return Ok(StartOutcome::AlreadyLoaded);
+        }
+        Err(UnitError::Command {
+            program: SYSTEMD_RUN,
+            message,
+        })
     }
 
     fn systemctl(arguments: &[&str]) -> Command {

@@ -20,9 +20,20 @@
 ## The app
 
 - The app belongs to the instance, not to the session that started it: it survives the session, and `ds up` from another session finds it running.
-- devslot is never resident: the app runs in a systemd user unit, and nothing of devslot stays running once `ds up` returned.
+- Once `ds up` returned, nothing of devslot stays running but the optional web interface server (see below): the app runs in its own systemd user unit.
 - The tool versions of the app are those of the project's `mise.toml`, through the mise shims, whoever launched it: the `PATH` of the caller never reaches the app.
 - The memory ceiling of an app comes from the global config or `devslot.local.toml`, never from `devslot.toml`.
 - A removal refused because the worktree is in use never stops the app.
 - No app outlives its registry entry: `ds rm`, `ds prune` and a worktree removal stop the unit before they forget the instance, and keep the entry when they cannot.
 - A repo works the same with or without devslot: the `run` key is a plain shell command that runs by hand too.
+
+## The web interface
+
+- The server starts only with `ds ui start` (never at boot, never from a hook) and stops with `ds ui stop`, which exits 0 when nothing runs. It runs in the user unit `devslot-ui.service` (`devslot-ui-<8 hex digits of the state folder hash>.service` when the state folder is not the default one), outside `devslot.slice`.
+- It listens on `127.0.0.1` only, on `[ui] port` (19999 by default). A port used by another program exits 5 and starts nothing. `ds doctor` reports a `[ui] port` that is invalid or inside the slot range.
+- Every route runs one fixed `ds` command. Only an instance name (`[a-z0-9][a-z0-9_-]{0,254}`, checked on the raw path) and a digest reach a command line, the name as one element `--instance=<name>`; the working folder is `/` and standard input `/dev/null`.
+- Every `/api/*` request must carry a local `Host`, the header `X-Devslot-UI: 1`, the same `Origin` as the `Host` on a POST, no `Sec-Fetch-Site` other than `same-origin` or `none`, and come from a connection of the same user. There is no CORS, cookie, token or query string.
+- One action at a time per instance (409 `instance_busy`), at most 4 commands at once and 16 connections (429 `busy`), a request of 8 KiB at most without a body, read within 10 s.
+- An action runs in its own transient scope `devslot-ui-action-<instance>`, not in the unit of the server: `ds ui stop` or a crash of the server never interrupts it, and its result stays in `ui/actions/` of the state folder for the next `ds ui start` or `ds ui status`.
+- A server whose binary was replaced on disk refuses actions with 503 `outdated` until `ds ui stop && ds ui start`; `ds ui start` on a server started by another build or with other folders says so and restarts nothing.
+- Agents never use `ds ui` or its address: the `PreToolUse` hook refuses `ds ui start` and `ds ui stop` (except with both `XDG_STATE_HOME` and `XDG_CONFIG_HOME` set to other absolute folders, the sandbox of the commands page) and any tool input that names a loopback host with the real port.

@@ -17,3 +17,4 @@ Rust CLI `ds`: per-checkout port slots and compose projects, plus a Claude Code 
 ## Gotchas
 
 - The installed PreToolUse hook denies any Bash command whose text contains `ds rm`, `ds prune`, `ds worktree rm` or `ds hook`, quoted or not: search with a pattern such as `ds.rm`, and run those commands through the test suite rather than by hand.
+- The hook also refuses any command or tool input that names `localhost`, `127.0.0.1`, `[::1]` or `0.0.0.0` followed by the `[ui] port` of the real config (19999 by default), and `ds ui start` or `ds ui stop` without both `XDG_STATE_HOME` and `XDG_CONFIG_HOME` assigned to other absolute folders: `grep localhost:19999` is refused too. Try the web interface in the sandbox of `docs/commands.md` (port 29999), never with the real server.
