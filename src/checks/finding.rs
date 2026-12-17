@@ -105,6 +105,8 @@ pub enum Check {
     UiPortInvalid,
     /// `[ui] port` lies inside the range the slots are cut from.
     UiPortInSlotRange,
+    /// A service that could run on a shared server, or why it cannot.
+    SharedCandidate,
 }
 
 /// One problem found in the project.

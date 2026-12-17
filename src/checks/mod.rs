@@ -8,6 +8,7 @@ pub mod forced_port_shared;
 pub mod isolation;
 pub mod local_host;
 pub mod session;
+pub mod shared_candidate;
 pub mod slot;
 pub mod tunneler;
 pub mod ui;

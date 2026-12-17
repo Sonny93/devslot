@@ -9,6 +9,7 @@ use crate::checks::forced_port_shared::{
     OtherForcing, OwnForcedPort, SharedForcingInput, check_forced_port_shared,
 };
 use crate::checks::session::{SessionRoot, check_session_root};
+use crate::checks::shared_candidate::check_shared_candidates;
 use crate::checks::slot::{SlotCheckInput, check_slot_geometry};
 use crate::checks::tunneler::check_tunneler;
 use crate::checks::ui::check_ui;
@@ -126,6 +127,9 @@ pub fn run_doctor(
     findings.extend(forced_port_findings(checkout, &analysis, registry));
     findings.extend(check_vite(&checkout.root, &analysis.vite, &analysis.ports));
     findings.extend(slot_check.and_then(check_slot_geometry));
+    findings.extend(check_shared_candidates(
+        analysis.shared_candidates.as_deref().unwrap_or_default(),
+    ));
     findings.extend(check_session_root(session_root));
     findings.extend(check_web_port(
         analysis.config.web_port.as_deref(),

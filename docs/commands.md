@@ -92,3 +92,15 @@ XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/d
 `ds ui start` refuses (exit 1) a state folder that is not the default one when its `[ui] port` is the port of the real server, so a sandbox never takes the user's port.
 
 The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one. It still uses the user's systemd manager and, unless `DEVSLOT_DOCKER` points elsewhere, the real Docker, but its registry is empty.
+
+## Shared servers
+
+A Postgres service that qualifies (see [Shared services](rules.md#shared-services)) runs on one server per image and per machine, with a database and a role for each instance. `ds up` and `ds run` create them, and say so once on the first activation: the app sees an empty database, and the volume of the compose service stays until you reset or remove the instance.
+
+**`ds psql [<service>]`.** Opens `psql` on the database of the instance, as its own role. The service is optional when the instance has one database on a shared server. It exits 1 when the checkout is not registered or has no such database.
+
+**`ds shared restart <server>`.** Restarts the container of the server (the name is the one `ds ls` lists) and waits until it accepts connections. For the user: the `PreToolUse` hook refuses `ds shared` to agents.
+
+**`ds shared reset <server> [--yes]`.** Names the instances that use the server, asks for confirmation (a terminal, or `--yes`), then recreates the empty database of each. Other servers and the databases of other projects are not touched.
+
+`ds env`, `ds info` and `ds ls` give the server port and the database name; the role and the passwords are never printed. They live in files of mode 0600 under the state folder of devslot.
