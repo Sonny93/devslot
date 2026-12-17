@@ -364,6 +364,7 @@ mod tests {
     fn assignment(name: &str) -> SharedAssignment {
         SharedAssignment {
             server: "devslot-postgres-18".to_owned(),
+            port: 20001,
             database: name.to_owned(),
             role: format!("ds_{name}"),
             is_created: false,

@@ -103,6 +103,7 @@ fn read_assignment(fields: &dyn TableLike) -> Option<SharedAssignment> {
     let role = text("role").filter(|name| is_valid_identifier(name))?;
     Some(SharedAssignment {
         server: server.to_owned(),
+        port: fields.get("server_port").and_then(read_port)?,
         database: database.to_owned(),
         role: role.to_owned(),
         is_created: fields
@@ -136,6 +137,7 @@ fn use_fields(shared: &SharedUse) -> InlineTable {
     fields.insert("active", shared.is_active.into());
     if let Some(assignment) = &shared.assignment {
         fields.insert("server", assignment.server.as_str().into());
+        fields.insert("server_port", i64::from(assignment.port).into());
         fields.insert("database", assignment.database.as_str().into());
         fields.insert("role", assignment.role.as_str().into());
         fields.insert("created", assignment.is_created.into());

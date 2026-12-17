@@ -7,6 +7,7 @@ pub mod docker;
 pub mod error;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod merge;
 pub mod model;
 pub mod names;
 pub mod secrets;

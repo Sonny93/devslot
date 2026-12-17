@@ -25,6 +25,8 @@ use crate::registry::record::{
     CheckoutOrigin, InstanceRecord, RegisteredService, Registry, RegistryChange,
 };
 use crate::registry::store::{LockedRegistry, RegistryStore};
+use crate::shared::candidate::SharedCandidate;
+use crate::shared::merge::merge_uses;
 
 /// The longest a command under a deadline waits for the registry lock.
 pub const DEADLINE_LOCK_CAP: Duration = Duration::from_secs(3);
@@ -269,12 +271,15 @@ fn register_locked(
     }
     let existing = locked.registry().find(root).cloned();
     let record = match allocate(pending, locked.registry(), existing.as_ref()) {
-        Ok(record) => with_services(
-            with_origin(
-                with_web_port(record, &pending.analysis.config),
-                &pending.origin,
+        Ok(record) => with_shared(
+            with_services(
+                with_origin(
+                    with_web_port(record, &pending.analysis.config),
+                    &pending.origin,
+                ),
+                pending.analysis.dev_services(),
             ),
-            pending.analysis.dev_services(),
+            pending.analysis.shared_candidates.as_deref(),
         ),
         Err(error) => return Ok(Allocated::NoRoom(error)),
     };
@@ -334,6 +339,15 @@ fn with_services(
 ) -> InstanceRecord {
     InstanceRecord {
         services: services.or(record.services),
+        ..record
+    }
+}
+
+/// Stores the services a shared server could replace, with the assignment each
+/// already had.
+fn with_shared(record: InstanceRecord, candidates: Option<&[SharedCandidate]>) -> InstanceRecord {
+    InstanceRecord {
+        shared: merge_uses(&record.shared, candidates),
         ..record
     }
 }

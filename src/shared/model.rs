@@ -66,6 +66,9 @@ pub struct SharedServerRecord {
 pub struct SharedAssignment {
     /// The server.
     pub server: String,
+    /// The port the server listens on, copied from the server so that the
+    /// environment of the instance is built from the instance alone.
+    pub port: u16,
     /// The database of the app.
     pub database: String,
     /// The role that owns it. Never printed.

@@ -23,6 +23,7 @@ use crate::project::vite::{ViteDetection, detect_vite};
 use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
 use crate::registry::record::RegisteredService;
 use crate::service_images::services_of;
+use crate::shared::candidate::{CandidateInput, SharedCandidate, find_candidates};
 use crate::shell_quote::shell_quote;
 
 /// The `.env` file read at the checkout root.
@@ -139,6 +140,9 @@ pub struct CheckoutAnalysis {
     pub ports: Vec<ManagedPort>,
     /// Whether git tracks `devslot.local.toml`.
     pub is_local_config_tracked: bool,
+    /// The services of the dev compose a shared server could replace, with
+    /// their verdicts; `None` when Docker could not read the dev compose.
+    pub shared_candidates: Option<Vec<SharedCandidate>>,
 }
 
 impl CheckoutAnalysis {
@@ -181,6 +185,9 @@ impl CheckoutAnalysis {
             vite: &vite,
             dev_compose: dev_file.zip(dev_probe),
         });
+        let shared_candidates = dev_file.zip(dev_probe).map(|(file, probed)| {
+            shared_candidates_of(checkout, compose, &config, &ports, file, probed)
+        });
         Ok(Self {
             config,
             env_files,
@@ -189,6 +196,7 @@ impl CheckoutAnalysis {
             probed_files,
             ports,
             is_local_config_tracked,
+            shared_candidates,
         })
     }
 
@@ -303,6 +311,30 @@ pub fn selection_findings(selection: &DevComposeSelection) -> Option<Finding> {
             "no compose file found at the checkout root: the compose checks are skipped",
         )),
     }
+}
+
+fn shared_candidates_of(
+    checkout: &Checkout,
+    compose: &dyn ComposeCli,
+    config: &ProjectConfig,
+    ports: &[ManagedPort],
+    dev_file: &str,
+    probed: &ProbedCompose,
+) -> Vec<SharedCandidate> {
+    let managed_variables: Vec<String> = ports.iter().map(|port| port.variable.clone()).collect();
+    let files = files_to_probe(
+        &checkout.root,
+        dev_file,
+        Some(dev_file),
+        &existing_overrides(&checkout.root),
+    );
+    let input = CandidateInput {
+        probed,
+        root: &checkout.root,
+        managed_variables: &managed_variables,
+        is_enabled: config.is_shared_enabled(),
+    };
+    find_candidates(&input, &|| compose.raw_config_json(&files).ok())
 }
 
 fn files_to_probe(
