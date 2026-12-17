@@ -739,3 +739,32 @@ fn should_only_show_the_preview_with_dry_run_without_json() {
     assert!(path.exists());
     assert_eq!(sandbox.main.machine().docker_log(), Vec::<String>::new());
 }
+
+#[test]
+fn should_refuse_an_instance_whose_folder_is_now_a_symlink_to_another_instance() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let neighbour = sandbox.created("feature-y");
+    let name = sandbox.instance_name_of(&path);
+    let neighbour_name = sandbox.instance_name_of(&neighbour);
+    git_output(
+        &sandbox.main_path(),
+        &["worktree", "remove", "--force", path.to_str().unwrap()],
+    );
+    std::os::unix::fs::symlink(&neighbour, &path).unwrap();
+    sandbox.main.machine().clear_docker_log();
+
+    let run = sandbox.remove(&["--instance", &name, "--yes", "--json"]);
+
+    let log = sandbox.main.machine().docker_log().join("\n");
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(neighbour.exists());
+    assert!(!log.contains(&neighbour_name));
+    assert!(
+        sandbox
+            .main
+            .machine()
+            .instance_names()
+            .contains(&neighbour_name)
+    );
+}

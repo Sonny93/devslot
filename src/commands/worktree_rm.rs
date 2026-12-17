@@ -28,6 +28,7 @@ use crate::instance_processes::{
 };
 use crate::kept_worktrees::{self, KeptWorktree};
 use crate::paths::DevslotPaths;
+use crate::registry::record::{InstanceRecord, Registry};
 use crate::session_leases::{self, SessionLease, join_descriptions};
 use crate::worktree_identity::WorktreeIdentity;
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
@@ -240,9 +241,31 @@ fn resolve_instance(name: &str) -> Result<Resolution, ToolError> {
     let machine = Machine::from_process()?;
     let registry = machine.store.read()?;
     match find_instance_by_name(&registry, name) {
-        Ok(record) => resolve_path(&record.path, None),
+        Ok(record) => resolve_registered(&registry, &record),
         Err(code) => Ok(Resolution::Refused(code)),
     }
+}
+
+/// The folder of `record`, refused when the instance registered at its
+/// canonical path is another one (a symlink replaced the folder).
+fn resolve_registered(
+    registry: &Registry,
+    record: &InstanceRecord,
+) -> Result<Resolution, ToolError> {
+    let resolution = resolve_path(&record.path, None)?;
+    let Resolution::Found(target) = &resolution else {
+        return Ok(resolution);
+    };
+    let owner = registry.find(&target.path).map(|found| found.name.as_str());
+    if owner == Some(record.name.as_str()) {
+        return Ok(resolution);
+    }
+    eprintln!(
+        "ds: error: {} is not the folder of the instance {}; nothing was removed",
+        target.path.display(),
+        record.name
+    );
+    Ok(Resolution::Refused(exit_code::ERROR))
 }
 
 fn resolve_target(argument: &str) -> Result<Resolution, ToolError> {
