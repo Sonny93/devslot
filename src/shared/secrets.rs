@@ -1,6 +1,7 @@
 //! The passwords of the shared servers and roles: one file per secret in a
 //! folder only the user can read, created once and never printed.
 
+use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -50,7 +51,7 @@ impl SecretStore {
         }
     }
 
-    fn error(&self, reason: impl ToString) -> SharedError {
+    fn error(&self, reason: &impl ToString) -> SharedError {
         SharedError::Secrets {
             path: self.directory.display().to_string(),
             reason: reason.to_string(),
@@ -62,7 +63,7 @@ impl SecretStore {
         builder.recursive(true).mode(FOLDER_MODE);
         builder
             .create(&self.directory)
-            .map_err(|error| self.error(error))
+            .map_err(|error| self.error(&error))
     }
 
     fn read(&self, file_name: &str) -> Result<Option<String>, SharedError> {
@@ -70,9 +71,9 @@ impl SecretStore {
         match File::open(self.directory.join(file_name)) {
             Ok(mut file) => file
                 .read_to_string(&mut text)
-                .map_err(|error| self.error(error))?,
+                .map_err(|error| self.error(&error))?,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(self.error(error)),
+            Err(error) => return Err(self.error(&error)),
         };
         Ok(Some(text))
     }
@@ -84,14 +85,14 @@ impl SecretStore {
             .create_new(true)
             .mode(FILE_MODE)
             .open(self.directory.join(file_name))
-            .map_err(|error| self.error(error))?;
+            .map_err(|error| self.error(&error))?;
         file.write_all(content.as_bytes())
-            .map_err(|error| self.error(error))
+            .map_err(|error| self.error(&error))
     }
 
     fn remove(&self, file_name: &str) -> Result<(), SharedError> {
         match fs::remove_file(self.directory.join(file_name)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => Err(self.error(error)),
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(self.error(&error)),
             _ => Ok(()),
         }
     }
@@ -100,8 +101,11 @@ impl SecretStore {
         let mut buffer = vec![0_u8; bytes];
         File::open(RANDOM_SOURCE)
             .and_then(|mut source| source.read_exact(&mut buffer))
-            .map_err(|error| self.error(error))?;
-        Ok(buffer.iter().map(|byte| format!("{byte:02x}")).collect())
+            .map_err(|error| self.error(&error))?;
+        Ok(buffer.iter().fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        }))
     }
 
     /// The superuser login of `server`, when it was made.

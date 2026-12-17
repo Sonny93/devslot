@@ -106,7 +106,7 @@ mod tests {
     fn should_forget_a_use_that_never_got_a_database() {
         let existing = [shared("postgres", None)];
 
-        assert!(merge_uses(&existing, Some(&[])).is_empty());
+        assert_eq!(merge_uses(&existing, Some(&[])), Vec::new());
     }
 
     #[test]

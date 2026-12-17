@@ -1,6 +1,7 @@
 //! The names devslot gives to shared servers, databases and roles.
 
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 
 use super::model::{MAX_IDENTIFIER_LENGTH, SharedFamily, is_valid_identifier};
 
@@ -15,8 +16,10 @@ pub fn short_hash(text: &str, length: usize) -> String {
     let digest = Sha256::digest(text.as_bytes());
     digest
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
         .chars()
         .take(length)
         .collect()

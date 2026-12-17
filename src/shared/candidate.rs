@@ -105,7 +105,7 @@ pub fn find_candidates(
             }
         }
         let verdict = match details {
-            Some(found) => verdict_of(name, image, family, service, input, found),
+            Some(found) => verdict_of(name, image, family, service, input, &found),
             None => Verdict::Refused(reasons),
         };
         candidates.push(SharedCandidate {
@@ -130,7 +130,7 @@ fn verdict_of(
     family: SharedFamily,
     service: &Service,
     input: &CandidateInput<'_>,
-    found: Variables,
+    found: &Variables,
 ) -> Verdict {
     let Some(port_variable) = published_variable(service, family, input) else {
         return Verdict::Refused(vec![
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn should_refuse_a_service_that_another_one_depends_on() {
         let with_dependant = POSTGRES.replace(
-            r#"}}}}"#,
+            "}}}}",
             r#"}},"api":{"image":"api:1","depends_on":{"postgres":{"condition":"service_healthy"}}}}}"#,
         );
 

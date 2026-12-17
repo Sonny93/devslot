@@ -217,7 +217,7 @@ impl DockerCli {
         Err(SharedError::Failed { step: call.step })
     }
 
-    fn simple(&self, step: &'static str, arguments: &[&str], timeout: Duration) -> Call<'static> {
+    fn simple(step: &'static str, arguments: &[&str], timeout: Duration) -> Call<'static> {
         Call {
             step,
             arguments: arguments
@@ -281,7 +281,7 @@ fn first_volume_path(text: &str) -> Option<String> {
 
 impl SharedDocker for DockerCli {
     fn status(&self, name: &str) -> Result<ContainerStatus, SharedError> {
-        let call = self.simple(
+        let call = Self::simple(
             "inspect",
             &["inspect", "--format", STATUS_FORMAT, name],
             FAST_TIMEOUT,
@@ -294,7 +294,7 @@ impl SharedDocker for DockerCli {
     }
 
     fn container_id(&self, name: &str) -> Option<String> {
-        let call = self.simple(
+        let call = Self::simple(
             "inspect",
             &["inspect", "--format", "{{.Id}}", name],
             FAST_TIMEOUT,
@@ -309,7 +309,7 @@ impl SharedDocker for DockerCli {
 
     fn volume_path(&self, image: &str) -> Result<String, SharedError> {
         let inspect = |step| {
-            self.simple(
+            Self::simple(
                 step,
                 &[
                     "image",
@@ -323,7 +323,11 @@ impl SharedDocker for DockerCli {
         };
         let mut finished = self.run(&inspect("image inspect"))?;
         if !finished.is_success {
-            self.run_checked(&self.simple("pull", &["pull", "--quiet", image], SLOW_TIMEOUT))?;
+            self.run_checked(&Self::simple(
+                "pull",
+                &["pull", "--quiet", image],
+                SLOW_TIMEOUT,
+            ))?;
             finished = self.run(&inspect("image inspect"))?;
         }
         first_volume_path(&finished.stdout)
@@ -371,17 +375,17 @@ impl SharedDocker for DockerCli {
     }
 
     fn start(&self, name: &str) -> Result<(), SharedError> {
-        self.run_checked(&self.simple("start", &["start", name], FAST_TIMEOUT))
+        self.run_checked(&Self::simple("start", &["start", name], FAST_TIMEOUT))
             .map(|_| ())
     }
 
     fn restart(&self, name: &str) -> Result<(), SharedError> {
-        self.run_checked(&self.simple("restart", &["restart", name], SLOW_TIMEOUT))
+        self.run_checked(&Self::simple("restart", &["restart", name], SLOW_TIMEOUT))
             .map(|_| ())
     }
 
     fn is_ready(&self, name: &str, superuser: &Login) -> bool {
-        let call = self.simple(
+        let call = Self::simple(
             "pg_isready",
             &[
                 "exec",
@@ -432,12 +436,12 @@ impl SharedDocker for DockerCli {
     }
 
     fn remove_container(&self, name: &str) -> Result<(), SharedError> {
-        self.run_checked(&self.simple("rm", &["rm", "-f", "-v", name], SLOW_TIMEOUT))
+        self.run_checked(&Self::simple("rm", &["rm", "-f", "-v", name], SLOW_TIMEOUT))
             .map(|_| ())
     }
 
     fn volume_identity(&self, name: &str) -> Result<Option<Option<String>>, SharedError> {
-        let call = self.simple(
+        let call = Self::simple(
             "volume inspect",
             &["volume", "inspect", "--format", VOLUME_FORMAT, name],
             FAST_TIMEOUT,
@@ -458,7 +462,7 @@ impl SharedDocker for DockerCli {
 
     fn create_volume(&self, name: &str, identity: &str) -> Result<(), SharedError> {
         let label = format!("{IDENTITY_LABEL}={identity}");
-        self.run_checked(&self.simple(
+        self.run_checked(&Self::simple(
             "volume create",
             &["volume", "create", "--label", &label, name],
             FAST_TIMEOUT,
@@ -467,8 +471,12 @@ impl SharedDocker for DockerCli {
     }
 
     fn remove_volume(&self, name: &str) -> Result<(), SharedError> {
-        self.run_checked(&self.simple("volume rm", &["volume", "rm", name], FAST_TIMEOUT))
-            .map(|_| ())
+        self.run_checked(&Self::simple(
+            "volume rm",
+            &["volume", "rm", name],
+            FAST_TIMEOUT,
+        ))
+        .map(|_| ())
     }
 }
 

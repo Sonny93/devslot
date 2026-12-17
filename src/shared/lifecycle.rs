@@ -437,3 +437,349 @@ fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
         ..shared
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::shared::fake::FakeDocker;
+    use crate::shared::model::SharedFamily;
+    use crate::worktree_note::WorktreeNote;
+
+    struct AllFree;
+
+    impl PortProbe for AllFree {
+        fn is_free(&self, _port: u16) -> bool {
+            true
+        }
+    }
+
+    struct BusyPorts(Vec<u16>);
+
+    impl PortProbe for BusyPorts {
+        fn is_free(&self, port: u16) -> bool {
+            !self.0.contains(&port)
+        }
+    }
+
+    struct Machine {
+        store: RegistryStore,
+        paths: DevslotPaths,
+        docker: FakeDocker,
+        _directory: tempfile::TempDir,
+    }
+
+    impl Machine {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            let paths = crate::paths::DevslotPaths::from_variables(&crate::paths::PathVariables {
+                config_home: Some(directory.path().join("config").into()),
+                state_home: Some(directory.path().join("state").into()),
+                home: None,
+            })
+            .unwrap();
+            Self {
+                store: RegistryStore::new(paths.clone()),
+                paths,
+                docker: FakeDocker::new(),
+                _directory: directory,
+            }
+        }
+
+        fn lifecycle<'a>(&'a self, probe: &'a dyn PortProbe) -> Lifecycle<'a> {
+            Lifecycle {
+                store: &self.store,
+                paths: &self.paths,
+                slots: SlotGeometry::default(),
+                docker: &self.docker,
+                probe,
+                ready_timeout: Duration::from_millis(50),
+            }
+        }
+
+        fn register(&self, name: &str, image: &str) -> PathBuf {
+            let path = PathBuf::from(format!("/work/{name}"));
+            let slot = u32::try_from(self.store.read().unwrap().instances.len()).unwrap() + 1;
+            let record = instance(name, &path, image, slot);
+            self.store
+                .locked(Duration::from_secs(5), |locked| {
+                    locked.apply(&[RegistryChange::SaveInstance(record)])
+                })
+                .unwrap();
+            path
+        }
+
+        fn instance(&self, path: &Path) -> InstanceRecord {
+            self.store.read().unwrap().find(path).cloned().unwrap()
+        }
+    }
+
+    fn instance(name: &str, path: &Path, image: &str, slot: u32) -> InstanceRecord {
+        let first = SlotGeometry::default().range_of(slot).unwrap();
+        InstanceRecord {
+            path: path.to_path_buf(),
+            name: name.to_owned(),
+            slot,
+            range: first,
+            ports: Vec::new(),
+            host: format!("{name}.localhost"),
+            web_port_variable: None,
+            origin: None,
+            services: None,
+            shared: vec![SharedUse {
+                service: "postgres".to_owned(),
+                image: image.to_owned(),
+                family: SharedFamily::Postgres,
+                port_variable: "DB_PORT".to_owned(),
+                scale_variable: "POSTGRES_SCALE".to_owned(),
+                user_variable: "DB_USER".to_owned(),
+                password_variable: "DB_PASSWORD".to_owned(),
+                database_variable: "DB_NAME".to_owned(),
+                is_active: true,
+                assignment: None,
+            }],
+            is_host_unsaved: false,
+            note: WorktreeNote::default(),
+        }
+    }
+
+    fn assignment_of(instance: &InstanceRecord) -> SharedAssignment {
+        instance.shared[0].assignment.clone().unwrap()
+    }
+
+    #[test]
+    fn should_create_the_server_and_the_database_on_the_first_activation() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+
+        let prepared = machine
+            .lifecycle(&AllFree)
+            .prepare_instance(&path)
+            .unwrap()
+            .unwrap();
+
+        let assignment = assignment_of(&prepared.instance);
+        assert!(prepared.is_first_activation);
+        assert!(assignment.is_created);
+        assert!(machine.docker.has_database(&assignment.database));
+        assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
+    }
+
+    #[test]
+    fn should_not_recreate_anything_when_the_instance_is_prepared_again() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        let calls_before = machine.docker.calls().len();
+
+        let prepared = lifecycle.prepare_instance(&path).unwrap().unwrap();
+
+        assert!(!prepared.is_first_activation);
+        assert_eq!(machine.docker.calls().len(), calls_before);
+    }
+
+    #[test]
+    fn should_give_two_instances_one_server_and_two_databases() {
+        let machine = Machine::new();
+        let first = machine.register("app-main", "postgres:18");
+        let second = machine.register("app-feature", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+
+        lifecycle.prepare_instance(&first).unwrap();
+        lifecycle.prepare_instance(&second).unwrap();
+
+        let first_assignment = assignment_of(&machine.instance(&first));
+        let second_assignment = assignment_of(&machine.instance(&second));
+        assert_eq!(first_assignment.server, second_assignment.server);
+        assert_ne!(first_assignment.database, second_assignment.database);
+        assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
+    }
+
+    #[test]
+    fn should_give_one_server_per_image() {
+        let machine = Machine::new();
+        let first = machine.register("app-main", "postgres:18");
+        let second = machine.register("app-feature", "postgres:16");
+        let lifecycle = machine.lifecycle(&AllFree);
+
+        lifecycle.prepare_instance(&first).unwrap();
+        lifecycle.prepare_instance(&second).unwrap();
+
+        let servers = machine.store.read().unwrap().shared_servers;
+        assert_eq!(servers.len(), 2);
+        assert_ne!(servers[0].port, servers[1].port);
+    }
+
+    #[test]
+    fn should_skip_a_busy_port_for_the_server() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let first_port = SlotGeometry::default().range_of(0).unwrap().first;
+
+        let probe = BusyPorts(vec![first_port]);
+
+        machine.lifecycle(&probe).prepare_instance(&path).unwrap();
+
+        let servers = machine.store.read().unwrap().shared_servers;
+        assert_eq!(servers[0].port, first_port + 1);
+    }
+
+    #[test]
+    fn should_fail_without_a_server_port_when_the_whole_slot_is_busy() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let busy = SlotGeometry::default()
+            .range_of(0)
+            .unwrap()
+            .ports()
+            .collect();
+
+        let probe = BusyPorts(busy);
+
+        let error = machine
+            .lifecycle(&probe)
+            .prepare_instance(&path)
+            .unwrap_err();
+
+        assert!(matches!(error, SharedError::NoServerPort));
+        assert_eq!(machine.docker.calls(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn should_leave_the_database_pending_when_provisioning_fails_and_finish_it_on_retry() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        machine.docker.state.borrow_mut().failing_sql = Some("CREATE ROLE".to_owned());
+
+        let failure = lifecycle.prepare_instance(&path);
+
+        assert!(failure.is_err());
+        assert!(!assignment_of(&machine.instance(&path)).is_created);
+        machine.docker.state.borrow_mut().failing_sql = None;
+        let prepared = lifecycle.prepare_instance(&path).unwrap().unwrap();
+        assert!(assignment_of(&prepared.instance).is_created);
+    }
+
+    #[test]
+    fn should_keep_the_server_and_the_neighbour_database_when_one_instance_leaves() {
+        let machine = Machine::new();
+        let leaving = machine.register("app-main", "postgres:18");
+        let staying = machine.register("app-feature", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&leaving).unwrap();
+        lifecycle.prepare_instance(&staying).unwrap();
+        let leaving_record = machine.instance(&leaving);
+        let staying_assignment = assignment_of(&machine.instance(&staying));
+
+        lifecycle.release_instance(&leaving_record).unwrap();
+
+        assert!(
+            !machine
+                .docker
+                .has_database(&assignment_of(&leaving_record).database)
+        );
+        assert!(machine.docker.has_database(&staying_assignment.database));
+        assert!(machine.docker.has_role(&staying_assignment.role));
+        assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
+    }
+
+    #[test]
+    fn should_remove_the_server_when_its_last_instance_leaves() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        let record = machine.instance(&path);
+        let server_name = assignment_of(&record).server;
+
+        lifecycle.release_instance(&record).unwrap();
+
+        assert_eq!(machine.store.read().unwrap().shared_servers, Vec::new());
+        assert!(
+            !machine
+                .docker
+                .state
+                .borrow()
+                .containers
+                .contains_key(&server_name)
+        );
+    }
+
+    #[test]
+    fn should_keep_the_server_when_a_database_that_devslot_did_not_make_is_on_it() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        machine
+            .docker
+            .state
+            .borrow_mut()
+            .databases
+            .insert("someone_else".to_owned(), "someone_else".to_owned());
+        let record = machine.instance(&path);
+
+        lifecycle.release_instance(&record).unwrap();
+
+        assert!(machine.docker.has_database("someone_else"));
+        assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
+    }
+
+    #[test]
+    fn should_recreate_only_the_database_of_the_instance_that_resets() {
+        let machine = Machine::new();
+        let resetting = machine.register("app-main", "postgres:18");
+        let neighbour = machine.register("app-feature", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&resetting).unwrap();
+        lifecycle.prepare_instance(&neighbour).unwrap();
+        let neighbour_assignment = assignment_of(&machine.instance(&neighbour));
+        machine.docker.state.borrow_mut().calls.clear();
+
+        let count = lifecycle
+            .reset_instance(&machine.instance(&resetting))
+            .unwrap();
+
+        assert_eq!(count, 1);
+        assert!(machine.docker.has_database(&neighbour_assignment.database));
+        assert!(
+            machine
+                .docker
+                .calls()
+                .iter()
+                .all(|call| !call.contains(&neighbour_assignment.database))
+        );
+    }
+
+    #[test]
+    fn should_reset_every_instance_of_a_server_and_no_other_server() {
+        let machine = Machine::new();
+        let first = machine.register("app-main", "postgres:18");
+        let second = machine.register("app-feature", "postgres:18");
+        let other_server = machine.register("app-old", "postgres:16");
+        let lifecycle = machine.lifecycle(&AllFree);
+        for path in [&first, &second, &other_server] {
+            lifecycle.prepare_instance(path).unwrap();
+        }
+        let server_name = assignment_of(&machine.instance(&first)).server;
+
+        let count = lifecycle.reset_server(&server_name).unwrap();
+
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn should_refuse_to_reset_a_server_the_registry_does_not_know() {
+        let machine = Machine::new();
+
+        let error = machine
+            .lifecycle(&AllFree)
+            .reset_server("devslot-postgres-99")
+            .unwrap_err();
+
+        assert!(matches!(error, SharedError::Refused(_)));
+    }
+}

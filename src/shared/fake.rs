@@ -164,10 +164,10 @@ impl SharedDocker for FakeDocker {
 
     fn run_sql(&self, target: &SqlTarget<'_>, sql: &str) -> Result<String, SharedError> {
         let mut state = self.state.borrow_mut();
-        if let Some(failing) = &state.failing_sql {
-            if sql.contains(failing.as_str()) {
-                return Err(SharedError::Failed { step: "exec psql" });
-            }
+        if let Some(failing) = &state.failing_sql
+            && sql.contains(failing.as_str())
+        {
+            return Err(SharedError::Failed { step: "exec psql" });
         }
         state.calls.push(format!("sql on {}", target.server));
         Ok(state.apply(sql))

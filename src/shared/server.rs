@@ -444,7 +444,7 @@ mod tests {
         let error = ensure_running(&fixture.context(), &server()).unwrap_err();
 
         assert!(matches!(error, SharedError::Refused(_)));
-        assert!(fixture.docker.calls().is_empty());
+        assert_eq!(fixture.docker.calls(), Vec::<String>::new());
     }
 
     #[test]

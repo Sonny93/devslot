@@ -41,10 +41,10 @@ pub fn run_reset(service: Option<&str>) -> Result<u8, ToolError> {
             if code != exit_code::SUCCESS {
                 return Ok(code);
             }
-            reset_shared_databases(&machine, instance, None)
+            Ok(reset_shared_databases(&machine, instance, None))
         }
         Some(name) if is_switched_service(instance, name) => {
-            reset_shared_databases(&machine, instance, Some(name))
+            Ok(reset_shared_databases(&machine, instance, Some(name)))
         }
         Some(service) => reset_one_service(&runner, &checkout, &context.target, service),
     }
@@ -54,17 +54,17 @@ fn reset_shared_databases(
     machine: &Machine,
     instance: &InstanceRecord,
     service: Option<&str>,
-) -> Result<u8, ToolError> {
+) -> u8 {
     match reset_shared(machine, instance, service) {
         Ok(count) => {
             if count > 0 {
                 eprintln!("ds: the database on the shared server is empty again");
             }
-            Ok(exit_code::SUCCESS)
+            exit_code::SUCCESS
         }
         Err(error) => {
             eprintln!("ds: error: the database on the shared server was not reset ({error})");
-            Ok(exit_code::ERROR)
+            exit_code::ERROR
         }
     }
 }

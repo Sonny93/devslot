@@ -20,7 +20,7 @@ pub fn read_servers(document: &DocumentMut) -> Vec<SharedServerRecord> {
         return Vec::new();
     };
     let mut servers: Vec<SharedServerRecord> = Vec::new();
-    for table in tables.iter() {
+    for table in tables {
         let Some(server) = read_server(table) else {
             continue;
         };

@@ -141,14 +141,14 @@ mod tests {
         let (_directory, secrets) = store();
         secrets.ensure_role_password("ds_app").unwrap();
 
-        assert!(settings_of_use(&switched(false), &secrets).is_empty());
+        assert_eq!(settings_of_use(&switched(false), &secrets), Vec::new());
     }
 
     #[test]
     fn should_give_nothing_when_the_password_is_missing() {
         let (_directory, secrets) = store();
 
-        assert!(settings_of_use(&switched(true), &secrets).is_empty());
+        assert_eq!(settings_of_use(&switched(true), &secrets), Vec::new());
     }
 
     #[test]
