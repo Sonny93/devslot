@@ -180,7 +180,7 @@ test("should disable the button during the request, when another action runs and
 test("should name the button after the running request while the removal goes on", () => {
   const button = removalButtonsOf(removal("removing"), null)[0];
 
-  assert.equal(button.label, "Suppression…");
+  assert.equal(button.label, "Suppression");
   assert.equal(button.ariaLabel, "Suppression de app-feat-3f2a en cours");
 });
 

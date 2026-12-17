@@ -260,7 +260,7 @@ export function removalButtonsOf(removal, blockedBy) {
   const isFree = removal.stage === "ready" && blockedBy === null;
   const note = removal.stage !== "ready" ? null : BLOCK_NOTES[blockedBy] ?? null;
   const isRemoving = removal.stage === "removing";
-  const label = isRemoving ? "Suppression…" : "Supprimer";
+  const label = isRemoving ? "Suppression" : "Supprimer";
   const ariaLabel = isRemoving ? `Suppression de ${removal.name} en cours` : `Supprimer ${removal.name}`;
   return [{ id: "confirm", label, ariaLabel, isEnabled: isFree, note }];
 }
