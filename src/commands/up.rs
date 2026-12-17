@@ -347,6 +347,7 @@ mod tests {
             web_port_variable: None,
             origin: None,
             services: None,
+            shared: Vec::new(),
             is_host_unsaved: false,
             note: crate::worktree_note::WorktreeNote::default(),
         }

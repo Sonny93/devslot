@@ -11,6 +11,7 @@ use super::record::{
     AssignedPort, CheckoutOrigin, InstanceRecord, PortDetail, RegisteredService, Registry,
     RegistryChange, TicketChange, normalize_path,
 };
+use super::shared_document;
 use crate::discovery::PortKind;
 use crate::global_config::MAX_SLOT_SIZE;
 use crate::host_label::{host_of_label, is_valid_host, pick_label};
@@ -75,6 +76,7 @@ fn read_registry(document: &DocumentMut) -> Result<Registry, Problem> {
     Ok(Registry {
         instances,
         opted_out,
+        shared_servers: shared_document::read_servers(document),
     })
 }
 
@@ -150,6 +152,7 @@ fn read_instance(table: &Table, index: usize) -> Result<InstanceRecord, Problem>
         origin: read_origin(table),
         services: read_services(table),
         note: read_note(table),
+        shared: shared_document::read_uses(table),
     })
 }
 
@@ -536,6 +539,12 @@ pub fn apply_change(
         RegistryChange::ClearOptOut(path) | RegistryChange::ForgetOptOut(path) => {
             remove_opted_out(document, path, file)
         }
+        RegistryChange::SaveSharedServer(record) => {
+            shared_document::save_server(document, record, file)
+        }
+        RegistryChange::RemoveSharedServer(name) => {
+            shared_document::remove_server(document, name, file)
+        }
     }
 }
 
@@ -694,6 +703,9 @@ fn new_table(record: &InstanceRecord, path_text: &str, needs_blank_line: bool) -
         table.insert(SERVICES_KEY, value(services_value(services)));
     }
     write_note(&mut table, &record.note);
+    if let Some(shared) = shared_document::uses_value(&record.shared) {
+        table.insert("shared", value(shared));
+    }
     table
 }
 
@@ -756,6 +768,7 @@ fn update_table(table: &mut Table, record: &InstanceRecord) {
     if let Some(services) = &record.services {
         set_services(table, services);
     }
+    shared_document::set_uses(table, &record.shared);
 }
 
 fn set_services(table: &mut Table, services: &[RegisteredService]) {
@@ -896,6 +909,7 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
             services: None,
             is_host_unsaved: false,
             note: crate::worktree_note::WorktreeNote::default(),
+            shared: Vec::new(),
         }
     }
 

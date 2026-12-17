@@ -87,6 +87,12 @@ pub trait ComposeCli {
         files: &[PathBuf],
         sentinels: &BTreeMap<String, String>,
     ) -> Result<String, DockerError>;
+
+    /// `config --format json --no-interpolate`: the model with every
+    /// `${NAME}` reference left as written. Without it no service is shared.
+    fn raw_config_json(&self, _files: &[PathBuf]) -> Result<String, DockerError> {
+        Err(DockerError::Rejected)
+    }
 }
 
 #[derive(Deserialize)]
@@ -198,6 +204,15 @@ impl ComposeCli for DockerCompose {
             files,
             &["--format", "json", "--no-env-resolution"],
             sentinels,
+        );
+        self.run(command)
+    }
+
+    fn raw_config_json(&self, files: &[PathBuf]) -> Result<String, DockerError> {
+        let command = self.compose_command(
+            files,
+            &["--format", "json", "--no-interpolate"],
+            &BTreeMap::new(),
         );
         self.run(command)
     }

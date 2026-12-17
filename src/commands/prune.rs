@@ -302,6 +302,7 @@ mod tests {
             web_port_variable: None,
             origin: None,
             services: None,
+            shared: Vec::new(),
             is_host_unsaved: false,
             note: crate::worktree_note::WorktreeNote::default(),
         }
@@ -460,6 +461,7 @@ mod tests {
         let registry = Registry {
             instances: vec![record(Path::new("/work/a"), "a-1", 20050)],
             opted_out: vec![],
+            shared_servers: Vec::new(),
         };
         let listed = vec![unit_name("a-1"), unit_name("orphan-9")];
 
@@ -498,6 +500,7 @@ mod tests {
         let registry = Registry {
             instances: vec![record(&gone, "a-1", 20050)],
             opted_out: vec![],
+            shared_servers: Vec::new(),
         };
 
         assert!(is_still_prunable(&registry, &record(&gone, "a-1", 20050)));

@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::discovery::{ManagedPort, PortKind};
 use crate::port_range::PortRange;
+use crate::shared::model::{SharedServerRecord, SharedUse};
 use crate::worktree_note::{TicketLink, WorktreeNote};
 
 /// What the registry knows about a port variable besides its number.
@@ -88,6 +89,9 @@ pub struct InstanceRecord {
     /// What the worktree is for, written by `ds describe`. Kept as it is by a
     /// registration: only [`RegistryChange::Describe`] changes it.
     pub note: WorktreeNote,
+    /// The services of the compose file that a shared server can replace, with
+    /// what the registry assigned for each. Empty when there is none.
+    pub shared: Vec<SharedUse>,
     /// Whether the entry has no host in the file: `host` was computed on
     /// read, and the next registration saves it.
     pub is_host_unsaved: bool,
@@ -127,6 +131,10 @@ pub enum RegistryChange {
     ClearOptOut(PathBuf),
     /// Takes this path off the opted-out list, because its folder is gone.
     ForgetOptOut(PathBuf),
+    /// Adds the shared server or replaces the one with its name.
+    SaveSharedServer(SharedServerRecord),
+    /// Removes the shared server with this name; an absent one is not an error.
+    RemoveSharedServer(String),
 }
 
 /// What `ds describe` does with the ticket link of an entry.
@@ -147,9 +155,32 @@ pub struct Registry {
     pub instances: Vec<InstanceRecord>,
     /// The checkouts `ds rm` opted out of automatic registration.
     pub opted_out: Vec<PathBuf>,
+    /// The shared servers of the machine.
+    pub shared_servers: Vec<SharedServerRecord>,
 }
 
 impl Registry {
+    /// The shared server called `name`.
+    pub fn shared_server(&self, name: &str) -> Option<&SharedServerRecord> {
+        self.shared_servers
+            .iter()
+            .find(|server| server.name == name)
+    }
+
+    /// Every instance that holds a database on the server called `name`.
+    pub fn users_of_server<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a InstanceRecord> + 'a {
+        self.instances.iter().filter(move |instance| {
+            instance
+                .shared
+                .iter()
+                .filter_map(|shared| shared.assignment.as_ref())
+                .any(|assignment| assignment.server == name)
+        })
+    }
+
     /// The instance registered at `path`, compared as normalized paths.
     pub fn find(&self, path: &Path) -> Option<&InstanceRecord> {
         let wanted = normalize_path(path);

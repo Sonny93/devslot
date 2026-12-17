@@ -223,6 +223,7 @@ mod tests {
             web_port_variable: web_port_variable.map(str::to_owned),
             origin: None,
             services: None,
+            shared: Vec::new(),
             is_host_unsaved: false,
             note: crate::worktree_note::WorktreeNote::default(),
         }

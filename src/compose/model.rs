@@ -42,9 +42,33 @@ pub struct Service {
     /// The `environment` map; a `None` value passes the caller's variable through.
     #[serde(default, deserialize_with = "null_as_default")]
     pub environment: BTreeMap<String, Option<String>>,
+    /// `scale`: a number, or the sentinel of a variable.
+    #[serde(default)]
+    pub scale: Option<serde_json::Value>,
+    /// `command`, when set.
+    #[serde(default)]
+    pub command: Option<serde_json::Value>,
+    /// `entrypoint`, when set.
+    #[serde(default)]
+    pub entrypoint: Option<serde_json::Value>,
+    /// `depends_on`: a list of names or a map keyed by name.
+    #[serde(default)]
+    pub depends_on: Option<serde_json::Value>,
 }
 
 impl Service {
+    /// The names of the services this one waits for.
+    pub fn dependencies(&self) -> Vec<String> {
+        match &self.depends_on {
+            Some(serde_json::Value::Object(map)) => map.keys().cloned().collect(),
+            Some(serde_json::Value::Array(list)) => list
+                .iter()
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether `environment` gives `name` a value of its own.
     pub fn pins(&self, name: &str) -> bool {
         matches!(self.environment.get(name), Some(Some(_)))

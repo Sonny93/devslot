@@ -1,0 +1,537 @@
+//! The Docker calls a shared server needs, behind a trait so the lifecycle is
+//! tested against an in-memory fake. Nothing here keeps the output of a call
+//! that could quote a password: stderr is dropped, SQL goes through stdin.
+
+use std::ffi::OsString;
+use std::io::{IsTerminal, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::error::SharedError;
+use super::model::SharedFamily;
+use super::secrets::Login;
+use crate::docker::docker_program;
+use crate::process::{kill_process_group, next_poll_delay, spawn_with_retry};
+
+/// The label that holds the identity of the registry that made a server.
+pub const IDENTITY_LABEL: &str = "devslot.shared";
+/// The label that holds the instance count marker: always `server`.
+pub const KIND_LABEL: &str = "devslot.kind";
+
+const FAST_TIMEOUT: Duration = Duration::from_secs(15);
+const SLOW_TIMEOUT: Duration = Duration::from_secs(110);
+const SQL_TIMEOUT: Duration = Duration::from_secs(30);
+const PASSWORD_VARIABLE: &str = "PGPASSWORD";
+const SERVER_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
+const SERVER_USER_VARIABLE: &str = "POSTGRES_USER";
+const INITDB_ARGUMENTS: &str =
+    "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256";
+
+/// What Docker says about a container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContainerStatus {
+    /// There is no such container.
+    Missing,
+    /// It exists and is stopped.
+    Stopped {
+        /// The identity label, when it carries one.
+        identity: Option<String>,
+    },
+    /// It is running.
+    Running {
+        /// The identity label, when it carries one.
+        identity: Option<String>,
+    },
+}
+
+impl ContainerStatus {
+    /// Whether the container exists.
+    pub const fn exists(&self) -> bool {
+        !matches!(self, Self::Missing)
+    }
+
+    /// The identity label of an existing container.
+    pub fn identity(&self) -> Option<&str> {
+        match self {
+            Self::Missing => None,
+            Self::Stopped { identity } | Self::Running { identity } => identity.as_deref(),
+        }
+    }
+}
+
+/// What a new server container is made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerSpec {
+    /// The container name.
+    pub name: String,
+    /// The exact image.
+    pub image: String,
+    /// What the server is.
+    pub family: SharedFamily,
+    /// The port on 127.0.0.1.
+    pub port: u16,
+    /// The volume name.
+    pub volume: String,
+    /// The folder of the image that holds the data.
+    pub volume_path: String,
+    /// The identity of the registry.
+    pub identity: String,
+}
+
+/// Where a SQL script runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SqlTarget<'a> {
+    /// The container.
+    pub server: &'a str,
+    /// The role that connects.
+    pub login: &'a Login,
+    /// The database it connects to.
+    pub database: &'a str,
+}
+
+/// The Docker calls of a shared server.
+pub trait SharedDocker {
+    /// The state of the container `name`.
+    fn status(&self, name: &str) -> Result<ContainerStatus, SharedError>;
+    /// The folder of `image` that holds its data, pulling the image when needed.
+    fn volume_path(&self, image: &str) -> Result<String, SharedError>;
+    /// Creates and starts the container with `superuser` as its first role.
+    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError>;
+    /// Starts a stopped container.
+    fn start(&self, name: &str) -> Result<(), SharedError>;
+    /// Restarts the container.
+    fn restart(&self, name: &str) -> Result<(), SharedError>;
+    /// Whether the server accepts connections on its TCP port.
+    fn is_ready(&self, name: &str, superuser: &Login) -> bool;
+    /// Runs `sql` read from stdin and returns what it printed, unaligned and
+    /// without headers.
+    fn run_sql(&self, target: &SqlTarget<'_>, sql: &str) -> Result<String, SharedError>;
+    /// Opens `psql` on the terminal of the user.
+    fn open_shell(&self, target: &SqlTarget<'_>) -> Result<u8, SharedError>;
+    /// Removes the container and its anonymous volumes.
+    fn remove_container(&self, name: &str) -> Result<(), SharedError>;
+    /// The identity label of the volume `name`: `None` when there is no such
+    /// volume, `Some(None)` when it has no label.
+    fn volume_identity(&self, name: &str) -> Result<Option<Option<String>>, SharedError>;
+    /// Creates the named volume with the identity label.
+    fn create_volume(&self, name: &str, identity: &str) -> Result<(), SharedError>;
+    /// Removes the named volume.
+    fn remove_volume(&self, name: &str) -> Result<(), SharedError>;
+}
+
+/// The real `docker`, from `$DEVSLOT_DOCKER` or the path.
+#[derive(Debug, Clone)]
+pub struct DockerCli {
+    program: OsString,
+}
+
+struct Call<'a> {
+    step: &'static str,
+    arguments: Vec<String>,
+    variables: Vec<(&'a str, &'a str)>,
+    input: Option<&'a str>,
+    timeout: Duration,
+}
+
+struct Finished {
+    is_success: bool,
+    stdout: String,
+}
+
+impl DockerCli {
+    /// Uses `$DEVSLOT_DOCKER`, else `docker`.
+    pub fn from_environment() -> Self {
+        Self {
+            program: docker_program(),
+        }
+    }
+
+    fn program_name(&self) -> String {
+        self.program.to_string_lossy().into_owned()
+    }
+
+    fn command(&self, call: &Call<'_>) -> Command {
+        let mut command = Command::new(&self.program);
+        command.args(&call.arguments);
+        for (name, value) in &call.variables {
+            command.env(name, value);
+        }
+        command.process_group(0);
+        command
+    }
+
+    fn run(&self, call: &Call<'_>) -> Result<Finished, SharedError> {
+        let mut command = self.command(call);
+        command
+            .stdin(if call.input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child =
+            spawn_with_retry(&mut command).map_err(|error| SharedError::Unavailable {
+                program: self.program_name(),
+                reason: error.kind().to_string(),
+            })?;
+        let writer = call.input.map(|text| {
+            let mut stdin = child.stdin.take();
+            let bytes = text.as_bytes().to_vec();
+            thread::spawn(move || {
+                if let Some(stream) = stdin.as_mut() {
+                    let _ = stream.write_all(&bytes);
+                }
+            })
+        });
+        let mut stdout = child.stdout.take();
+        let reader = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(stream) = stdout.as_mut() {
+                let _ = stream.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let status = wait_for(&mut child, call)?;
+        if let Some(writer) = writer {
+            let _ = writer.join();
+        }
+        Ok(Finished {
+            is_success: status,
+            stdout: reader.join().unwrap_or_default(),
+        })
+    }
+
+    fn run_checked(&self, call: &Call<'_>) -> Result<String, SharedError> {
+        let finished = self.run(call)?;
+        if finished.is_success {
+            return Ok(finished.stdout);
+        }
+        Err(SharedError::Failed { step: call.step })
+    }
+
+    fn simple(&self, step: &'static str, arguments: &[&str], timeout: Duration) -> Call<'static> {
+        Call {
+            step,
+            arguments: arguments
+                .iter()
+                .map(|argument| (*argument).to_owned())
+                .collect(),
+            variables: Vec::new(),
+            input: None,
+            timeout,
+        }
+    }
+}
+
+fn wait_for(child: &mut std::process::Child, call: &Call<'_>) -> Result<bool, SharedError> {
+    let started = Instant::now();
+    let mut delay = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.success()),
+            Ok(None) if started.elapsed() < call.timeout => {
+                let next = next_poll_delay(delay);
+                thread::sleep(next);
+                delay = Some(next);
+            }
+            Ok(None) => {
+                kill_process_group(child);
+                let _ = child.wait();
+                return Err(SharedError::TimedOut {
+                    step: call.step,
+                    seconds: call.timeout.as_secs(),
+                });
+            }
+            Err(_) => return Err(SharedError::Failed { step: call.step }),
+        }
+    }
+}
+
+const VOLUME_FORMAT: &str = "{{index .Labels \"devslot.shared\"}}";
+const STATUS_FORMAT: &str = "{{.State.Running}} {{index .Config.Labels \"devslot.shared\"}}";
+
+fn parse_status(text: &str) -> ContainerStatus {
+    let mut words = text.split_whitespace();
+    let is_running = words.next() == Some("true");
+    let identity = words
+        .next()
+        .filter(|word| *word != "<no" && !word.is_empty())
+        .map(str::to_owned);
+    if is_running {
+        ContainerStatus::Running { identity }
+    } else {
+        ContainerStatus::Stopped { identity }
+    }
+}
+
+fn first_volume_path(text: &str) -> Option<String> {
+    let start = text.find('"')? + 1;
+    let length = text[start..].find('"')?;
+    let path = &text[start..start + length];
+    path.starts_with('/').then(|| path.to_owned())
+}
+
+impl SharedDocker for DockerCli {
+    fn status(&self, name: &str) -> Result<ContainerStatus, SharedError> {
+        let call = self.simple(
+            "inspect",
+            &["inspect", "--format", STATUS_FORMAT, name],
+            FAST_TIMEOUT,
+        );
+        let finished = self.run(&call)?;
+        if !finished.is_success {
+            return Ok(ContainerStatus::Missing);
+        }
+        Ok(parse_status(&finished.stdout))
+    }
+
+    fn volume_path(&self, image: &str) -> Result<String, SharedError> {
+        let inspect = |step| {
+            self.simple(
+                step,
+                &[
+                    "image",
+                    "inspect",
+                    "--format",
+                    "{{json .Config.Volumes}}",
+                    image,
+                ],
+                FAST_TIMEOUT,
+            )
+        };
+        let mut finished = self.run(&inspect("image inspect"))?;
+        if !finished.is_success {
+            self.run_checked(&self.simple("pull", &["pull", "--quiet", image], SLOW_TIMEOUT))?;
+            finished = self.run(&inspect("image inspect"))?;
+        }
+        first_volume_path(&finished.stdout)
+            .filter(|_| finished.is_success)
+            .ok_or(SharedError::Failed {
+                step: "image inspect",
+            })
+    }
+
+    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError> {
+        let arguments = [
+            "run".to_owned(),
+            "-d".to_owned(),
+            "--name".to_owned(),
+            spec.name.clone(),
+            "--restart".to_owned(),
+            "unless-stopped".to_owned(),
+            "-p".to_owned(),
+            format!("127.0.0.1:{}:{}", spec.port, spec.family.container_port()),
+            "-v".to_owned(),
+            format!("{}:{}", spec.volume, spec.volume_path),
+            "--label".to_owned(),
+            format!("{IDENTITY_LABEL}={}", spec.identity),
+            "--label".to_owned(),
+            format!("{KIND_LABEL}=server"),
+            "-e".to_owned(),
+            SERVER_USER_VARIABLE.to_owned(),
+            "-e".to_owned(),
+            SERVER_PASSWORD_VARIABLE.to_owned(),
+            "-e".to_owned(),
+            INITDB_ARGUMENTS.to_owned(),
+            spec.image.clone(),
+        ];
+        let call = Call {
+            step: "run",
+            arguments: arguments.to_vec(),
+            variables: vec![
+                (SERVER_USER_VARIABLE, superuser.user.as_str()),
+                (SERVER_PASSWORD_VARIABLE, superuser.password.as_str()),
+            ],
+            input: None,
+            timeout: SLOW_TIMEOUT,
+        };
+        self.run_checked(&call).map(|_| ())
+    }
+
+    fn start(&self, name: &str) -> Result<(), SharedError> {
+        self.run_checked(&self.simple("start", &["start", name], FAST_TIMEOUT))
+            .map(|_| ())
+    }
+
+    fn restart(&self, name: &str) -> Result<(), SharedError> {
+        self.run_checked(&self.simple("restart", &["restart", name], SLOW_TIMEOUT))
+            .map(|_| ())
+    }
+
+    fn is_ready(&self, name: &str, superuser: &Login) -> bool {
+        let call = self.simple(
+            "pg_isready",
+            &[
+                "exec",
+                name,
+                "pg_isready",
+                "-q",
+                "-h",
+                "127.0.0.1",
+                "-U",
+                &superuser.user,
+                "-d",
+                "postgres",
+            ],
+            FAST_TIMEOUT,
+        );
+        self.run(&call).is_ok_and(|finished| finished.is_success)
+    }
+
+    fn run_sql(&self, target: &SqlTarget<'_>, sql: &str) -> Result<String, SharedError> {
+        let call = Call {
+            step: "exec psql",
+            arguments: script_arguments(target),
+            variables: vec![(PASSWORD_VARIABLE, target.login.password.as_str())],
+            input: Some(sql),
+            timeout: SQL_TIMEOUT,
+        };
+        self.run_checked(&call)
+    }
+
+    fn open_shell(&self, target: &SqlTarget<'_>) -> Result<u8, SharedError> {
+        let mut command = Command::new(&self.program);
+        command
+            .args(shell_arguments(target, std::io::stdin().is_terminal()))
+            .env(PASSWORD_VARIABLE, &target.login.password)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        let status = spawn_with_retry(&mut command)
+            .and_then(|mut child| child.wait())
+            .map_err(|error| SharedError::Unavailable {
+                program: self.program_name(),
+                reason: error.kind().to_string(),
+            })?;
+        Ok(status
+            .code()
+            .and_then(|code| u8::try_from(code).ok())
+            .unwrap_or(1))
+    }
+
+    fn remove_container(&self, name: &str) -> Result<(), SharedError> {
+        self.run_checked(&self.simple("rm", &["rm", "-f", "-v", name], SLOW_TIMEOUT))
+            .map(|_| ())
+    }
+
+    fn volume_identity(&self, name: &str) -> Result<Option<Option<String>>, SharedError> {
+        let call = self.simple(
+            "volume inspect",
+            &["volume", "inspect", "--format", VOLUME_FORMAT, name],
+            FAST_TIMEOUT,
+        );
+        let finished = self.run(&call)?;
+        if !finished.is_success {
+            return Ok(None);
+        }
+        Ok(Some(
+            finished
+                .stdout
+                .split_whitespace()
+                .next()
+                .filter(|word| *word != "<no")
+                .map(str::to_owned),
+        ))
+    }
+
+    fn create_volume(&self, name: &str, identity: &str) -> Result<(), SharedError> {
+        let label = format!("{IDENTITY_LABEL}={identity}");
+        self.run_checked(&self.simple(
+            "volume create",
+            &["volume", "create", "--label", &label, name],
+            FAST_TIMEOUT,
+        ))
+        .map(|_| ())
+    }
+
+    fn remove_volume(&self, name: &str) -> Result<(), SharedError> {
+        self.run_checked(&self.simple("volume rm", &["volume", "rm", name], FAST_TIMEOUT))
+            .map(|_| ())
+    }
+}
+
+fn psql_arguments(target: &SqlTarget<'_>, is_interactive: bool) -> Vec<String> {
+    let mut arguments = vec!["exec".to_owned()];
+    arguments.push(if is_interactive { "-it" } else { "-i" }.to_owned());
+    arguments.extend(["-e".to_owned(), PASSWORD_VARIABLE.to_owned()]);
+    arguments.extend([target.server.to_owned(), "psql".to_owned()]);
+    arguments.extend(["-X".to_owned(), "-q".to_owned()]);
+    arguments.extend(["-U".to_owned(), target.login.user.clone()]);
+    arguments.extend(["-d".to_owned(), target.database.to_owned()]);
+    arguments
+}
+
+fn shell_arguments(target: &SqlTarget<'_>, is_terminal: bool) -> Vec<String> {
+    psql_arguments(target, is_terminal)
+}
+
+fn script_arguments(target: &SqlTarget<'_>) -> Vec<String> {
+    let mut arguments = psql_arguments(target, false);
+    arguments.extend([
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-A".to_owned(),
+        "-t".to_owned(),
+        "-f".to_owned(),
+        "-".to_owned(),
+    ]);
+    arguments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_read_the_running_state_and_identity_of_a_container() {
+        assert_eq!(
+            parse_status("true abc123\n"),
+            ContainerStatus::Running {
+                identity: Some("abc123".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_status("false <no value>\n"),
+            ContainerStatus::Stopped { identity: None }
+        );
+    }
+
+    #[test]
+    fn should_pass_the_password_by_name_and_the_sql_by_stdin_when_running_a_script() {
+        let login = Login {
+            user: "dsadmin_1".to_owned(),
+            password: "topsecret".to_owned(),
+        };
+        let target = SqlTarget {
+            server: "devslot-postgres-18",
+            login: &login,
+            database: "postgres",
+        };
+
+        let arguments = script_arguments(&target);
+
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.contains("topsecret"))
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["-e", "PGPASSWORD"])
+        );
+        assert_eq!(arguments.last().map(String::as_str), Some("-"));
+    }
+
+    #[test]
+    fn should_read_the_first_volume_path_of_an_image() {
+        assert_eq!(
+            first_volume_path("{\"/var/lib/postgresql\":{}}\n"),
+            Some("/var/lib/postgresql".to_owned())
+        );
+        assert_eq!(first_volume_path("null\n"), None);
+    }
+}

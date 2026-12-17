@@ -55,6 +55,7 @@ pub mod service_images;
 pub mod services_state;
 pub mod session_leases;
 pub mod session_records;
+pub mod shared;
 pub mod shell_quote;
 #[cfg(test)]
 pub(crate) mod test_executable;

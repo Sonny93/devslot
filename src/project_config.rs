@@ -123,6 +123,13 @@ struct RawConfig {
     land: RawLand,
     #[serde(default)]
     app: RawApp,
+    #[serde(default)]
+    shared: RawShared,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawShared {
+    enabled: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -219,9 +226,19 @@ pub struct ProjectConfig {
     /// `[app] memory_max`: the memory ceiling of the app of this checkout,
     /// from `devslot.local.toml` only.
     pub app_memory_max: Option<String>,
+    /// `[shared] enabled`: whether the services of the compose file may be
+    /// replaced by a shared server; the local file wins. `None` means the
+    /// default, which is yes.
+    pub shared_enabled: Option<bool>,
 }
 
 impl ProjectConfig {
+    /// Whether the services of the compose file may be replaced by a shared
+    /// server.
+    pub fn is_shared_enabled(&self) -> bool {
+        self.shared_enabled.unwrap_or(true)
+    }
+
     /// Reads the two files in `root`; a missing file counts as empty.
     pub fn load(root: &Path) -> Result<Self, ConfigError> {
         let base = read_layer(root, CONFIG_FILE)?;
@@ -279,6 +296,9 @@ impl ProjectConfig {
             }
             if layer.write.enabled.is_some() {
                 config.write_enabled = layer.write.enabled;
+            }
+            if layer.shared.enabled.is_some() {
+                config.shared_enabled = layer.shared.enabled;
             }
             if layer.land.push.is_some() {
                 config.land_push = layer.land.push;

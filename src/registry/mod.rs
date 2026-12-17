@@ -5,6 +5,7 @@
 pub mod document;
 pub mod lock;
 pub mod record;
+pub mod shared_document;
 pub mod store;
 
 use std::io;
