@@ -162,7 +162,8 @@ impl Lifecycle<'_> {
     }
 
     /// The record of the server as the registry holds it now, saved again when
-    /// the failure of another instance forgot it in the meantime.
+    /// the failure of another instance forgot it in the meantime, on another
+    /// port when a new server took its own since.
     fn registered_server(
         &self,
         server_record: &SharedServerRecord,
@@ -171,8 +172,21 @@ impl Lifecycle<'_> {
             if let Some(current) = locked.registry().shared_server(&server_record.name) {
                 return Ok(current.clone());
             }
-            locked.apply(&[RegistryChange::SaveSharedServer(server_record.clone())])?;
-            Ok(server_record.clone())
+            let is_port_taken = locked
+                .registry()
+                .shared_servers
+                .iter()
+                .any(|server| server.port == server_record.port);
+            let restored = SharedServerRecord {
+                port: if is_port_taken {
+                    self.free_server_port(locked.registry())?
+                } else {
+                    server_record.port
+                },
+                ..server_record.clone()
+            };
+            locked.apply(&[RegistryChange::SaveSharedServer(restored.clone())])?;
+            Ok(restored)
         })
     }
 
@@ -1117,6 +1131,29 @@ mod tests {
 
         let database = assignment_of(&machine.instance(&path)).database;
         assert!(machine.docker.has_database(&database));
+    }
+
+    #[test]
+    fn should_take_another_port_when_a_new_server_took_the_one_of_a_forgotten_server() {
+        let machine = Machine::new();
+        let first = machine.register("app-main", "postgres:18");
+        let second = machine.register("app-feat", "postgres:17");
+        let lifecycle = machine.lifecycle(&AllFree);
+        let (server_record, assignment) = lifecycle.assign(&first).unwrap().unwrap().remove(0);
+        machine
+            .store
+            .locked(Duration::from_secs(5), |locked| {
+                locked.apply(&[RegistryChange::RemoveSharedServer(
+                    server_record.name.clone(),
+                )])
+            })
+            .unwrap();
+        lifecycle.assign(&second).unwrap();
+
+        let port = lifecycle.activate(&server_record, &assignment).unwrap();
+
+        assert_ne!(port, server_record.port);
+        assert_eq!(machine.store.read().unwrap().shared_servers.len(), 2);
     }
 
     #[test]
