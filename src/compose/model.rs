@@ -24,6 +24,12 @@ pub struct Service {
     /// `container_name`, when set.
     #[serde(default)]
     pub container_name: Option<String>,
+    /// `image`, when set.
+    #[serde(default)]
+    pub image: Option<String>,
+    /// The `build` key, whatever it holds.
+    #[serde(default)]
+    pub build: Option<serde::de::IgnoredAny>,
     /// The published ports.
     #[serde(default, deserialize_with = "null_as_default")]
     pub ports: Vec<PortMapping>,

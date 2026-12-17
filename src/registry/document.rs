@@ -8,14 +8,15 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Tab
 
 use super::RegistryError;
 use super::record::{
-    AssignedPort, CheckoutOrigin, InstanceRecord, PortDetail, Registry, RegistryChange,
-    normalize_path,
+    AssignedPort, CheckoutOrigin, InstanceRecord, PortDetail, RegisteredService, Registry,
+    RegistryChange, normalize_path,
 };
 use crate::discovery::PortKind;
 use crate::global_config::MAX_SLOT_SIZE;
 use crate::host_label::{host_of_label, is_valid_host, pick_label};
 use crate::port_range::PortRange;
 use crate::project_config::{check_variable_name, is_valid_variable_name};
+use crate::service_images::is_storable_image;
 
 /// The only registry version devslot understands.
 pub const REGISTRY_VERSION: i64 = 1;
@@ -30,6 +31,9 @@ const HOST_KEY: &str = "host";
 const WEB_PORT_KEY: &str = "web_port";
 const PROJECT_KEY: &str = "project";
 const WORKTREE_KEY: &str = "worktree";
+const SERVICES_KEY: &str = "services";
+const IMAGE_KEY: &str = "image";
+const BUILD_KEY: &str = "build";
 
 struct Problem {
     entry: String,
@@ -141,7 +145,35 @@ fn read_instance(table: &Table, index: usize) -> Result<InstanceRecord, Problem>
         host: host.unwrap_or_default(),
         web_port_variable,
         origin: read_origin(table),
+        services: read_services(table),
     })
+}
+
+/// Reads the services leniently, like the origin: a `services` that is not a
+/// table reads as absent, an entry that is not a table is skipped, and a
+/// field of the wrong type reads as unknown, never as malformed.
+fn read_services(table: &Table) -> Option<Vec<RegisteredService>> {
+    let services = table.get(SERVICES_KEY)?.as_table_like()?;
+    let mut read: Vec<RegisteredService> = services
+        .iter()
+        .filter_map(|(name, item)| {
+            let service = item.as_table_like()?;
+            Some(RegisteredService {
+                name: name.to_owned(),
+                image: service
+                    .get(IMAGE_KEY)
+                    .and_then(Item::as_str)
+                    .filter(|image| is_storable_image(image))
+                    .map(str::to_owned),
+                is_built: service
+                    .get(BUILD_KEY)
+                    .and_then(Item::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect();
+    read.sort_by(|first, second| first.name.cmp(&second.name));
+    Some(read)
 }
 
 /// Reads the origin leniently: it is cosmetic, so anything but a non-empty
@@ -598,6 +630,24 @@ fn new_table(record: &InstanceRecord, path_text: &str, needs_blank_line: bool) -
         table.insert(PROJECT_KEY, value(origin.project.as_str()));
         table.insert(WORKTREE_KEY, value(origin.is_worktree));
     }
+    if let Some(services) = &record.services {
+        table.insert(SERVICES_KEY, value(services_value(services)));
+    }
+    table
+}
+
+fn services_value(services: &[RegisteredService]) -> InlineTable {
+    let mut table = InlineTable::new();
+    for service in services {
+        let mut fields = InlineTable::new();
+        if let Some(image) = &service.image {
+            fields.insert(IMAGE_KEY, image.as_str().into());
+        }
+        if service.is_built {
+            fields.insert(BUILD_KEY, true.into());
+        }
+        table.insert(&service.name, fields.into());
+    }
     table
 }
 
@@ -633,6 +683,16 @@ fn update_table(table: &mut Table, record: &InstanceRecord) {
     if let Some(origin) = &record.origin {
         set_origin(table, origin);
     }
+    if let Some(services) = &record.services {
+        set_services(table, services);
+    }
+}
+
+fn set_services(table: &mut Table, services: &[RegisteredService]) {
+    if read_services(table).as_deref() == Some(services) {
+        return;
+    }
+    table.insert(SERVICES_KEY, value(services_value(services)));
 }
 
 fn set_origin(table: &mut Table, origin: &CheckoutOrigin) {
@@ -763,6 +823,7 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
             host: format!("{name}.localhost"),
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
         }
     }

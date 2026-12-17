@@ -46,6 +46,18 @@ pub struct CheckoutOrigin {
     pub is_worktree: bool,
 }
 
+/// A compose service of a checkout, as the registry remembers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredService {
+    /// The service name in the compose file.
+    pub name: String,
+    /// The image, `None` when unknown: a service with `build:` alone, or one
+    /// whose image is too long or holds control characters.
+    pub image: Option<String>,
+    /// Whether the service is built locally (it has a `build:` key).
+    pub is_built: bool,
+}
+
 /// A registered checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceRecord {
@@ -68,6 +80,10 @@ pub struct InstanceRecord {
     /// Where the checkout comes from; `None` for an entry saved before devslot
     /// stored it, or whose keys are unreadable.
     pub origin: Option<CheckoutOrigin>,
+    /// Every service of the dev compose file, by name, as read when the
+    /// checkout was registered; `None` for an entry saved before devslot
+    /// stored them, or whose keys are unreadable.
+    pub services: Option<Vec<RegisteredService>>,
     /// Whether the entry has no host in the file: `host` was computed on
     /// read, and the next registration saves it.
     pub is_host_unsaved: bool,

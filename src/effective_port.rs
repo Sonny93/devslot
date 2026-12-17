@@ -8,6 +8,7 @@ use std::path::Path;
 use crate::discovery::PortKind;
 use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
 use crate::registry::record::{InstanceRecord, PortDetail};
+use crate::service_images::web_port_of_image;
 use crate::worktree_guard::is_tracked;
 
 /// A port variable of an instance with the port it listens on. It is not an
@@ -95,15 +96,34 @@ pub fn effective_ports(instance: &InstanceRecord, settings: &[EnvSetting]) -> Ve
 
 /// Where `port` can be opened; `None` for a service port. The web port that
 /// `[web] port` names is on the host of the instance, the others on
-/// `localhost`.
+/// `localhost`. A service port whose image is of a known family and whose
+/// container port serves a web page (mailpit 8025) is opened on `localhost`
+/// too; its `kind` stays `service`.
 pub fn url_of(instance: &InstanceRecord, port: &EffectivePort) -> Option<String> {
     if port.detail.kind != PortKind::Web {
-        return None;
+        return is_web_service_port(instance, port)
+            .then(|| format!("http://localhost:{}", port.port));
     }
     if is_app_port(instance, port) {
         return Some(format!("http://{}:{}", instance.host, port.port));
     }
     Some(format!("http://localhost:{}", port.port))
+}
+
+fn is_web_service_port(instance: &InstanceRecord, port: &EffectivePort) -> bool {
+    let (Some(service), Some(target), Some(services)) = (
+        port.detail.service.as_deref(),
+        port.detail.target,
+        instance.services.as_ref(),
+    ) else {
+        return false;
+    };
+    services
+        .iter()
+        .find(|known| known.name == service)
+        .and_then(|known| known.image.as_deref())
+        .and_then(web_port_of_image)
+        == Some(target)
 }
 
 /// The URL of the web port opened on the host of the instance, when `[web]
@@ -173,6 +193,7 @@ mod tests {
             host: "app-3f2a.localhost".to_owned(),
             web_port_variable: web_port_variable.map(str::to_owned),
             origin: None,
+            services: None,
             is_host_unsaved: false,
         }
     }

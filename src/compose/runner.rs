@@ -2,7 +2,7 @@
 //! stop, remove, list containers and volumes. They show Compose's own output
 //! and keep the caller's environment, unlike the read-only probes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -22,7 +22,25 @@ const CONTAINERS_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTING_TIMEOUT: Duration = Duration::from_secs(30);
 const MODEL_TIMEOUT: Duration = Duration::from_secs(30);
 const NOT_PUBLISHED: u16 = 0;
-const RUNNING_PROJECTS_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}";
+const RUNNING_SERVICES_FORMAT: &str =
+    "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}";
+
+/// The compose projects with a running container, each with the services of
+/// its running containers (empty when Docker did not give the service label).
+pub type RunningServices = BTreeMap<String, BTreeSet<String>>;
+
+fn parse_running_services(text: &str) -> RunningServices {
+    let mut running = RunningServices::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let (project, service) = line.split_once('\t').unwrap_or((line, ""));
+        let services = running.entry(project.trim().to_owned()).or_default();
+        let service = service.trim();
+        if !service.is_empty() {
+            services.insert(service.to_owned());
+        }
+    }
+    running
+}
 
 /// Why a command that acts on an instance did not complete. No message quotes
 /// Docker's output.
@@ -116,9 +134,10 @@ pub trait ComposeRunner {
         volume_key: Option<&str>,
     ) -> Result<Vec<String>, RunnerError>;
 
-    /// The compose projects that have at least one running container, for the
-    /// whole machine, found by label alone in one call.
-    fn running_projects(&self) -> Result<BTreeSet<String>, RunnerError>;
+    /// The compose projects that have at least one running container, with
+    /// the services of those containers, for the whole machine, found by
+    /// label alone in one call.
+    fn running_services(&self) -> Result<RunningServices, RunnerError>;
 
     /// `volume rm`: no call when `names` is empty.
     fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError>;
@@ -309,18 +328,13 @@ impl ComposeRunner for DockerRunner {
         self.list_names(command, "volume ls")
     }
 
-    fn running_projects(&self) -> Result<BTreeSet<String>, RunnerError> {
+    fn running_services(&self) -> Result<RunningServices, RunnerError> {
         let mut command = self.plain_command(&[]);
         command
             .args(["ps", "--filter", "label=com.docker.compose.project"])
-            .args(["--format", RUNNING_PROJECTS_FORMAT]);
+            .args(["--format", RUNNING_SERVICES_FORMAT]);
         let text = self.run_captured(command, self.containers_timeout, "ps")?;
-        Ok(text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect())
+        Ok(parse_running_services(&text))
     }
 
     fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError> {
@@ -467,7 +481,7 @@ pub mod testing {
         volumes: Vec<String>,
         project_containers: Vec<String>,
         networks: Vec<String>,
-        running_projects: Vec<String>,
+        running_services: RunningServices,
         model: Option<String>,
         failing_commands: Vec<&'static str>,
         calls: RefCell<Vec<RecordedCall>>,
@@ -502,10 +516,10 @@ pub mod testing {
             self
         }
 
-        /// Answers `running_projects` with `names`.
+        /// Answers `running_services` with `running`.
         #[must_use]
-        pub fn with_running_projects(mut self, names: Vec<String>) -> Self {
-            self.running_projects = names;
+        pub fn with_running_services(mut self, running: RunningServices) -> Self {
+            self.running_services = running;
             self
         }
 
@@ -584,9 +598,9 @@ pub mod testing {
             Ok(self.volumes.clone())
         }
 
-        fn running_projects(&self) -> Result<BTreeSet<String>, RunnerError> {
+        fn running_services(&self) -> Result<RunningServices, RunnerError> {
             self.record("docker ps", None, Vec::new())?;
-            Ok(self.running_projects.iter().cloned().collect())
+            Ok(self.running_services.clone())
         }
 
         fn remove_volumes(&self, names: &[String]) -> Result<(), RunnerError> {
@@ -697,24 +711,37 @@ mod tests {
     }
 
     #[test]
-    fn should_list_the_running_projects_once_each_when_asked() {
+    fn should_list_the_running_services_of_each_project_in_one_call_when_asked() {
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("log");
         let program = script(
             directory.path(),
             &format!(
-                "printf '%s\\n' \"$*\" >> '{}'\nprintf 'app-1\\napp-2\\napp-1\\n'",
+                "printf '%s\\n' \"$*\" >> '{}'\nprintf 'app-1\\tdb\\napp-2\\tweb\\napp-1\\tdb\\napp-1\\tcache\\napp-3\\n'",
                 log.display()
             ),
         );
 
-        let projects = DockerRunner::new(program).running_projects().unwrap();
+        let running = DockerRunner::new(program).running_services().unwrap();
 
-        assert_eq!(projects.into_iter().collect::<Vec<_>>(), ["app-1", "app-2"]);
+        assert_eq!(
+            running
+                .iter()
+                .map(|(project, services)| (
+                    project.as_str(),
+                    services.iter().map(String::as_str).collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("app-1", vec!["cache", "db"]),
+                ("app-2", vec!["web"]),
+                ("app-3", vec![])
+            ]
+        );
         assert_eq!(
             logged(&log),
             [
-                r#"ps --filter label=com.docker.compose.project --format {{.Label "com.docker.compose.project"}}"#
+                "ps --filter label=com.docker.compose.project --format {{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}"
             ]
         );
     }

@@ -16,14 +16,95 @@ const PATH_PREFIX: &str = "path=";
 const REASON_PREFIX: &str = "reason=";
 const DATE_PREFIX: &str = "date=";
 const IDENTITY_PREFIX: &str = "identity=";
+const CODE_PREFIX: &str = "code=";
 const TEMP_EXTENSION_PREFIX: &str = "tmp-";
 const SECONDS_PER_DAY: u64 = 86_400;
+
+/// Why a worktree was kept, as a closed vocabulary a client can switch on.
+/// `ds ls --json` prints the word of each code; a client reads a word it does
+/// not know as `other`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptCode {
+    /// The folder is the main checkout, not a linked worktree.
+    MainCheckout,
+    /// Git locked the worktree.
+    Locked,
+    /// A program runs inside it.
+    Process,
+    /// A Claude Code session uses it.
+    Session,
+    /// It holds uncommitted changes.
+    UncommittedChanges,
+    /// It holds commits no branch reaches.
+    UnreachableCommits,
+    /// It holds unsaved work, without telling the two kinds above apart.
+    UnsavedWork,
+    /// It could not be examined.
+    Unexamined,
+    /// It changed while it was being removed.
+    Changed,
+    /// Another creation or removal of it was running.
+    Busy,
+    /// Git could not remove it.
+    GitFailed,
+    /// Its app could not be stopped.
+    AppNotStopped,
+    /// An entry written before the codes existed, or by a newer version.
+    Other,
+}
+
+const ALL_CODES: [KeptCode; 13] = [
+    KeptCode::MainCheckout,
+    KeptCode::Locked,
+    KeptCode::Process,
+    KeptCode::Session,
+    KeptCode::UncommittedChanges,
+    KeptCode::UnreachableCommits,
+    KeptCode::UnsavedWork,
+    KeptCode::Unexamined,
+    KeptCode::Changed,
+    KeptCode::Busy,
+    KeptCode::GitFailed,
+    KeptCode::AppNotStopped,
+    KeptCode::Other,
+];
+
+impl KeptCode {
+    /// The word `ds ls --json` prints and the entry stores.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::MainCheckout => "main_checkout",
+            Self::Locked => "locked",
+            Self::Process => "process",
+            Self::Session => "session",
+            Self::UncommittedChanges => "uncommitted_changes",
+            Self::UnreachableCommits => "unreachable_commits",
+            Self::UnsavedWork => "unsaved_work",
+            Self::Unexamined => "unexamined",
+            Self::Changed => "changed",
+            Self::Busy => "busy",
+            Self::GitFailed => "git_failed",
+            Self::AppNotStopped => "app_not_stopped",
+            Self::Other => "other",
+        }
+    }
+
+    /// The code of `word`; `Other` for a word this version does not know.
+    pub fn from_word(word: &str) -> Self {
+        ALL_CODES
+            .into_iter()
+            .find(|code| code.word() == word)
+            .unwrap_or(Self::Other)
+    }
+}
 
 /// A worktree that was asked to be removed and is still there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptWorktree {
     /// The worktree.
     pub path: PathBuf,
+    /// Why it was kept, as a code.
+    pub code: KeptCode,
     /// Why it was kept, in a few words.
     pub reason: String,
     /// The UTC date of the request, `YYYY-MM-DD`.
@@ -39,8 +120,9 @@ struct StoredEntry {
 impl StoredEntry {
     fn to_text(&self) -> String {
         format!(
-            "{PATH_PREFIX}{}\n{REASON_PREFIX}{}\n{DATE_PREFIX}{}\n{IDENTITY_PREFIX}{}\n",
+            "{PATH_PREFIX}{}\n{CODE_PREFIX}{}\n{REASON_PREFIX}{}\n{DATE_PREFIX}{}\n{IDENTITY_PREFIX}{}\n",
             self.kept.path.display(),
+            self.kept.code.word(),
             single_line(&self.kept.reason),
             self.kept.date,
             self.identity.to_text()
@@ -52,6 +134,7 @@ impl StoredEntry {
         Some(Self {
             kept: KeptWorktree {
                 path: PathBuf::from(value_of(PATH_PREFIX)?),
+                code: value_of(CODE_PREFIX).map_or(KeptCode::Other, KeptCode::from_word),
                 reason: value_of(REASON_PREFIX)?.to_owned(),
                 date: value_of(DATE_PREFIX)?.to_owned(),
             },
@@ -87,17 +170,18 @@ fn entry_path(state_directory: &Path, key: &WorktreeKey) -> PathBuf {
 }
 
 /// Records that the worktree of `key` was asked to be removed at `now` and
-/// kept for `reason`, tied to the folder that is there now: nothing is written
+/// kept for `reason`, which `code` names, tied to the folder that is there now: nothing is written
 /// when there is none. Written atomically: a temporary file, then a rename.
 pub fn record(
     state_directory: &Path,
     key: &WorktreeKey,
-    reason: &str,
+    (code, reason): (KeptCode, &str),
     now: SystemTime,
 ) -> std::io::Result<()> {
     let entry = StoredEntry {
         kept: KeptWorktree {
             path: key.path().to_path_buf(),
+            code,
             reason: reason.to_owned(),
             date: utc_date(now),
         },
@@ -208,6 +292,8 @@ mod tests {
         assert_eq!(utc_timestamp(1_709_251_199), "2024-02-29T23:59:59Z");
     }
 
+    const LOCKED: (KeptCode, &str) = (KeptCode::Locked, "locked");
+
     fn moment(seconds: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(seconds)
     }
@@ -234,7 +320,7 @@ mod tests {
         record(
             state.path(),
             &key,
-            "in use by 12 (node)",
+            (KeptCode::Process, "in use by 12 (node)"),
             moment(1_700_000_000),
         )
         .unwrap();
@@ -243,6 +329,7 @@ mod tests {
             read(state.path(), &key),
             Some(KeptWorktree {
                 path: key.path().to_path_buf(),
+                code: KeptCode::Process,
                 reason: "in use by 12 (node)".to_owned(),
                 date: "2023-11-14".to_owned(),
             })
@@ -254,7 +341,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let worktrees = tempfile::tempdir().unwrap();
         let key = existing_worktree(worktrees.path(), "feat");
-        record(state.path(), &key, "locked", moment(0)).unwrap();
+        record(state.path(), &key, LOCKED, moment(0)).unwrap();
         std::fs::remove_dir_all(key.path()).unwrap();
 
         assert_eq!(list(state.path()), Vec::new());
@@ -267,7 +354,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let worktrees = tempfile::tempdir().unwrap();
         let key = existing_worktree(worktrees.path(), "feat");
-        record(state.path(), &key, "locked", moment(0)).unwrap();
+        record(state.path(), &key, LOCKED, moment(0)).unwrap();
         std::fs::rename(key.path(), worktrees.path().join("feat-old")).unwrap();
         existing_worktree(worktrees.path(), "feat");
 
@@ -283,7 +370,7 @@ mod tests {
         let key = existing_worktree(worktrees.path(), "feat");
         std::fs::remove_dir_all(key.path()).unwrap();
 
-        let result = record(state.path(), &key, "locked", moment(0));
+        let result = record(state.path(), &key, LOCKED, moment(0));
 
         assert!(result.is_err());
         assert!(!entry_path(state.path(), &key).exists());
@@ -295,8 +382,8 @@ mod tests {
         let worktrees = tempfile::tempdir().unwrap();
         let key = existing_worktree(worktrees.path(), "feat");
         let neighbour = existing_worktree(worktrees.path(), "other");
-        record(state.path(), &key, "locked", moment(0)).unwrap();
-        record(state.path(), &neighbour, "locked", moment(0)).unwrap();
+        record(state.path(), &key, LOCKED, moment(0)).unwrap();
+        record(state.path(), &neighbour, LOCKED, moment(0)).unwrap();
 
         forget(state.path(), &key);
 
@@ -310,8 +397,8 @@ mod tests {
         let worktrees = tempfile::tempdir().unwrap();
         let second = existing_worktree(worktrees.path(), "b");
         let first = existing_worktree(worktrees.path(), "a");
-        record(state.path(), &second, "locked", moment(0)).unwrap();
-        record(state.path(), &first, "locked", moment(0)).unwrap();
+        record(state.path(), &second, LOCKED, moment(0)).unwrap();
+        record(state.path(), &first, LOCKED, moment(0)).unwrap();
         std::fs::write(kept_directory(state.path()).join("abcd.tmp-1"), "path=/x").unwrap();
 
         let paths: Vec<PathBuf> = list(state.path())
@@ -331,8 +418,42 @@ mod tests {
         let worktrees = tempfile::tempdir().unwrap();
         let key = existing_worktree(worktrees.path(), "feat");
 
-        record(state.path(), &key, "first\nsecond", moment(0)).unwrap();
+        record(
+            state.path(),
+            &key,
+            (KeptCode::Other, "first\nsecond"),
+            moment(0),
+        )
+        .unwrap();
 
         assert_eq!(read(state.path(), &key).unwrap().reason, "first second");
+    }
+
+    #[test]
+    fn should_read_an_entry_written_before_the_codes_as_other() {
+        let state = tempfile::tempdir().unwrap();
+        let worktrees = tempfile::tempdir().unwrap();
+        let key = existing_worktree(worktrees.path(), "feat");
+        record(state.path(), &key, LOCKED, moment(0)).unwrap();
+        let file = entry_path(state.path(), &key);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let without_code = text
+            .lines()
+            .filter(|line| !line.starts_with(CODE_PREFIX))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        std::fs::write(&file, without_code).unwrap();
+
+        assert_eq!(read(state.path(), &key).unwrap().code, KeptCode::Other);
+    }
+
+    #[test]
+    fn should_read_a_code_this_version_does_not_know_as_other() {
+        assert_eq!(KeptCode::from_word("something_new"), KeptCode::Other);
+        assert_eq!(
+            KeptCode::from_word("app_not_stopped"),
+            KeptCode::AppNotStopped
+        );
     }
 }

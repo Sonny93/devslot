@@ -89,7 +89,7 @@ pub fn registration_or_exit_code(
     closing_line: &str,
 ) -> Result<Registration, u8> {
     match outcome {
-        RegistrationOutcome::Registered(registration) => Ok(registration),
+        RegistrationOutcome::Registered(registration) => Ok(*registration),
         RegistrationOutcome::SkippedOptedOut => Err(exit_code::SUCCESS),
         RegistrationOutcome::Refused(refusal) => {
             Err(report_refusal(&refusal, machine, style, closing_line))

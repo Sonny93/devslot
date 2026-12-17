@@ -29,7 +29,8 @@
 # `docker_ps`, `docker_rm`, `network_ls`, `network_rm`, `volume_ls`, `volume_rm`.
 # `docker ps --filter label=com.docker.compose.project --format ...` (the
 # machine-wide listing of `ds ls`) prints the file $DOCKER_FAKE_RUNNING_PROJECTS
-# when set, one compose project name per line, else nothing. It fails with the
+# when set, one line per container, `<project>` or `<project><TAB><service>`, else
+# nothing. It fails with the
 # same name as the other `docker ps` call, `docker_ps`.
 # `up`, `down`, `rm` and `volume rm` exit 0 after logging.
 # When $DOCKER_FAKE_SLEEP is set (seconds, decimals allowed), every `config`

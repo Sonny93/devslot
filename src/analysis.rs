@@ -21,6 +21,8 @@ use crate::error::ToolError;
 use crate::project::dotenv::{EnvFile, EnvRead, lookup_value, read_env_file};
 use crate::project::vite::{ViteDetection, detect_vite};
 use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
+use crate::registry::record::RegisteredService;
+use crate::service_images::services_of;
 use crate::shell_quote::shell_quote;
 
 /// The `.env` file read at the checkout root.
@@ -193,6 +195,15 @@ impl CheckoutAnalysis {
     /// The dev compose file, relative to the checkout root.
     pub fn dev_file(&self) -> Option<&str> {
         selected_file(&self.selection)
+    }
+
+    /// The services of the dev compose file: empty without one, `None` when
+    /// Docker could not read it.
+    pub fn dev_services(&self) -> Option<Vec<RegisteredService>> {
+        let Some(file) = self.dev_file() else {
+            return Some(Vec::new());
+        };
+        read_probe(&self.probed_files, file).map(|probed| services_of(&probed.config))
     }
 
     /// The findings that block `ds up` and `ds run`, and the warnings shown

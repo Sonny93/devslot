@@ -319,6 +319,7 @@ mod tests {
     use super::*;
     use crate::checks::finding::{Check, Summary};
     use crate::discovery::{PortKind, PortSource};
+    use crate::kept_worktrees::KeptCode;
     use crate::services_state::ServicesState;
 
     fn plain() -> Style {
@@ -541,6 +542,9 @@ mod tests {
             sessions: Vec::new(),
             other_listeners: Vec::new(),
             ports: registered_info().ports,
+            services: None,
+            last_activity: None,
+            tunneler: None,
         }
     }
 
@@ -559,6 +563,7 @@ mod tests {
             capabilities: Vec::new(),
             ui: stopped_ui(),
             shared: Vec::new(),
+            kept_worktrees: Vec::new(),
             instances: vec![listed("app-3f2a", Some(true)), listed("web-9b1c", None)],
         };
 
@@ -594,6 +599,7 @@ mod tests {
     fn should_list_the_kept_worktrees_with_the_command_that_removes_them() {
         let kept = vec![KeptWorktree {
             path: "/wt/app/feat".into(),
+            code: KeptCode::Process,
             reason: "in use by 12 (node)".to_owned(),
             date: "2026-11-16".to_owned(),
         }];
@@ -617,6 +623,7 @@ mod tests {
             capabilities: Vec::new(),
             ui: stopped_ui(),
             shared: Vec::new(),
+            kept_worktrees: Vec::new(),
             instances: Vec::new(),
         };
 
@@ -633,6 +640,7 @@ mod tests {
             capabilities: Vec::new(),
             ui: stopped_ui(),
             shared: Vec::new(),
+            kept_worktrees: Vec::new(),
             instances: vec![listed("app-3f2a", Some(false))],
         };
 

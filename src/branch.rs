@@ -24,7 +24,9 @@ pub fn current_branch(checkout: &Path) -> Option<String> {
     branch_name_of(&head)
 }
 
-fn git_directory_of(checkout: &Path) -> Option<PathBuf> {
+/// The git folder of `checkout`: its `.git` folder, or the one its `.git` file
+/// points to (a linked worktree). Read without running git.
+pub fn git_directory_of(checkout: &Path) -> Option<PathBuf> {
     let entry = checkout.join(GIT_ENTRY);
     let metadata = fs::metadata(&entry).ok()?;
     if metadata.is_dir() {

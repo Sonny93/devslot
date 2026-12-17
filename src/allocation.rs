@@ -158,6 +158,7 @@ pub fn allocate_new(
             ports,
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
         });
     }
@@ -252,6 +253,7 @@ mod tests {
             host: format!("name-{slot}-{}.localhost", path.len()),
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
         }
     }

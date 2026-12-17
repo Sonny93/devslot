@@ -5,7 +5,7 @@
 - With `[tunneler] host` set, `ds info` (text and `--json`) and the SessionStart context give a command and a link; `tunneler.command` always carries the full instance name.
 - The short link `tunneler://ds/<host>/<hash>` is emitted only when the hash is the last segment of the instance name (after the last `-`), holds 4 to 16 lowercase hexadecimal digits, and no other instance of the registry has a name ending with the same segment.
 - Otherwise the link is the long form `tunneler://devslot/<host>/<instance>`. There is no setting to choose the form.
-- `ds ls --json` does not carry the link.
+- `ds ls --json` carries the same `tunneler` object for each instance, omitted without a valid `[tunneler] host`.
 
 ## The listing
 
@@ -15,7 +15,12 @@
 - `app` is omitted when the checkout has no `run` key, `null` when systemd could not answer, and `stopped` with `since: null` when systemd does not hold the unit (after a reboot).
 - `starting` means the unit is active and nothing of it listens on the configured web port yet.
 - `sessions` never proves a worktree is free: a session started without the hook or the plugin is seen only through its process, or not at all. The title is the one at the start of the session.
-- `ds ls` runs no `git` and no `claude`: the branch is read from `HEAD`, regular files only, 1 KiB at most.
+- `ds ls` runs no `git` and no `claude`, and exactly one `docker ps`: the branch is read from `HEAD`, regular files only, 1 KiB at most.
+- `capabilities` announces `"services"`, `"kept"` and `"activity"` for the `services`, `kept_worktrees` and `last_activity` keys.
+- `services` lists all the compose services of an instance, published or not, and `image` is always present (`null` when unknown). A service with `build:` alone has no image; `services` is absent for an entry not yet refreshed by `ds ensure`.
+- A service port gets a `url` only when its image is of a known family and its `target` serves a web page (`mailpit` 8025); its `kind` stays `service`.
+- `last_activity` is the most recent date among the git index, `logs/HEAD` and the session leases of the worktree, read with `stat` on regular files only. It does not see an edit with no git or `ds` command, and an editor that refreshes the index advances it.
+- A kept worktree has a `code` of the closed list (`main_checkout`, `locked`, `process`, `session`, `uncommitted_changes`, `unreachable_commits`, `unsaved_work`, `unexamined`, `changed`, `busy`, `git_failed`, `app_not_stopped`, `other`); a client reads an unknown code as `other`.
 
 ## The app
 

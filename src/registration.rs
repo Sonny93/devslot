@@ -21,7 +21,9 @@ use crate::global_config::{GlobalConfig, effective_write_enabled};
 use crate::instance_name::{DEFAULT_HASH_LENGTH, FULL_HASH_LENGTH, HASH_LENGTH_STEP, derive_name};
 use crate::project::env_file::env_source;
 use crate::project_config::ProjectConfig;
-use crate::registry::record::{CheckoutOrigin, InstanceRecord, Registry, RegistryChange};
+use crate::registry::record::{
+    CheckoutOrigin, InstanceRecord, RegisteredService, Registry, RegistryChange,
+};
 use crate::registry::store::{LockedRegistry, RegistryStore};
 
 /// The longest a command under a deadline waits for the registry lock.
@@ -114,7 +116,7 @@ pub enum Refusal {
 #[derive(Debug)]
 pub enum RegistrationOutcome {
     /// The checkout is registered.
-    Registered(Registration),
+    Registered(Box<Registration>),
     /// An automatic registration found the checkout opted out and did nothing.
     SkippedOptedOut,
     /// The checkout is not registered.
@@ -223,13 +225,13 @@ pub fn register(context: &RegistrationContext<'_>) -> Result<RegistrationOutcome
         .store
         .locked(lock_timeout, |locked| register_locked(&pending, locked))?;
     Ok(match allocated {
-        Allocated::Saved(saved) => RegistrationOutcome::Registered(Registration {
+        Allocated::Saved(saved) => RegistrationOutcome::Registered(Box::new(Registration {
             instance: saved.instance,
             change: saved.change,
             warnings: findings,
             cleared_opt_out: saved.cleared_opt_out,
             env_lines: saved.env_lines,
-        }),
+        })),
         Allocated::OptedOut => RegistrationOutcome::SkippedOptedOut,
         Allocated::Conflicts(conflicts) => {
             let blocking = conflicts.into_iter().chain(findings).collect();
@@ -267,9 +269,12 @@ fn register_locked(
     }
     let existing = locked.registry().find(root).cloned();
     let record = match allocate(pending, locked.registry(), existing.as_ref()) {
-        Ok(record) => with_origin(
-            with_web_port(record, &pending.analysis.config),
-            &pending.origin,
+        Ok(record) => with_services(
+            with_origin(
+                with_web_port(record, &pending.analysis.config),
+                &pending.origin,
+            ),
+            pending.analysis.dev_services(),
         ),
         Err(error) => return Ok(Allocated::NoRoom(error)),
     };
@@ -317,6 +322,18 @@ fn with_web_port(record: InstanceRecord, config: &ProjectConfig) -> InstanceReco
 fn with_origin(record: InstanceRecord, origin: &CheckoutOrigin) -> InstanceRecord {
     InstanceRecord {
         origin: Some(origin.clone()),
+        ..record
+    }
+}
+
+/// Stores the services read from the compose file; when Docker could not read
+/// it, what the entry already held stays.
+fn with_services(
+    record: InstanceRecord,
+    services: Option<Vec<RegisteredService>>,
+) -> InstanceRecord {
+    InstanceRecord {
+        services: services.or(record.services),
         ..record
     }
 }
@@ -488,7 +505,7 @@ mod tests {
 
     fn registered(outcome: RegistrationOutcome) -> Registration {
         match outcome {
-            RegistrationOutcome::Registered(registration) => registration,
+            RegistrationOutcome::Registered(registration) => *registration,
             RegistrationOutcome::Refused(refusal) => panic!("refused: {refusal:?}"),
             RegistrationOutcome::SkippedOptedOut => panic!("skipped: the checkout is opted out"),
         }
@@ -797,6 +814,7 @@ mod tests {
                     host: "app.localhost".to_owned(),
                     web_port_variable: None,
                     origin: None,
+                    services: None,
                     is_host_unsaved: false,
                 })
             })

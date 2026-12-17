@@ -157,8 +157,12 @@ pub enum SharedService {}
 /// `ds up` starts the app in the background; `"logs"`: `ds logs`; `"restart"`:
 /// `ds restart`; `"instance"`: `--instance <name>` of `ds up`, `ds down`,
 /// `ds restart` and `ds logs`; `"sessions"`: the `sessions` and
-/// `other_listeners` fields; `"ui"`: the `ui` field, and `ds ui`.
-pub const CAPABILITIES: [&str; 6] = ["app", "instance", "logs", "restart", "sessions", "ui"];
+/// `other_listeners` fields; `"ui"`: the `ui` field, and `ds ui`;
+/// `"services"`: the `services` field of each instance; `"kept"`: the root
+/// `kept_worktrees` key; `"activity"`: the `last_activity` field.
+pub const CAPABILITIES: [&str; 9] = [
+    "activity", "app", "instance", "kept", "logs", "restart", "services", "sessions", "ui",
+];
 
 /// Where the app of an instance is, as systemd tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -278,6 +282,37 @@ pub struct OtherListener {
     pub comm: String,
 }
 
+/// A compose service of an instance, in the shape `ds ls --json` prints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedService {
+    /// The service name in the compose file; the key that joins `ports[].service`.
+    pub name: String,
+    /// The image; `null` when unknown (a service with `build:` alone, or an
+    /// entry saved before devslot stored it).
+    pub image: Option<String>,
+    /// Whether the service is built locally.
+    pub build: bool,
+    /// Whether a container of the service runs; `null` when Docker could not
+    /// tell.
+    pub running: Option<bool>,
+}
+
+/// A worktree that Claude Code asked to remove and that is still there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedKeptWorktree {
+    /// The worktree.
+    pub path: String,
+    /// The name of the instance registered at that path; `null` when none is.
+    pub instance: Option<String>,
+    /// Why it was kept, from a closed list of words; a client reads a word it
+    /// does not know as `other`.
+    pub code: &'static str,
+    /// The same reason in a few English words, for display.
+    pub reason: String,
+    /// The UTC date of the request, `YYYY-MM-DD`.
+    pub date: String,
+}
+
 /// One instance in the shape `ds ls --json` prints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedInstance {
@@ -316,6 +351,21 @@ pub struct ListedInstance {
     pub other_listeners: Vec<OtherListener>,
     /// The ports of the instance.
     pub ports: Vec<InfoPort>,
+    /// Every service of the compose file, published or not, except those a
+    /// shared server replaces. Omitted for an entry saved before devslot
+    /// stored them (refreshed by the next `ds ensure`); `[]` when the compose
+    /// file has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub services: Option<Vec<ListedService>>,
+    /// When the worktree was last used, an RFC 3339 UTC date read from file
+    /// dates (the git index, `logs/HEAD`, the session leases); `null` when no
+    /// file is readable.
+    pub last_activity: Option<String>,
+    /// The command and the link that open the instance through Tunneler, as in
+    /// `ds info --json`. Omitted, never `null`, without a valid `[tunneler]
+    /// host`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunneler: Option<TunnelerHint>,
 }
 
 /// What `ds ls --json` prints.
@@ -329,6 +379,8 @@ pub struct ListReport {
     pub ui: UiReport,
     /// Services shared between instances: always empty in v1.
     pub shared: Vec<SharedService>,
+    /// The worktrees Claude Code asked to remove and that are still there.
+    pub kept_worktrees: Vec<ListedKeptWorktree>,
     /// Every instance of the machine.
     pub instances: Vec<ListedInstance>,
 }

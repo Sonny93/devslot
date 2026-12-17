@@ -4,8 +4,8 @@
 //! no lock, no `git` or `claude` call. The files read per instance are small
 //! and bounded: its `devslot.local.toml`, its `devslot.toml`, its `HEAD`.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use crate::app_status::{AppProbe, statuses};
 use crate::app_unit::belongs_to_unit;
@@ -16,7 +16,7 @@ use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
 use crate::commands::info::info_port;
 use crate::commands::machine::Machine;
-use crate::compose::runner::{ComposeRunner, DockerRunner};
+use crate::compose::runner::{ComposeRunner, DockerRunner, RunningServices};
 use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
 };
@@ -24,18 +24,20 @@ use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::instance_processes::{ListenerProcess, Survey, is_session_alive, survey_machine};
 use crate::instance_sessions::sessions_of;
-use crate::kept_worktrees;
+use crate::kept_worktrees::{self, KeptWorktree};
 use crate::paths::DevslotPaths;
 use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
-    AppField, CAPABILITIES, ListReport, ListedInstance, ListedSession, OtherListener,
-    REPORT_VERSION, UiReport, UiState,
+    AppField, CAPABILITIES, ListReport, ListedInstance, ListedKeptWorktree, ListedService,
+    ListedSession, OtherListener, REPORT_VERSION, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
+use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
 use crate::ui_setting::DEFAULT_UI_PORT;
 use crate::ui_unit;
+use crate::worktree_activity::{last_activity, rfc_3339};
 use crate::worktree_lock::WorktreeKey;
 
 /// The most listeners listed for one instance.
@@ -64,11 +66,19 @@ pub trait InstanceProbe {
     fn leases(&self, instance: &InstanceRecord) -> Vec<SessionLease>;
     /// The live records the `SessionStart` hook wrote.
     fn records(&self) -> Vec<SessionRecord>;
+    /// When the checkout of `instance` was last used, from file dates.
+    fn last_activity(&self, instance: &InstanceRecord) -> Option<SystemTime>;
+    /// The worktrees Claude Code asked to remove that are still there.
+    fn kept_worktrees(&self) -> Vec<KeptWorktree>;
+    /// The `[tunneler] host` of the global configuration, when it is valid.
+    fn tunneler_host(&self) -> Option<TunnelerHost>;
 }
 
 struct SystemProbe {
     state_directory: PathBuf,
     ui_endpoint: UiEndpoint,
+    kept: Vec<KeptWorktree>,
+    tunneler_host: Option<TunnelerHost>,
 }
 
 impl InstanceProbe for SystemProbe {
@@ -98,16 +108,35 @@ impl InstanceProbe for SystemProbe {
     fn records(&self) -> Vec<SessionRecord> {
         session_records::live(&self.state_directory, &is_session_alive)
     }
+
+    fn last_activity(&self, instance: &InstanceRecord) -> Option<SystemTime> {
+        last_activity(&instance.path, &self.state_directory)
+    }
+
+    fn kept_worktrees(&self) -> Vec<KeptWorktree> {
+        self.kept.clone()
+    }
+
+    fn tunneler_host(&self) -> Option<TunnelerHost> {
+        self.tunneler_host.clone()
+    }
 }
 
 /// Prints the instances of the machine.
 pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
     let registry = machine.store.read()?;
-    let running = DockerRunner::from_environment().running_projects().ok();
+    let running = DockerRunner::from_environment().running_services().ok();
+    let global = GlobalConfig::load(&machine.paths.config_file).ok();
+    let kept = kept_worktrees::list(machine.paths.state_directory());
     let probe = SystemProbe {
         state_directory: machine.paths.state_directory().to_path_buf(),
-        ui_endpoint: ui_endpoint_of(&machine.paths),
+        ui_endpoint: ui_endpoint_of(&machine.paths, global.as_ref()),
+        kept: kept.clone(),
+        tunneler_host: global.and_then(|global| match global.tunneler {
+            TunnelerSetting::Host(host) => Some(host),
+            TunnelerSetting::NotSet | TunnelerSetting::Invalid { .. } => None,
+        }),
     };
     let report = list_report(
         &registry,
@@ -118,17 +147,14 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     );
     let mut text = render(&report, &registry, as_json)?;
     if !as_json {
-        text.push_str(&render_kept_worktrees(&kept_worktrees::list(
-            machine.paths.state_directory(),
-        )));
+        text.push_str(&render_kept_worktrees(&kept));
     }
     write_stdout(&text)?;
     Ok(exit_code::SUCCESS)
 }
 
-fn ui_endpoint_of(paths: &DevslotPaths) -> UiEndpoint {
-    let port =
-        GlobalConfig::load(&paths.config_file).map_or(DEFAULT_UI_PORT, |global| global.ui.port());
+fn ui_endpoint_of(paths: &DevslotPaths, global: Option<&GlobalConfig>) -> UiEndpoint {
+    let port = global.map_or(DEFAULT_UI_PORT, |global| global.ui.port());
     UiEndpoint {
         unit: ui_unit::unit_name(paths.state_directory()),
         port,
@@ -157,12 +183,13 @@ struct Gathered<'a> {
     app_probe: Option<AppProbe>,
 }
 
-/// The report of the registry; `running` holds the names of the compose
-/// projects with a running container, `None` when Docker could not tell.
+/// The report of the registry; `running` holds the compose projects with a
+/// running container and the services of those containers, `None` when Docker
+/// could not tell.
 /// `survey` looks at `/proc` once for the union of the ports of the instances.
 pub fn list_report(
     registry: &Registry,
-    running: Option<&BTreeSet<String>>,
+    running: Option<&RunningServices>,
     probe: &dyn InstanceProbe,
     units: &dyn UnitManager,
     survey: &dyn Fn(&[u16]) -> Survey,
@@ -185,16 +212,44 @@ pub fn list_report(
     let found_units = statuses(units, &probes, &found.listeners, &endpoint.unit);
     let apps = found_units.apps;
     let records = probe.records();
+    let tunneler_host = probe.tunneler_host();
     ListReport {
         version: REPORT_VERSION,
         capabilities: CAPABILITIES.to_vec(),
         ui: ui_report(&endpoint, found_units.extra.as_ref()),
         shared: Vec::new(),
+        kept_worktrees: probe
+            .kept_worktrees()
+            .iter()
+            .map(|kept| listed_kept_worktree(kept, registry))
+            .collect(),
         instances: gathered
             .iter()
             .zip(apps)
-            .map(|(entry, app)| listed_instance(entry, app, running, probe, &records, &found))
+            .map(|(entry, app)| {
+                let context = InstanceContext {
+                    registry,
+                    running,
+                    probe,
+                    records: &records,
+                    found: &found,
+                    tunneler_host: tunneler_host.as_ref(),
+                };
+                listed_instance(entry, app, &context)
+            })
             .collect(),
+    }
+}
+
+fn listed_kept_worktree(kept: &KeptWorktree, registry: &Registry) -> ListedKeptWorktree {
+    ListedKeptWorktree {
+        path: kept.path.display().to_string(),
+        instance: registry
+            .find(&kept.path)
+            .map(|instance| instance.name.clone()),
+        code: kept.code.word(),
+        reason: sanitize(&kept.reason),
+        date: kept.date.clone(),
     }
 }
 
@@ -236,14 +291,18 @@ fn gather<'a>(instance: &'a InstanceRecord, probe: &dyn InstanceProbe) -> Gather
     }
 }
 
-fn listed_instance(
-    entry: &Gathered,
-    app: AppField,
-    running: Option<&BTreeSet<String>>,
-    probe: &dyn InstanceProbe,
-    records: &[SessionRecord],
-    found: &Survey,
-) -> ListedInstance {
+/// What is read once for the whole machine and shared by every instance.
+struct InstanceContext<'a> {
+    registry: &'a Registry,
+    running: Option<&'a RunningServices>,
+    probe: &'a dyn InstanceProbe,
+    records: &'a [SessionRecord],
+    found: &'a Survey,
+    tunneler_host: Option<&'a TunnelerHost>,
+}
+
+fn listed_instance(entry: &Gathered, app: AppField, context: &InstanceContext) -> ListedInstance {
+    let (probe, found) = (context.probe, context.found);
     let instance = entry.instance;
     ListedInstance {
         name: instance.name.clone(),
@@ -256,17 +315,47 @@ fn listed_instance(
         slot: instance.slot,
         host: instance.host.clone(),
         app_url: app_url(instance, &entry.ports),
-        services_running: running.map(|names| names.contains(&instance.name)),
+        services_running: context
+            .running
+            .map(|projects| projects.contains_key(&instance.name)),
         branch: probe.branch(instance),
         app,
-        sessions: sessions(instance, probe, records, found),
+        sessions: sessions(instance, probe, context.records, found),
         other_listeners: other_listeners(entry, found),
         ports: entry
             .ports
             .iter()
             .map(|port| info_port(instance, port))
             .collect(),
+        services: listed_services(instance, context.running),
+        last_activity: probe.last_activity(instance).map(rfc_3339),
+        tunneler: context.tunneler_host.and_then(|host| {
+            tunneler_hint(
+                host,
+                &instance.name,
+                context.registry.other_names(&instance.path),
+            )
+        }),
     }
+}
+
+fn listed_services(
+    instance: &InstanceRecord,
+    running: Option<&RunningServices>,
+) -> Option<Vec<ListedService>> {
+    let running_here = running.map(|projects| projects.get(&instance.name));
+    instance.services.as_ref().map(|services| {
+        services
+            .iter()
+            .map(|service| ListedService {
+                name: service.name.clone(),
+                image: service.image.clone(),
+                build: service.is_built,
+                running: running_here
+                    .map(|names| names.is_some_and(|names| names.contains(&service.name))),
+            })
+            .collect()
+    })
 }
 
 fn sessions(
@@ -311,8 +400,9 @@ fn sanitize(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use pretty_assertions::assert_eq;
     use serde_json::{Value, json};
@@ -322,9 +412,11 @@ mod tests {
     use crate::app_unit::testing::FakeUnits;
     use crate::discovery::PortKind;
     use crate::instance_processes::{ClaudeProcess, SessionProcess};
+    use crate::kept_worktrees::KeptCode;
     use crate::port_range::PortRange;
     use crate::project_config::LOCAL_CONFIG_FILE;
-    use crate::registry::record::{AssignedPort, CheckoutOrigin, PortDetail};
+    use crate::registry::record::{AssignedPort, CheckoutOrigin, PortDetail, RegisteredService};
+    use crate::tunneler::TunnelerHost;
 
     #[derive(Default)]
     struct FakeProbe {
@@ -333,9 +425,24 @@ mod tests {
         branches: HashMap<String, String>,
         leases: HashMap<String, Vec<SessionLease>>,
         records: Vec<SessionRecord>,
+        activity: HashMap<String, SystemTime>,
+        kept: Vec<KeptWorktree>,
+        tunneler_host: Option<TunnelerHost>,
     }
 
     impl InstanceProbe for FakeProbe {
+        fn last_activity(&self, instance: &InstanceRecord) -> Option<SystemTime> {
+            self.activity.get(&instance.name).copied()
+        }
+
+        fn kept_worktrees(&self) -> Vec<KeptWorktree> {
+            self.kept.clone()
+        }
+
+        fn tunneler_host(&self) -> Option<TunnelerHost> {
+            self.tunneler_host.clone()
+        }
+
         fn ui_endpoint(&self) -> UiEndpoint {
             UiEndpoint {
                 unit: "devslot-ui.service".to_owned(),
@@ -393,6 +500,7 @@ mod tests {
             host: format!("{name}.localhost"),
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
         }
     }
@@ -487,6 +595,7 @@ mod tests {
                 title: Some("Refonte des tunnels".to_owned()),
                 cwd: PathBuf::from("/work/app-main"),
             }],
+            ..FakeProbe::default()
         }
     }
 
@@ -555,6 +664,7 @@ mod tests {
             "host": "app-main.localhost",
             "app_url": "http://app-main.localhost:20050",
             "services_running": true,
+            "last_activity": null,
             "branch": "main",
             "app": {
                 "state": "running",
@@ -593,6 +703,7 @@ mod tests {
             "host": "app-linked.localhost",
             "app_url": "http://app-linked.localhost:20100",
             "services_running": false,
+            "last_activity": null,
             "branch": "feat/ls-json",
             "app": {"state": "stopped", "since": null},
             "sessions": [{"id": "lease-id", "title": null}],
@@ -620,6 +731,7 @@ mod tests {
             "host": "app-forced.localhost",
             "app_url": null,
             "services_running": false,
+            "last_activity": null,
             "branch": null,
             "sessions": [{"id": null, "title": null}],
             "other_listeners": [{"port": 3333, "pid": 901, "comm": "vite"}],
@@ -647,6 +759,7 @@ mod tests {
             "host": "app-failed.localhost",
             "app_url": null,
             "services_running": false,
+            "last_activity": null,
             "branch": null,
             "app": {
                 "state": "failed",
@@ -679,6 +792,7 @@ mod tests {
             "host": "app-killed.localhost",
             "app_url": null,
             "services_running": false,
+            "last_activity": null,
             "branch": null,
             "app": {
                 "state": "failed",
@@ -710,6 +824,7 @@ mod tests {
             "host": "app-starting.localhost",
             "app_url": "http://app-starting.localhost:20300",
             "services_running": false,
+            "last_activity": null,
             "branch": null,
             "app": {"state": "starting", "since": null},
             "sessions": [],
@@ -728,7 +843,7 @@ mod tests {
 
     #[test]
     fn should_print_the_v1_contract_when_the_registry_covers_every_case() {
-        let running: BTreeSet<String> = ["app-main".to_owned()].into();
+        let running: RunningServices = [("app-main".to_owned(), BTreeSet::new())].into();
 
         let report = list_report(
             &golden_registry(),
@@ -742,8 +857,12 @@ mod tests {
         assert_eq!(printed["version"], json!(1));
         assert_eq!(
             printed["capabilities"],
-            json!(["app", "instance", "logs", "restart", "sessions", "ui"])
+            json!([
+                "activity", "app", "instance", "kept", "logs", "restart", "services", "sessions",
+                "ui"
+            ])
         );
+        assert_eq!(printed["kept_worktrees"], json!([]));
         assert_eq!(
             printed["ui"],
             json!({"state": "running", "port": 19999, "url": "http://localhost:19999"})
@@ -884,5 +1003,202 @@ mod tests {
         );
 
         assert_eq!(report.instances[0].other_listeners, Vec::new());
+    }
+
+    fn registered(name: &str, image: Option<&str>, is_built: bool) -> RegisteredService {
+        RegisteredService {
+            name: name.to_owned(),
+            image: image.map(str::to_owned),
+            is_built,
+        }
+    }
+
+    fn service_port(variable: &str, port: u16, service: &str, target: u16) -> AssignedPort {
+        AssignedPort {
+            variable: variable.to_owned(),
+            port,
+            detail: PortDetail {
+                kind: PortKind::Service,
+                service: Some(service.to_owned()),
+                target: Some(target),
+            },
+        }
+    }
+
+    fn with_services(
+        mut record: InstanceRecord,
+        services: Vec<RegisteredService>,
+    ) -> InstanceRecord {
+        record.services = Some(services);
+        record
+    }
+
+    fn report_of(record: InstanceRecord, running: Option<&RunningServices>) -> Value {
+        let report = list_report(
+            &registry_of(vec![record]),
+            running,
+            &FakeProbe::default(),
+            &FakeUnits::default(),
+            &nothing_found,
+        );
+        serde_json::to_value(report).unwrap()["instances"][0].clone()
+    }
+
+    #[test]
+    fn should_print_a_service_that_only_builds_with_a_null_image_and_build_true() {
+        let record = with_services(
+            instance("app-1", 1, 20050),
+            vec![registered("web", None, true)],
+        );
+
+        let printed = report_of(record, None);
+
+        assert_eq!(
+            printed["services"],
+            json!([{"name": "web", "image": null, "build": true, "running": null}])
+        );
+    }
+
+    #[test]
+    fn should_omit_the_services_when_the_entry_predates_them() {
+        let printed = report_of(instance("app-1", 1, 20050), None);
+
+        assert!(!printed.as_object().unwrap().contains_key("services"));
+    }
+
+    #[test]
+    fn should_print_an_empty_list_when_the_compose_file_has_no_service() {
+        let printed = report_of(with_services(instance("app-1", 1, 20050), Vec::new()), None);
+
+        assert_eq!(printed["services"], json!([]));
+    }
+
+    #[test]
+    fn should_mark_each_service_by_its_own_container_when_docker_answers() {
+        let record = with_services(
+            instance("app-1", 1, 20050),
+            vec![
+                registered("postgres", Some("postgres:18"), false),
+                registered("mailpit", Some("axllent/mailpit:v1.28"), false),
+            ],
+        );
+        let running: RunningServices =
+            [("app-1".to_owned(), BTreeSet::from(["postgres".to_owned()]))].into();
+
+        let printed = report_of(record, Some(&running));
+
+        assert_eq!(printed["services"][0]["running"], json!(true));
+        assert_eq!(printed["services"][1]["running"], json!(false));
+    }
+
+    #[test]
+    fn should_give_the_web_port_of_mailpit_a_url_and_the_database_port_none() {
+        let mut record = with_services(
+            instance("app-1", 1, 20050),
+            vec![
+                registered("postgres", Some("postgres:18"), false),
+                registered("mailpit", Some("axllent/mailpit:v1.28"), false),
+            ],
+        );
+        record.ports = vec![
+            service_port("DB_PORT", 20051, "postgres", 5432),
+            service_port("MAIL_WEB_PORT", 20052, "mailpit", 8025),
+            service_port("MAIL_SMTP_PORT", 20053, "mailpit", 1025),
+        ];
+
+        let printed = report_of(record, None);
+
+        assert_eq!(printed["ports"][0].get("url"), None);
+        assert_eq!(printed["ports"][1]["url"], json!("http://localhost:20052"));
+        assert_eq!(printed["ports"][1]["kind"], json!("service"));
+        assert_eq!(printed["ports"][2].get("url"), None);
+    }
+
+    #[test]
+    fn should_print_the_last_activity_as_an_rfc_3339_date() {
+        let probe = FakeProbe {
+            activity: HashMap::from([(
+                "app-1".to_owned(),
+                SystemTime::UNIX_EPOCH + Duration::from_secs(1_765_856_000),
+            )]),
+            ..FakeProbe::default()
+        };
+
+        let report = list_report(
+            &registry_of(vec![instance("app-1", 1, 20050)]),
+            None,
+            &probe,
+            &FakeUnits::default(),
+            &nothing_found,
+        );
+
+        assert_eq!(
+            report.instances[0].last_activity.as_deref(),
+            Some("2025-12-16T03:33:20Z")
+        );
+    }
+
+    #[test]
+    fn should_print_the_tunneler_link_only_when_a_host_is_configured() {
+        let with_host = FakeProbe {
+            tunneler_host: Some(TunnelerHost::parse("vega").unwrap()),
+            ..FakeProbe::default()
+        };
+        let report_with = |probe: &FakeProbe| {
+            list_report(
+                &registry_of(vec![instance("app-1", 1, 20050)]),
+                None,
+                probe,
+                &FakeUnits::default(),
+                &nothing_found,
+            )
+        };
+
+        let configured = serde_json::to_value(report_with(&with_host)).unwrap();
+        let unset = serde_json::to_value(report_with(&FakeProbe::default())).unwrap();
+
+        assert_eq!(
+            configured["instances"][0]["tunneler"]["command"],
+            json!("tunneler devslot vega app-1")
+        );
+        assert!(
+            !unset["instances"][0]
+                .as_object()
+                .unwrap()
+                .contains_key("tunneler")
+        );
+    }
+
+    #[test]
+    fn should_name_the_instance_registered_at_the_path_of_a_kept_worktree() {
+        let kept = |path: &str| KeptWorktree {
+            path: PathBuf::from(path),
+            code: KeptCode::UnsavedWork,
+            reason: "it holds unsaved work".to_owned(),
+            date: "2026-12-16".to_owned(),
+        };
+        let probe = FakeProbe {
+            kept: vec![kept("/work/app-1"), kept("/work/elsewhere")],
+            ..FakeProbe::default()
+        };
+
+        let report = list_report(
+            &registry_of(vec![instance("app-1", 1, 20050)]),
+            None,
+            &probe,
+            &FakeUnits::default(),
+            &nothing_found,
+        );
+
+        let printed = serde_json::to_value(report).unwrap();
+        assert_eq!(
+            printed["kept_worktrees"],
+            json!([
+                {"path": "/work/app-1", "instance": "app-1", "code": "unsaved_work",
+                 "reason": "it holds unsaved work", "date": "2026-12-16"},
+                {"path": "/work/elsewhere", "instance": null, "code": "unsaved_work",
+                 "reason": "it holds unsaved work", "date": "2026-12-16"}
+            ])
+        );
     }
 }

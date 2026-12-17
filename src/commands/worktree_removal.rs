@@ -50,6 +50,7 @@ use crate::instance_processes::{
     CLAUDE_COMM, InstanceScope, ProcessControl, ProcessMarker, ProcessSummary, Requester,
     SystemProcesses, join_summaries,
 };
+use crate::kept_worktrees::KeptCode;
 use crate::registry::record::{InstanceRecord, RegistryChange};
 use crate::session_leases::{self, SessionLease, join_descriptions};
 use crate::worktree_lock::WorktreeKey;
@@ -189,6 +190,24 @@ impl RemovalFailure {
             Self::ChangedSincePreview(_) => "it changed while it was being removed".to_owned(),
             Self::Busy(_) => BUSY_REASON.to_owned(),
             Self::AppNotStopped { .. } => "its app could not be stopped".to_owned(),
+        }
+    }
+
+    /// Why the worktree was kept, as a code of the closed vocabulary `ds ls
+    /// --json` prints.
+    pub fn kept_code(&self) -> KeptCode {
+        match self {
+            Self::NotLinkedWorktree(_) => KeptCode::MainCheckout,
+            Self::Locked(_) => KeptCode::Locked,
+            Self::InUse { .. } if self.names_a_session() => KeptCode::Session,
+            Self::InUse { .. } => KeptCode::Process,
+            Self::SessionsActive { .. } => KeptCode::Session,
+            Self::Git(_) => KeptCode::GitFailed,
+            Self::UnsavedWork { .. } | Self::UnsavedWorkInSession { .. } => KeptCode::UnsavedWork,
+            Self::Checkout(_) => KeptCode::Unexamined,
+            Self::ChangedSincePreview(_) => KeptCode::Changed,
+            Self::Busy(_) => KeptCode::Busy,
+            Self::AppNotStopped { .. } => KeptCode::AppNotStopped,
         }
     }
 
@@ -1028,6 +1047,7 @@ mod tests {
             host: format!("{name}.localhost"),
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
         }
     }

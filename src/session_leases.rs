@@ -12,6 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::checkout::Checkout;
 use crate::instance_processes::{
@@ -125,6 +126,26 @@ pub fn live(
     is_alive: &dyn Fn(SessionProcess) -> bool,
 ) -> Vec<SessionLease> {
     live_in_folder(&folder_of(state_directory, key), is_alive)
+}
+
+/// When a lease of the worktree of `key` was last written, dead sessions
+/// included: a stat of the plain files named like a lease, nothing is read
+/// or deleted.
+pub fn last_written(state_directory: &Path, key: &WorktreeKey) -> Option<SystemTime> {
+    fs::read_dir(folder_of(state_directory, key))
+        .ok()?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(parse_lease_name)
+                .is_some()
+        })
+        .filter_map(|entry| entry.metadata().ok())
+        .filter(fs::Metadata::is_file)
+        .filter_map(|metadata| metadata.modified().ok())
+        .max()
 }
 
 /// Deletes every lease of the worktree of `key` and its folder: the worktree

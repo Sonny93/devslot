@@ -352,8 +352,8 @@ struct FailedRefresh {
 /// Refreshes the registration when the files port discovery reads differ from
 /// the stamp of the last registration (or there is none), so a port the
 /// compose file gained is allocated before `ds up`. An entry saved before
-/// devslot stored where the checkout comes from is refreshed too, whatever
-/// the stamp says, so it learns its origin. Under the single flight
+/// devslot stored where the checkout comes from or its services is refreshed
+/// too, whatever the stamp says, so it learns them. Under the single flight
 /// of the checkout, with the compose probe inside the hook budget. Without a
 /// usable state directory nothing could be remembered, so no refresh runs.
 fn refresh_discovery(
@@ -364,7 +364,8 @@ fn refresh_discovery(
     let state_directory = machine.paths.state_directory();
     let current = Fingerprint::of_discovery(&checkout.root, dev_file);
     let stamp = read_discovery_stamp(&discovery_stamp_path(state_directory, &checkout.root));
-    if stamp.as_ref() == Some(&current) && instance.origin.is_some() {
+    let is_complete = instance.origin.is_some() && instance.services.is_some();
+    if stamp.as_ref() == Some(&current) && is_complete {
         return DiscoveryStep::Skipped;
     }
     let cache = RefusalCache::of(machine, checkout, dev_file);
@@ -386,7 +387,7 @@ fn discovery_step_of(
 ) -> DiscoveryStep {
     if let Ok(RegistrationOutcome::Registered(registration)) = outcome {
         cache.clear();
-        return DiscoveryStep::Finished(refreshed_result(registration, style));
+        return DiscoveryStep::Finished(refreshed_result(*registration, style));
     }
     let report = cache.absorb_budget(registration_result(
         outcome,

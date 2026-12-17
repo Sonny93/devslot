@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use devslot::kept_worktrees;
+use devslot::kept_worktrees::{self, KeptCode};
 use devslot::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
 use serde_json::{Value, json};
 use support::{Project, Run, TEST_SLOTS, install_executable};
@@ -228,7 +228,7 @@ fn should_show_when_claude_code_asked_to_remove_the_worktree_in_the_preview() {
     kept_worktrees::record(
         &sandbox.state_directory(),
         &key,
-        "in use by 12 (node)",
+        (KeptCode::Process, "in use by 12 (node)"),
         std::time::SystemTime::now(),
     )
     .unwrap();
@@ -251,7 +251,13 @@ fn should_delete_the_kept_entry_when_ds_worktree_rm_removes_the_worktree() {
     let moment = std::time::SystemTime::now();
     for kept in [&path, &neighbour] {
         let key = WorktreeKey::of(kept).unwrap();
-        kept_worktrees::record(&sandbox.state_directory(), &key, "locked", moment).unwrap();
+        kept_worktrees::record(
+            &sandbox.state_directory(),
+            &key,
+            (KeptCode::Locked, "locked"),
+            moment,
+        )
+        .unwrap();
     }
 
     let run = sandbox.main.run(&["worktree", "rm", "feature-x", "--yes"]);
@@ -270,7 +276,7 @@ fn should_ignore_and_delete_a_kept_entry_whose_worktree_no_longer_exists() {
     kept_worktrees::record(
         &sandbox.state_directory(),
         &key,
-        "locked by git",
+        (KeptCode::Locked, "locked by git"),
         std::time::SystemTime::now(),
     )
     .unwrap();
@@ -307,7 +313,7 @@ fn should_not_recommend_removing_a_worktree_recreated_at_the_same_path() {
     kept_worktrees::record(
         &sandbox.state_directory(),
         &key,
-        "locked by git",
+        (KeptCode::Locked, "locked by git"),
         std::time::SystemTime::now(),
     )
     .unwrap();

@@ -23,7 +23,7 @@ use crate::cli::exit_code;
 use crate::commands::worktree_removal::{BUSY_REASON, remove_linked_worktree};
 use crate::error::ToolError;
 use crate::instance_processes::claude_pid_from_environment;
-use crate::kept_worktrees;
+use crate::kept_worktrees::{self, KeptCode};
 use crate::paths::DevslotPaths;
 use crate::session_leases;
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
@@ -44,7 +44,7 @@ pub fn run_worktree_remove() -> Result<u8, HookFailure> {
         return Ok(exit_code::SUCCESS);
     };
     let Some(_lock) = WorktreeLock::try_acquire(state_directory, &key, LockPurpose::Remove)? else {
-        keep_noted(state_directory, &key, BUSY_REASON);
+        keep_noted(state_directory, &key, (KeptCode::Busy, BUSY_REASON));
         return Ok(exit_code::SUCCESS);
     };
     remove_locked(&input.worktree_path, state_directory, &key)
@@ -73,15 +73,19 @@ fn remove_locked(
             Ok(exit_code::SUCCESS)
         }
         Err(failure) => {
-            keep_noted(state_directory, key, &failure.kept_reason());
+            keep_noted(
+                state_directory,
+                key,
+                (failure.kept_code(), &failure.kept_reason()),
+            );
             failure.announce();
             Ok(failure.exit_code())
         }
     }
 }
 
-fn keep_noted(state_directory: &Path, key: &WorktreeKey, reason: &str) {
-    let Err(error) = kept_worktrees::record(state_directory, key, reason, SystemTime::now()) else {
+fn keep_noted(state_directory: &Path, key: &WorktreeKey, why: (KeptCode, &str)) {
+    let Err(error) = kept_worktrees::record(state_directory, key, why, SystemTime::now()) else {
         return;
     };
     if error.kind() != ErrorKind::NotFound {

@@ -408,6 +408,7 @@ mod tests {
 
     use super::*;
     use crate::instance_processes::SessionProcess;
+    use crate::kept_worktrees::KeptCode;
 
     fn preview() -> Preview {
         Preview {
@@ -594,6 +595,7 @@ mod tests {
         let mut kept = preview();
         kept.kept = Some(KeptWorktree {
             path: PathBuf::from("/wt/app/feat"),
+            code: KeptCode::Process,
             reason: "in use by 12 (node)".to_owned(),
             date: "2026-11-16".to_owned(),
         });

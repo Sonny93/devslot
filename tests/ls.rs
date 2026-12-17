@@ -295,7 +295,10 @@ fn should_list_the_allocated_ports_when_the_local_file_is_malformed() {
 
     let report = list_json(&machines.first);
 
-    assert_eq!(listed(&report, &first_name), listed(&before, &first_name));
+    assert_eq!(
+        listed(&report, &first_name)["ports"],
+        listed(&before, &first_name)["ports"]
+    );
 }
 
 #[test]
@@ -369,7 +372,10 @@ fn should_list_the_allocated_port_when_git_tracks_the_local_file() {
 
     let report = list_json(&machines.first);
 
-    assert_eq!(listed(&report, &first_name), listed(&before, &first_name));
+    assert_eq!(
+        listed(&report, &first_name)["ports"],
+        listed(&before, &first_name)["ports"]
+    );
 }
 
 fn listed_instance(project: &Project, report: &Value) -> Value {
@@ -440,4 +446,158 @@ fn should_give_null_project_and_worktree_when_the_entry_has_no_origin_keys() {
         assert_eq!(instance["worktree"], Value::Null);
         assert_eq!(instance["app_url"], Value::Null);
     }
+}
+
+fn service_of<'a>(instance: &'a Value, name: &str) -> &'a Value {
+    instance["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|service| service["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn should_list_each_service_with_its_image_and_state_when_docker_answers() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+
+    let report = list_json(&machines.first);
+
+    let instance = listed(&report, &first_name);
+    assert_eq!(
+        service_of(instance, "postgres"),
+        &serde_json::json!({"name": "postgres", "image": "postgres:18", "build": false, "running": false})
+    );
+}
+
+#[test]
+fn should_mark_a_service_running_when_the_one_docker_call_lists_its_container() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    let lines = format!("{first_name}\tpostgres");
+    let running = running_file(&machines.machine, &[&lines]);
+
+    let run = listing(
+        &machines.first,
+        &["ls", "--json"],
+        &[("DOCKER_FAKE_RUNNING_PROJECTS", &running)],
+    );
+
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    let instance = listed(&report, &first_name);
+    assert_eq!(
+        service_of(instance, "postgres")["running"],
+        Value::Bool(true)
+    );
+}
+
+#[test]
+fn should_leave_the_running_state_of_each_service_unknown_when_docker_does_not_answer() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+
+    let run = listing(
+        &machines.first,
+        &["ls", "--json"],
+        &[("DOCKER_FAKE_FAIL_COMMANDS", "docker_ps")],
+    );
+
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    let instance = listed(&report, &first_name);
+    assert_eq!(service_of(instance, "postgres")["running"], Value::Null);
+}
+
+#[test]
+fn should_omit_the_services_of_an_entry_registered_before_devslot_stored_them() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    let text = machines.machine.read_registry();
+    let without_services: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("services = "))
+        .collect();
+    assert!(without_services.len() < text.lines().count(), "{text}");
+    std::fs::write(
+        machines.machine.registry_path(),
+        format!("{}\n", without_services.join("\n")),
+    )
+    .unwrap();
+
+    let report = list_json(&machines.first);
+
+    let instance = listed(&report, &first_name);
+    assert!(!instance.as_object().unwrap().contains_key("services"));
+}
+
+#[test]
+fn should_follow_a_touch_of_the_git_index_in_last_activity() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    let index = machines.first.path().join(".git").join("index");
+    machines.first.git(&["add", "-A"]);
+    let moment = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_hours(500_000);
+    std::fs::File::options()
+        .write(true)
+        .open(&index)
+        .unwrap()
+        .set_modified(moment)
+        .unwrap();
+
+    let report = list_json(&machines.first);
+
+    let activity = listed(&report, &first_name)["last_activity"]
+        .as_str()
+        .unwrap();
+    assert!(activity >= "2027-01-15T08:00:00Z", "{activity}");
+}
+
+#[test]
+fn should_run_no_git_and_no_claude_when_listing() {
+    let machines = two_instances();
+    let shims = machines.machine.scratch_path("shims");
+    std::fs::create_dir_all(&shims).unwrap();
+    let marker = machines.machine.scratch_path("git-was-run");
+    for program in ["git", "claude"] {
+        support::install_executable(
+            &shims.join(program),
+            &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+        );
+    }
+    let path = format!(
+        "{}:{}",
+        shims.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let run = listing(&machines.first, &["ls", "--json"], &[("PATH", &path)]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(!marker.exists());
+}
+
+#[test]
+fn should_list_a_kept_worktree_with_its_code_and_the_instance_registered_at_its_path() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    let path = machines.first.path().canonicalize().unwrap();
+    let key = devslot::worktree_lock::WorktreeKey::of(&path).unwrap();
+    devslot::kept_worktrees::record(
+        &machines.machine.state_directory(),
+        &key,
+        (
+            devslot::kept_worktrees::KeptCode::UnsavedWork,
+            "it holds unsaved work",
+        ),
+        std::time::SystemTime::now(),
+    )
+    .unwrap();
+
+    let report = list_json(&machines.first);
+
+    let kept = &report["kept_worktrees"][0];
+    assert_eq!(kept["code"], "unsaved_work");
+    assert_eq!(kept["reason"], "it holds unsaved work");
+    assert_eq!(kept["instance"], first_name.as_str());
+    assert_eq!(kept["path"], path.to_str().unwrap());
 }

@@ -252,6 +252,7 @@ mod tests {
             host: "app.localhost".to_owned(),
             web_port_variable: None,
             origin: None,
+            services: None,
             is_host_unsaved: false,
             slot: 1,
             range: PortRange {

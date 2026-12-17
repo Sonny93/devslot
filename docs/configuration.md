@@ -97,7 +97,7 @@ The link is the short form `tunneler://ds/<host>/<hash>`, where the hash is the 
 
 The host and the instance name (the `name` of `ds ls --json`) are percent-encoded in the long link. Both must hold 1 to 64 characters for the host and 1 to 255 for the name, only `A-Za-z0-9._-`, starting with a letter or a digit (the same bounds as Tunneler). devslot prints no hint for an instance whose name is outside them.
 
-Where it shows up: the section "Open from your computer (Tunneler)" of `ds info`, the `tunneler` key (`command` and `url`) of `ds info --json`, and the SessionStart context, so the agent gives you the command and the link next to the URL of the instance. `ds ls --json` is unchanged. devslot only prints text and never calls Tunneler.
+Where it shows up: the section "Open from your computer (Tunneler)" of `ds info`, the `tunneler` key (`command` and `url`) of `ds info --json`, and the SessionStart context, so the agent gives you the command and the link next to the URL of the instance. `ds ls --json` carries the same `tunneler` object for each instance. devslot only prints text and never calls Tunneler.
 
 An invalid value never breaks anything else: `ds info` prints an error on stderr that names `[tunneler] host`, the file and the reason, then the report without the hint and exits 0; the SessionStart context tells the agent the value is invalid; `ds doctor` reports an error (`tunneler_host_invalid`). The worktree guard, `ds up` and the other commands go on as before. A global config that cannot be read at all gives a warning on stderr in `ds info` and no hint.
 
