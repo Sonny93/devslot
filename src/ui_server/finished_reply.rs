@@ -2,11 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::output::{escape, tail};
+use super::output::{log_lines, tail};
 use super::reply::{Envelope, Reply, status_of_exit};
-
-const MAX_LOG_LINES: usize = 200;
-const MAX_LOG_LINE_CHARACTERS: usize = 4096;
 
 /// What a route returns in `result` and what goes in `output`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,23 +63,6 @@ fn result_of(stdout: &[u8], shape: Shape, is_success: bool) -> Option<Value> {
     }
 }
 
-fn log_lines(stdout: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(stdout);
-    let lines: Vec<&str> = text.lines().collect();
-    let first = lines.len().saturating_sub(MAX_LOG_LINES);
-    lines[first..]
-        .iter()
-        .map(|line| {
-            escape(
-                &line
-                    .chars()
-                    .take(MAX_LOG_LINE_CHARACTERS)
-                    .collect::<String>(),
-            )
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
@@ -123,10 +103,17 @@ mod tests {
 
         let envelope = body(&reply);
         assert_eq!(envelope["ok"], true);
-        assert_eq!(
-            envelope["result"]["lines"],
-            json!(["<b>one</b>", "\\u{1b}[0mtwo"])
-        );
+        assert_eq!(envelope["result"]["lines"], json!(["<b>one</b>", "two"]));
+    }
+
+    #[test]
+    fn should_answer_404_without_lines_when_the_instance_is_unknown() {
+        let reply = finished_reply(Some(4), b"", b"no instance named x\n", Shape::Lines);
+
+        let envelope = body(&reply);
+        assert_eq!(reply.status(), 404);
+        assert_eq!(envelope["error"], "unknown_instance");
+        assert_eq!(envelope["result"], Value::Null);
     }
 
     #[test]

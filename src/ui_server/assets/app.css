@@ -464,3 +464,42 @@ input {
     transition: none !important;
   }
 }
+
+.log {
+  margin-top: 1rem;
+}
+
+.log h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.log-head h3 {
+  margin-right: auto;
+}
+
+.log-text {
+  max-height: 24rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--control-border);
+  border-radius: 0.375rem;
+  background: var(--surface);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-error {
+  margin: 0.5rem 0;
+  color: var(--failure);
+}

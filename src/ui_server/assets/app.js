@@ -8,6 +8,7 @@ import {
   visibleInstances,
 } from "./instances.js";
 import { ACTIONS, blockedByOf, outputNoteOf, postAction, renderPanelActions, renderPrimary } from "./actions.js";
+import { logAvailabilityOf, readLogs, renderLog } from "./logs.js";
 import { renderPanel } from "./panel.js";
 import {
   bannerMessage,
@@ -61,7 +62,9 @@ const view = {
   openMenuName: null,
   result: null,
   focusOpenFor: null,
+  log: null,
 };
+let logCounter = 0;
 const ledger = createRequestLedger();
 
 function currentReadEnvironment() {
@@ -157,13 +160,62 @@ function renderPanelFor(instance, context) {
     page.panel.removeAttribute("aria-busy");
     return;
   }
+  const previousScroll = page.panel.querySelector("[data-log-region]")?.scrollTop ?? 0;
   page.panel.replaceChildren(...renderPanel(instance, context));
   page.panel.hidden = false;
+  placeLogScroll(previousScroll);
   if (context.isBusy(instance.name)) {
     page.panel.setAttribute("aria-busy", "true");
     return;
   }
   page.panel.removeAttribute("aria-busy");
+}
+
+function placeLogScroll(previousScroll) {
+  const region = page.panel.querySelector("[data-log-region]");
+  if (region === null) {
+    return;
+  }
+  if (view.log?.isFresh) {
+    view.log.isFresh = false;
+    region.scrollTop = region.scrollHeight;
+    return;
+  }
+  region.scrollTop = previousScroll;
+}
+
+function syncLog(instance) {
+  if (instance === null || logAvailabilityOf(instance) !== "readable") {
+    view.log = null;
+    return;
+  }
+  if (view.log?.name !== instance.name) {
+    startLogRead(instance.name, false);
+  }
+}
+
+async function startLogRead(name, isReread) {
+  logCounter += 1;
+  const stamp = logCounter;
+  view.log = { name, stamp, status: "loading", lines: [], readAt: "", message: "", isFresh: false };
+  if (isReread) {
+    forceRender();
+  }
+  const outcome = await readLogs((...args) => fetch(...args), name);
+  if (view.log?.stamp !== stamp) {
+    return;
+  }
+  const readAt = new Date().toISOString();
+  view.log =
+    outcome.kind === "ready"
+      ? { ...view.log, status: "ready", lines: outcome.lines, readAt, isFresh: true }
+      : { ...view.log, status: "error", message: outcome.message, readAt };
+  forceRender();
+  if (outcome.kind === "error") {
+    announce(outcome.message);
+  } else if (isReread) {
+    announce("Journal relu");
+  }
 }
 
 function renderResult() {
@@ -211,7 +263,8 @@ function signatureOf() {
   const { listing, actions, read_at: readAtText, machine } = view.state;
   const minute = Math.floor(Date.parse(readAtText) / 60000);
   const actionParts = [pendingSnapshot(), view.failure !== null, view.openMenuName, view.result];
-  const parts = [listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash, actionParts];
+  const logPart = view.log === null ? null : [view.log.name, view.log.stamp, view.log.status];
+  const parts = [listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash, actionParts, logPart];
   return JSON.stringify(parts, roundVolatileValue);
 }
 
@@ -245,6 +298,7 @@ function render() {
     return;
   }
   renderBanner();
+  syncLog(selectedInstance(instancesOf(listingOf())));
   const signature = signatureOf();
   if (signature === view.lastSignature) {
     return;
@@ -265,6 +319,7 @@ function render() {
     isBusy,
     renderRowActions: (instance) => renderPrimary(instance, actionContextFor(instance.name), "row"),
     renderPanelActions: (instance) => renderPanelActions(instance, actionContextFor(instance.name)),
+    renderPanelLog: (instance) => renderLog(instance, view.log, logHandlers),
   };
   renderHeader();
   renderFilters(instances, readAt);
@@ -338,6 +393,20 @@ async function copyText(text, doneMessage) {
     announce("Copie impossible");
   }
 }
+
+function copyLog(text) {
+  return copyText(text, "Journal copié");
+}
+
+const logHandlers = {
+  onReread: () => {
+    const name = view.log?.name;
+    if (name !== undefined) {
+      startLogRead(name, true);
+    }
+  },
+  onCopy: copyLog,
+};
 
 function copyPath(path) {
   return copyText(path, "Chemin copié");
