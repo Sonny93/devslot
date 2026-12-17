@@ -6,6 +6,7 @@ use crate::checks::finding::{Finding, Summary};
 use crate::discovery::{ManagedPort, PortKind};
 use crate::services_state::ServicesState;
 use crate::tunneler::TunnelerHint;
+use crate::worktree_note::TicketLink;
 
 /// The version of the `--json` contract.
 pub const REPORT_VERSION: u8 = 1;
@@ -94,6 +95,10 @@ pub struct RegisteredInfo {
     pub ports: Vec<InfoPort>,
     /// Whether the compose services are up.
     pub services: ServicesState,
+    /// What the worktree does, written by `ds describe`; `null` when none was.
+    pub description: Option<String>,
+    /// The ticket of the work, written by `ds describe`; `null` when none was.
+    pub ticket: Option<ListedTicket>,
     /// The command and the link that open the instance from the user's
     /// computer through Tunneler. Absent, not `null`, when `[tunneler] host`
     /// is not configured or invalid, or the name is outside the bounds.
@@ -159,10 +164,31 @@ pub enum SharedService {}
 /// `ds restart` and `ds logs`; `"sessions"`: the `sessions` and
 /// `other_listeners` fields; `"ui"`: the `ui` field, and `ds ui`;
 /// `"services"`: the `services` field of each instance; `"kept"`: the root
-/// `kept_worktrees` key; `"activity"`: the `last_activity` field.
-pub const CAPABILITIES: [&str; 9] = [
-    "activity", "app", "instance", "kept", "logs", "restart", "services", "sessions", "ui",
+/// `kept_worktrees` key; `"activity"`: the `last_activity` field;
+/// `"describe"`: `ds describe`, and the `description` and `ticket` fields.
+pub const CAPABILITIES: [&str; 10] = [
+    "activity", "app", "describe", "instance", "kept", "logs", "restart", "services", "sessions",
+    "ui",
 ];
+
+/// The ticket of a worktree, in the shape `ds ls --json` and `ds info --json`
+/// print: the link and its domain, both from the same URL parse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedTicket {
+    /// The `https://` link, normalized; devslot never opens it.
+    pub url: String,
+    /// Its domain, in punycode when it is not ASCII: show it next to the link.
+    pub host: String,
+}
+
+impl From<&TicketLink> for ListedTicket {
+    fn from(link: &TicketLink) -> Self {
+        Self {
+            url: link.url().to_owned(),
+            host: link.host().to_owned(),
+        }
+    }
+}
 
 /// Where the app of an instance is, as systemd tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -361,6 +387,10 @@ pub struct ListedInstance {
     /// dates (the git index, `logs/HEAD`, the session leases); `null` when no
     /// file is readable.
     pub last_activity: Option<String>,
+    /// What the worktree does, written by `ds describe`; `null` when none was.
+    pub description: Option<String>,
+    /// The ticket of the work, written by `ds describe`; `null` when none was.
+    pub ticket: Option<ListedTicket>,
     /// The command and the link that open the instance through Tunneler, as in
     /// `ds info --json`. Omitted, never `null`, without a valid `[tunneler]
     /// host`.

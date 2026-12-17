@@ -78,7 +78,7 @@ pub enum EnsureResult {
     /// The checkout was registered or its block rewritten.
     Done {
         /// The instance of the checkout.
-        instance: InstanceRecord,
+        instance: Box<InstanceRecord>,
         /// The lines announcing what was done, for stderr.
         lines: Vec<String>,
     },
@@ -414,7 +414,7 @@ fn refreshed_result(registration: Registration, style: Style) -> EnsureResult {
     }
     EnsureResult::Done {
         lines: announcement_lines(&registration, style),
-        instance: registration.instance,
+        instance: Box::new(registration.instance),
     }
 }
 
@@ -516,7 +516,7 @@ fn write_registered(
     Ok(match outcome {
         EnsureOutcome::Nothing => EnsureResult::Silent,
         EnsureOutcome::Wrote(lines) => EnsureResult::Done {
-            instance: instance.clone(),
+            instance: Box::new(instance.clone()),
             lines,
         },
     })
@@ -667,7 +667,7 @@ fn registration_result(
                 return Ok(EnsureResult::Silent);
             }
             Ok(EnsureResult::Done {
-                instance: registration.instance,
+                instance: Box::new(registration.instance),
                 lines,
             })
         }

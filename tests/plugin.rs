@@ -67,11 +67,12 @@ fn should_point_the_marketplace_source_at_a_folder_that_holds_the_manifest() {
 }
 
 #[test]
-fn should_hook_the_four_events_with_their_timeouts() {
+fn should_hook_the_five_events_with_their_timeouts() {
     let hooks = read_json("plugin/hooks/hooks.json");
     let timeout_of = |event: &str| hooks["hooks"][event][0]["hooks"][0]["timeout"].clone();
 
-    assert_eq!(hooks["hooks"].as_object().unwrap().len(), 4);
+    assert_eq!(hooks["hooks"].as_object().unwrap().len(), 5);
+    assert_eq!(timeout_of("Stop"), 10);
     assert_eq!(timeout_of("WorktreeCreate"), 180);
     assert_eq!(timeout_of("WorktreeRemove"), 180);
     assert_eq!(timeout_of("PreToolUse"), 20);
@@ -97,7 +98,7 @@ fn should_run_the_pre_tool_use_hook_on_the_write_tools_with_a_shorter_timeout() 
 fn should_run_a_ds_hook_command_the_cli_accepts_for_every_hook() {
     let commands = hook_commands();
 
-    assert_eq!(commands.len(), 5);
+    assert_eq!(commands.len(), 6);
     for (event, command) in commands {
         assert!(command.starts_with(HOOK_COMMAND_PREFIX), "{event}");
         let words = command.split_whitespace();
@@ -114,6 +115,7 @@ fn should_match_each_event_to_its_hook_subcommand() {
         ("PreToolUse", "ds hook pre-tool-use"),
         ("PreToolUse", "ds hook pre-tool-use"),
         ("SessionStart", "ds hook session-start"),
+        ("Stop", "ds hook stop"),
     ];
 
     let mut commands = hook_commands();

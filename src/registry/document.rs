@@ -9,7 +9,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Tab
 use super::RegistryError;
 use super::record::{
     AssignedPort, CheckoutOrigin, InstanceRecord, PortDetail, RegisteredService, Registry,
-    RegistryChange, normalize_path,
+    RegistryChange, TicketChange, normalize_path,
 };
 use crate::discovery::PortKind;
 use crate::global_config::MAX_SLOT_SIZE;
@@ -17,6 +17,7 @@ use crate::host_label::{host_of_label, is_valid_host, pick_label};
 use crate::port_range::PortRange;
 use crate::project_config::{check_variable_name, is_valid_variable_name};
 use crate::service_images::is_storable_image;
+use crate::worktree_note::{WorktreeNote, parse_description, parse_ticket};
 
 /// The only registry version devslot understands.
 pub const REGISTRY_VERSION: i64 = 1;
@@ -31,6 +32,8 @@ const HOST_KEY: &str = "host";
 const WEB_PORT_KEY: &str = "web_port";
 const PROJECT_KEY: &str = "project";
 const WORKTREE_KEY: &str = "worktree";
+const DESCRIPTION_KEY: &str = "description";
+const TICKET_KEY: &str = "ticket";
 const SERVICES_KEY: &str = "services";
 const IMAGE_KEY: &str = "image";
 const BUILD_KEY: &str = "build";
@@ -146,6 +149,7 @@ fn read_instance(table: &Table, index: usize) -> Result<InstanceRecord, Problem>
         web_port_variable,
         origin: read_origin(table),
         services: read_services(table),
+        note: read_note(table),
     })
 }
 
@@ -188,6 +192,22 @@ fn read_origin(table: &Table) -> Option<CheckoutOrigin> {
         project: project.to_owned(),
         is_worktree,
     })
+}
+
+/// Reads the note leniently and checks it again, as a hand-edited file can
+/// hold anything: a description or a link the rules of `ds describe` refuse
+/// reads as absent, never as malformed.
+fn read_note(table: &Table) -> WorktreeNote {
+    WorktreeNote {
+        description: table
+            .get(DESCRIPTION_KEY)
+            .and_then(Item::as_str)
+            .and_then(|text| parse_description(text).ok()),
+        ticket: table
+            .get(TICKET_KEY)
+            .and_then(Item::as_str)
+            .and_then(|text| parse_ticket(text).ok()),
+    }
 }
 
 fn read_host(table: &Table, entry: &str) -> Result<Option<String>, Problem> {
@@ -506,12 +526,52 @@ pub fn apply_change(
 ) -> Result<(), RegistryError> {
     match change {
         RegistryChange::SaveInstance(record) => apply_record(document, record, file),
+        RegistryChange::Describe {
+            path,
+            description,
+            ticket,
+        } => describe_record(document, path, description.as_deref(), ticket, file),
         RegistryChange::RemoveInstance(path) => remove_record(document, path, file),
         RegistryChange::OptOut(path) => add_opted_out(document, path, file),
         RegistryChange::ClearOptOut(path) | RegistryChange::ForgetOptOut(path) => {
             remove_opted_out(document, path, file)
         }
     }
+}
+
+fn describe_record(
+    document: &mut DocumentMut,
+    path: &Path,
+    description: Option<&str>,
+    ticket: &TicketChange,
+    file: &Path,
+) -> Result<(), RegistryError> {
+    if document.get(INSTANCE_KEY).is_none() {
+        return Ok(());
+    }
+    let tables = instance_tables(document, file)?;
+    let wanted = normalize_path(path);
+    let Some(table) = tables.iter_mut().find(|table| {
+        table
+            .get("path")
+            .and_then(Item::as_str)
+            .is_some_and(|existing| normalize_path(Path::new(existing)) == wanted)
+    }) else {
+        return Ok(());
+    };
+    if let Some(description) = description {
+        table.insert(DESCRIPTION_KEY, value(description));
+    }
+    match ticket {
+        TicketChange::Keep => {}
+        TicketChange::Set(link) => {
+            table.insert(TICKET_KEY, value(link.url()));
+        }
+        TicketChange::Clear => {
+            table.remove(TICKET_KEY);
+        }
+    }
+    Ok(())
 }
 
 fn remove_record(
@@ -633,7 +693,17 @@ fn new_table(record: &InstanceRecord, path_text: &str, needs_blank_line: bool) -
     if let Some(services) = &record.services {
         table.insert(SERVICES_KEY, value(services_value(services)));
     }
+    write_note(&mut table, &record.note);
     table
+}
+
+fn write_note(table: &mut Table, note: &WorktreeNote) {
+    if let Some(description) = &note.description {
+        table.insert(DESCRIPTION_KEY, value(description.as_str()));
+    }
+    if let Some(ticket) = &note.ticket {
+        table.insert(TICKET_KEY, value(ticket.url()));
+    }
 }
 
 fn services_value(services: &[RegisteredService]) -> InlineTable {
@@ -825,6 +895,7 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
             origin: None,
             services: None,
             is_host_unsaved: false,
+            note: crate::worktree_note::WorktreeNote::default(),
         }
     }
 

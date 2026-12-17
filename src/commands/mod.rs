@@ -1,6 +1,7 @@
 //! The commands of `ds`.
 
 pub mod app_launch;
+pub mod describe;
 pub mod docker_step;
 pub mod doctor;
 pub mod down;

@@ -5,12 +5,13 @@ use std::ffi::OsString;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use super::exit_code::{
-    describe_doctor_exit_codes, describe_down_exit_codes, describe_ensure_exit_codes,
-    describe_env_exit_codes, describe_exit_codes, describe_hook_exit_codes,
-    describe_info_exit_codes, describe_logs_exit_codes, describe_ls_exit_codes,
-    describe_prune_exit_codes, describe_reset_exit_codes, describe_restart_exit_codes,
-    describe_rm_exit_codes, describe_run_exit_codes, describe_ui_exit_codes,
-    describe_up_exit_codes, describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
+    describe_describe_exit_codes, describe_doctor_exit_codes, describe_down_exit_codes,
+    describe_ensure_exit_codes, describe_env_exit_codes, describe_exit_codes,
+    describe_hook_exit_codes, describe_info_exit_codes, describe_logs_exit_codes,
+    describe_ls_exit_codes, describe_prune_exit_codes, describe_reset_exit_codes,
+    describe_restart_exit_codes, describe_rm_exit_codes, describe_run_exit_codes,
+    describe_ui_exit_codes, describe_up_exit_codes, describe_worktree_land_exit_codes,
+    describe_worktree_rm_exit_codes,
 };
 use super::style::ColorChoice;
 
@@ -100,6 +101,10 @@ fn ui_help() -> String {
     help_with(&describe_ui_exit_codes(), &[DOCKER_HELP, XDG_HELP])
 }
 
+fn describe_help() -> String {
+    help_with(&describe_describe_exit_codes(), &[XDG_HELP])
+}
+
 fn hook_help() -> String {
     help_with(&describe_hook_exit_codes(), &[DOCKER_HELP, XDG_HELP])
 }
@@ -139,6 +144,9 @@ pub enum Command {
     /// Review the project without starting or writing anything
     #[command(after_help = doctor_help())]
     Doctor(DoctorArguments),
+    /// Write or show what this checkout's worktree is for: a one-line description and its ticket link
+    #[command(after_help = describe_help())]
+    Describe(DescribeArguments),
     /// Stop the processes and the services of this checkout's instance, keeping its data
     #[command(after_help = down_help())]
     Down(DownArguments),
@@ -272,6 +280,21 @@ pub enum HookEvent {
     PreToolUse,
     /// Tell the agent which instance its checkout is
     SessionStart,
+    /// Block the end of a turn once, in a registered worktree with no description, until ds describe ran
+    Stop,
+}
+
+/// The arguments of `ds describe`.
+#[derive(Debug, Args)]
+pub struct DescribeArguments {
+    /// What the worktree does, on one line of 200 characters at most; it replaces the one stored
+    pub text: Option<String>,
+    /// The https link of the ticket of the work
+    #[arg(long, value_name = "URL")]
+    pub ticket: Option<String>,
+    /// Remove the stored ticket link
+    #[arg(long, conflicts_with = "ticket")]
+    pub clear_ticket: bool,
 }
 
 /// The arguments of `ds up`.
@@ -537,6 +560,7 @@ mod tests {
             ("worktree-remove", HookEvent::WorktreeRemove),
             ("pre-tool-use", HookEvent::PreToolUse),
             ("session-start", HookEvent::SessionStart),
+            ("stop", HookEvent::Stop),
         ];
         for (name, event) in events {
             let cli = Cli::try_parse_from(["ds", "hook", name]).unwrap();
@@ -551,7 +575,7 @@ mod tests {
     #[test]
     fn should_reject_a_hook_when_the_event_is_unknown_or_missing() {
         assert!(Cli::try_parse_from(["ds", "hook"]).is_err());
-        assert!(Cli::try_parse_from(["ds", "hook", "stop"]).is_err());
+        assert!(Cli::try_parse_from(["ds", "hook", "unknown"]).is_err());
     }
 
     #[test]

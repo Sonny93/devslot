@@ -13,6 +13,7 @@ devslot gives each checkout or worktree of a project its own slot of ports and i
 - Stop the app and the services with `ds down`: it stops the app's unit and every other process this instance started earlier, even in another turn, and keeps the data.
 - Read ports and URLs with `ds info --json`. Never guess or hardcode them: 3333, 5432 and 24678 are the defaults of other instances.
 - Reset the data with `ds reset` (everything) or `ds reset <service>` (one service). It deletes the data and starts the services again.
+- Note what the worktree is for with `ds describe "<one line, 200 characters at most>"`, and add `--ticket <https link of the ticket>` when the work has one (`--clear-ticket` removes it): `ds ui` shows both. Run it when you start the work and again when its subject changes; a `Stop` hook asks once per session when no description was written. The registry is never edited by hand for it.
 - Never pass `--instance` to `ds`: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance.
 - Never use `ds ui` or its address, and never open it in a browser: it is the user's interface.
 - Never run `ds rm`, `ds prune`, `ds worktree rm`, `docker compose down -v`, `docker volume rm` or remove containers by hand: that can delete another agent's data. Ask the user when something has to be removed.

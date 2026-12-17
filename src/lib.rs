@@ -20,6 +20,7 @@ pub mod cli;
 pub mod commands;
 pub mod compose;
 pub mod deadline;
+pub mod describe_prompts;
 pub mod discovery;
 pub mod docker;
 pub mod effective_port;
@@ -65,6 +66,7 @@ pub mod worktree_activity;
 pub mod worktree_guard;
 pub mod worktree_identity;
 pub mod worktree_lock;
+pub mod worktree_note;
 pub mod worktree_require_override;
 
 use std::process::ExitCode;
@@ -73,6 +75,7 @@ use clap::Parser;
 
 use cli::args::{Cli, Command, WorktreeAction};
 use cli::exit_code;
+use commands::describe::run_describe;
 use commands::doctor::run_doctor_command;
 use commands::down::run_down;
 use commands::ensure::run_ensure;
@@ -107,6 +110,7 @@ pub fn run() -> ExitCode {
 
 fn execute(cli: &Cli) -> Result<u8, ToolError> {
     match &cli.command {
+        Command::Describe(arguments) => run_describe(arguments),
         Command::Doctor(arguments) => run_doctor_command(cli.color, arguments.json),
         Command::Down(arguments) => run_down(arguments),
         Command::Ensure => run_ensure(cli.color),

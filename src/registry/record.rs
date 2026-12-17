@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::discovery::{ManagedPort, PortKind};
 use crate::port_range::PortRange;
+use crate::worktree_note::{TicketLink, WorktreeNote};
 
 /// What the registry knows about a port variable besides its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +85,9 @@ pub struct InstanceRecord {
     /// checkout was registered; `None` for an entry saved before devslot
     /// stored them, or whose keys are unreadable.
     pub services: Option<Vec<RegisteredService>>,
+    /// What the worktree is for, written by `ds describe`. Kept as it is by a
+    /// registration: only [`RegistryChange::Describe`] changes it.
+    pub note: WorktreeNote,
     /// Whether the entry has no host in the file: `host` was computed on
     /// read, and the next registration saves it.
     pub is_host_unsaved: bool,
@@ -105,6 +109,16 @@ impl InstanceRecord {
 pub enum RegistryChange {
     /// Adds the instance or updates the entry of its path.
     SaveInstance(InstanceRecord),
+    /// Rewrites the description and the ticket of the entry of this path; an
+    /// absent entry is not an error.
+    Describe {
+        /// The checkout.
+        path: PathBuf,
+        /// The new description; `None` leaves the stored one.
+        description: Option<String>,
+        /// What to do with the ticket.
+        ticket: TicketChange,
+    },
     /// Removes the entry of this path; an absent entry is not an error.
     RemoveInstance(PathBuf),
     /// Adds this path to the checkouts opted out of automatic registration.
@@ -113,6 +127,17 @@ pub enum RegistryChange {
     ClearOptOut(PathBuf),
     /// Takes this path off the opted-out list, because its folder is gone.
     ForgetOptOut(PathBuf),
+}
+
+/// What `ds describe` does with the ticket link of an entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TicketChange {
+    /// Leaves the stored link.
+    Keep,
+    /// Replaces it.
+    Set(TicketLink),
+    /// Removes it.
+    Clear,
 }
 
 /// Everything in the registry file that devslot understands.

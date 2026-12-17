@@ -8,6 +8,7 @@ import {
   linkOrText,
   safeLink,
   ticketDomain,
+  ticketUrlOf,
 } from "./view.js";
 
 function definition(term, ...contents) {
@@ -50,8 +51,8 @@ function sessionsNode(instance) {
 }
 
 function ticketNode(instance) {
-  const href = safeLink(instance.ticket, "ticket");
-  const domain = ticketDomain(instance.ticket);
+  const href = safeLink(ticketUrlOf(instance), "ticket");
+  const domain = ticketDomain(ticketUrlOf(instance));
   return href === null || domain === null ? null : linkOrText(domain, href, true);
 }
 

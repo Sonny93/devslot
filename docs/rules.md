@@ -22,6 +22,13 @@
 - `last_activity` is the most recent date among the git index, `logs/HEAD` and the session leases of the worktree, read with `stat` on regular files only. It does not see an edit with no git or `ds` command, and an editor that refreshes the index advances it.
 - A kept worktree has a `code` of the closed list (`main_checkout`, `locked`, `process`, `session`, `uncommitted_changes`, `unreachable_commits`, `unsaved_work`, `unexamined`, `changed`, `busy`, `git_failed`, `app_not_stopped`, `other`); a client reads an unknown code as `other`.
 
+## The description of a worktree
+
+- The description and the ticket link belong to the instance: removing the instance or its worktree deletes them with it, and a new registration of the same checkout keeps them.
+- A ticket link is `https://` with a domain host, no credentials, no backslash and no hidden character, and what is stored is what a WHATWG parser gives back. The domain shown next to a link comes from that same parse (punycode for a Unicode name), so the text a person reads is the host a click goes to.
+- devslot never opens or fetches the link. A registry edited by hand with a value that breaks these rules reads as absent.
+- The `Stop` hook blocks at most once per session, never outside a registered checkout, and never fails the stop: an error lets the session end.
+
 ## The app
 
 - The app belongs to the instance, not to the session that started it: it survives the session, and `ds up` from another session finds it running.

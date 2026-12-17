@@ -160,6 +160,7 @@ pub fn allocate_new(
             origin: None,
             services: None,
             is_host_unsaved: false,
+            note: crate::worktree_note::WorktreeNote::default(),
         });
     }
     Err(AllocationError::NoFreeSlot {
@@ -255,6 +256,7 @@ mod tests {
             origin: None,
             services: None,
             is_host_unsaved: false,
+            note: crate::worktree_note::WorktreeNote::default(),
         }
     }
 

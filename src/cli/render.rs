@@ -263,6 +263,12 @@ fn render_registered_info_with(info: &RegisteredInfo, services: &str) -> String 
     if let Some(app_url) = &info.app_url {
         let _ = writeln!(output, "App URL:       {app_url}");
     }
+    if let Some(description) = &info.description {
+        let _ = writeln!(output, "Description:   {description}");
+    }
+    if let Some(ticket) = &info.ticket {
+        let _ = writeln!(output, "Ticket:        {} ({})", ticket.url, ticket.host);
+    }
     let _ = writeln!(output, "Compose file:  {compose}");
     let _ = writeln!(output, "Services:      {services}");
     if let Some(hint) = &info.tunneler {
@@ -425,6 +431,8 @@ mod tests {
             range: [20050, 20099],
             compose_file: Some("dev.compose.yml".to_owned()),
             compose_file_origin: Some("detected".to_owned()),
+            description: None,
+            ticket: None,
             tunneler: None,
             ports: vec![
                 crate::report::InfoPort {
@@ -544,6 +552,8 @@ mod tests {
             ports: registered_info().ports,
             services: None,
             last_activity: None,
+            description: None,
+            ticket: None,
             tunneler: None,
         }
     }

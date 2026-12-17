@@ -15,7 +15,9 @@ use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::project_config::ProjectConfig;
 use crate::registry::record::{InstanceRecord, Registry};
-use crate::report::{InfoPort, InfoReport, REPORT_VERSION, RegisteredInfo, UnregisteredInfo};
+use crate::report::{
+    InfoPort, InfoReport, ListedTicket, REPORT_VERSION, RegisteredInfo, UnregisteredInfo,
+};
 use crate::services_state::ServicesState;
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
 
@@ -137,6 +139,8 @@ pub fn describe_registered(
         compose_file_origin,
         ports: ports.iter().map(|port| info_port(instance, port)).collect(),
         services,
+        description: instance.note.description.clone(),
+        ticket: instance.note.ticket.as_ref().map(ListedTicket::from),
         tunneler: tunneler_host.and_then(|host| {
             tunneler_hint(host, &instance.name, registry.other_names(&instance.path))
         }),
@@ -220,6 +224,7 @@ mod tests {
             origin: None,
             services: None,
             is_host_unsaved: false,
+            note: crate::worktree_note::WorktreeNote::default(),
         }
     }
 

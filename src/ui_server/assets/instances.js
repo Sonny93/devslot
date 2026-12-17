@@ -9,6 +9,7 @@ import {
   parseTime,
   safeLink,
   ticketDomain,
+  ticketUrlOf,
 } from "./view.js";
 import { pendingActionOf } from "./state.js";
 
@@ -229,8 +230,8 @@ function webPortLink(instance) {
 }
 
 function ticketNode(instance) {
-  const href = safeLink(instance.ticket, "ticket");
-  const domain = ticketDomain(instance.ticket);
+  const href = safeLink(ticketUrlOf(instance), "ticket");
+  const domain = ticketDomain(ticketUrlOf(instance));
   if (href === null || domain === null) {
     return null;
   }

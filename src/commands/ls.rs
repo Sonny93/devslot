@@ -30,7 +30,7 @@ use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
     AppField, CAPABILITIES, ListReport, ListedInstance, ListedKeptWorktree, ListedService,
-    ListedSession, OtherListener, REPORT_VERSION, UiReport, UiState,
+    ListedSession, ListedTicket, OtherListener, REPORT_VERSION, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
@@ -329,6 +329,8 @@ fn listed_instance(entry: &Gathered, app: AppField, context: &InstanceContext) -
             .collect(),
         services: listed_services(instance, context.running),
         last_activity: probe.last_activity(instance).map(rfc_3339),
+        description: instance.note.description.clone(),
+        ticket: instance.note.ticket.as_ref().map(ListedTicket::from),
         tunneler: context.tunneler_host.and_then(|host| {
             tunneler_hint(
                 host,
@@ -502,6 +504,7 @@ mod tests {
             origin: None,
             services: None,
             is_host_unsaved: false,
+            note: crate::worktree_note::WorktreeNote::default(),
         }
     }
 
@@ -554,6 +557,13 @@ mod tests {
         });
         let mut linked = with_web_variable(instance("app-linked", 2, 20100));
         linked.origin = Some(origin("my-links", true));
+        linked.note = crate::worktree_note::WorktreeNote {
+            description: Some("Fix the login redirect".to_owned()),
+            ticket: crate::worktree_note::parse_ticket(
+                "https://app.notion.com/p/432af51c3428813c9358fad5ac4ee5c5",
+            )
+            .ok(),
+        };
         let forced = instance("app-forced", 3, 20150);
         let failed = instance("app-failed", 4, 20200);
         let killed = instance("app-killed", 5, 20250);
@@ -665,6 +675,8 @@ mod tests {
             "app_url": "http://app-main.localhost:20050",
             "services_running": true,
             "last_activity": null,
+            "description": null,
+            "ticket": null,
             "branch": "main",
             "app": {
                 "state": "running",
@@ -704,6 +716,11 @@ mod tests {
             "app_url": "http://app-linked.localhost:20100",
             "services_running": false,
             "last_activity": null,
+            "description": "Fix the login redirect",
+            "ticket": {
+                "url": "https://app.notion.com/p/432af51c3428813c9358fad5ac4ee5c5",
+                "host": "app.notion.com"
+            },
             "branch": "feat/ls-json",
             "app": {"state": "stopped", "since": null},
             "sessions": [{"id": "lease-id", "title": null}],
@@ -732,6 +749,8 @@ mod tests {
             "app_url": null,
             "services_running": false,
             "last_activity": null,
+            "description": null,
+            "ticket": null,
             "branch": null,
             "sessions": [{"id": null, "title": null}],
             "other_listeners": [{"port": 3333, "pid": 901, "comm": "vite"}],
@@ -760,6 +779,8 @@ mod tests {
             "app_url": null,
             "services_running": false,
             "last_activity": null,
+            "description": null,
+            "ticket": null,
             "branch": null,
             "app": {
                 "state": "failed",
@@ -793,6 +814,8 @@ mod tests {
             "app_url": null,
             "services_running": false,
             "last_activity": null,
+            "description": null,
+            "ticket": null,
             "branch": null,
             "app": {
                 "state": "failed",
@@ -825,6 +848,8 @@ mod tests {
             "app_url": "http://app-starting.localhost:20300",
             "services_running": false,
             "last_activity": null,
+            "description": null,
+            "ticket": null,
             "branch": null,
             "app": {"state": "starting", "since": null},
             "sessions": [],
@@ -858,8 +883,8 @@ mod tests {
         assert_eq!(
             printed["capabilities"],
             json!([
-                "activity", "app", "instance", "kept", "logs", "restart", "services", "sessions",
-                "ui"
+                "activity", "app", "describe", "instance", "kept", "logs", "restart", "services",
+                "sessions", "ui"
             ])
         );
         assert_eq!(printed["kept_worktrees"], json!([]));

@@ -57,6 +57,24 @@ pub fn describe_env_exit_codes() -> String {
     ])
 }
 
+/// The exit codes in the form `ds describe --help` shows them.
+pub fn describe_describe_exit_codes() -> String {
+    format_codes(&[
+        (
+            SUCCESS,
+            "the description and the ticket of this checkout were printed (after being written when given)",
+        ),
+        (
+            ERROR,
+            "this checkout is not registered, or the description or the ticket link is refused (nothing is written)",
+        ),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed (unreadable or locked registry), or invalid usage",
+        ),
+    ])
+}
+
 /// The exit codes in the form `ds info --help` shows them.
 pub fn describe_info_exit_codes() -> String {
     format_codes(&[

@@ -154,6 +154,11 @@ impl Machine {
         std::fs::read_to_string(self.registry_path()).unwrap()
     }
 
+    /// Replaces the registry file with `text`, as a hand edit would.
+    pub fn write_registry(&self, text: &str) {
+        std::fs::write(self.registry_path(), text).unwrap();
+    }
+
     /// Rewrites the registry without the `project` and `worktree` keys, as an
     /// older version wrote it.
     pub fn strip_origin_from_registry(&self) {

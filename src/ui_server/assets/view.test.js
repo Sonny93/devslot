@@ -9,6 +9,7 @@ import {
   safeLink,
   selectionFromHash,
   ticketDomain,
+  ticketUrlOf,
 } from "./view.js";
 
 test("should link an https ticket", () => {
@@ -69,4 +70,11 @@ test("should keep the selected instance in the fragment", () => {
   assert.equal(selectionFromHash(hashForSelection("app-1")), "app-1");
   assert.equal(selectionFromHash("#other=1"), null);
   assert.equal(selectionFromHash("#instance=%E0%A4%A"), null);
+});
+
+test("should read the ticket link from the url of the ticket object", () => {
+  assert.equal(ticketUrlOf({ ticket: { url: "https://app.notion.com/p/1", host: "app.notion.com" } }), "https://app.notion.com/p/1");
+  assert.equal(ticketUrlOf({ ticket: null }), null);
+  assert.equal(ticketUrlOf({ ticket: "https://app.notion.com/p/1" }), null);
+  assert.equal(ticketUrlOf({}), null);
 });

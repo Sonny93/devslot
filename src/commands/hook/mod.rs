@@ -6,6 +6,7 @@ pub mod failure;
 pub mod input;
 pub mod pre_tool_use;
 pub mod session_start;
+pub mod stop;
 pub mod worktree_create;
 pub mod worktree_remove;
 pub mod write_guard;
@@ -19,6 +20,7 @@ pub fn run_hook(event: HookEvent) -> u8 {
     let result = match event {
         HookEvent::PreToolUse => return pre_tool_use::run_pre_tool_use(),
         HookEvent::SessionStart => session_start::run_session_start(),
+        HookEvent::Stop => return stop::run_stop(),
         HookEvent::WorktreeCreate => worktree_create::run_worktree_create(),
         HookEvent::WorktreeRemove => worktree_remove::run_worktree_remove(),
     };
@@ -53,6 +55,7 @@ mod agent_rules_tests {
     const DISCARD_FLAG: &str = "discard_changes";
     const INSTANCE_OPTION: &str = "--instance";
     const UI_COMMAND: &str = "ds ui";
+    const DESCRIBE_COMMAND: &str = "ds describe";
 
     fn readme_rules() -> &'static str {
         let from_heading = README
@@ -132,7 +135,7 @@ mod agent_rules_tests {
                 ("GUIDANCE", GUIDANCE),
                 ("DENY_REASON", DENY_REASON),
             ],
-            &[UI_COMMAND],
+            &[UI_COMMAND, DESCRIBE_COMMAND],
         ));
 
         assert_eq!(problems, Vec::<String>::new());

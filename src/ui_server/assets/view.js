@@ -98,6 +98,11 @@ export function safeLink(text, kind) {
   return null;
 }
 
+export function ticketUrlOf(instance) {
+  const url = instance.ticket?.url;
+  return typeof url === "string" ? url : null;
+}
+
 export function ticketDomain(text) {
   const url = parseUrl(text);
   return url === null ? null : url.hostname;
