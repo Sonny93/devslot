@@ -3,6 +3,7 @@ import { element, formatClock } from "./view.js";
 
 export const LOG_TIMEOUT_MS = 35 * 1000;
 
+const LOG_TITLE_ID = "log-title";
 const EMPTY_NOTE = "Aucune sortie gardée pour cette app";
 const OUT_OF_DEVSLOT_NOTE = "devslot n'a pas son journal";
 const FULL_OUTPUT_NOTE = "La sortie complète : ds logs dans le worktree";
@@ -68,7 +69,7 @@ export async function readLogs(fetchImpl, instanceName) {
 function headingNode(log, handlers) {
   const reread = element("button", { className: "small-button", text: "Relire", attributes: { type: "button" } });
   reread.addEventListener("click", handlers.onReread);
-  const nodes = [element("h3", { text: "Journal de l'app" }), reread];
+  const nodes = [element("h3", { text: "Journal de l'app", attributes: { id: LOG_TITLE_ID } }), reread];
   if (log.status === "ready" && log.lines.length > 0) {
     const copy = element("button", { className: "small-button", text: "Copier", attributes: { type: "button" } });
     copy.addEventListener("click", () => handlers.onCopy(logTextOf(log.lines)));
@@ -106,8 +107,8 @@ export function renderLog(instance, log, handlers) {
     return null;
   }
   if (availability === "out_of_devslot") {
-    return element("section", { className: "log", attributes: { "aria-label": "Journal de l'app" } }, [
-      element("h3", { text: "Journal de l'app" }),
+    return element("section", { className: "log", attributes: { "aria-labelledby": LOG_TITLE_ID } }, [
+      element("h3", { text: "Journal de l'app", attributes: { id: LOG_TITLE_ID } }),
       element("p", { className: "meta", text: OUT_OF_DEVSLOT_NOTE }),
     ]);
   }
@@ -115,5 +116,5 @@ export function renderLog(instance, log, handlers) {
   if (log.status === "ready") {
     nodes.push(element("p", { className: "meta", text: FULL_OUTPUT_NOTE }));
   }
-  return element("section", { className: "log", attributes: { "aria-label": "Journal de l'app" } }, nodes);
+  return element("section", { className: "log", attributes: { "aria-labelledby": LOG_TITLE_ID } }, nodes);
 }

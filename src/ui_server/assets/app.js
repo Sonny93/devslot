@@ -213,8 +213,8 @@ async function startLogRead(name, isReread) {
   forceRender();
   if (outcome.kind === "error") {
     announce(outcome.message);
-  } else if (isReread) {
-    announce("Journal relu");
+  } else {
+    announce(isReread ? "Journal relu" : "Journal lu");
   }
 }
 

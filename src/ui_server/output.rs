@@ -38,7 +38,7 @@ pub fn tail(bytes: &[u8]) -> String {
 pub fn escape(line: &str) -> String {
     let mut escaped = String::with_capacity(line.len());
     for character in line.chars() {
-        if character != '\t' && is_hidden_character(character) {
+        if character != '\t' && (is_hidden_character(character) || is_invisible(character)) {
             let _ = write!(escaped, "\\u{{{:x}}}", u32::from(character));
         } else {
             escaped.push(character);
@@ -75,6 +75,24 @@ fn keep_last_bytes(lines: Vec<String>, limit: usize) -> Vec<String> {
     kept
 }
 
+/// Characters that render as nothing and that `is_hidden_character` does not
+/// list: the Unicode tag block, the Arabic letter mark, the soft hyphen, the
+/// combining grapheme joiner, the Mongolian vowel separator and the Hangul fillers.
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{180e}'
+            | '\u{3164}'
+            | '\u{ffa0}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
 fn cut_line(line: &str) -> String {
     if line.chars().count() <= MAX_LOG_LINE_CHARACTERS {
         return line.to_owned();
@@ -84,43 +102,60 @@ fn cut_line(line: &str) -> String {
     cut
 }
 
-/// `line` without CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL` or `ESC \`)
-/// and two-character escape sequences. A lone `ESC` at the end is dropped.
+/// `line` without the CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL` or `ESC \`)
+/// and two-character escape sequences that are complete. An `ESC` that starts
+/// no complete sequence stays, and `escape` then shows it: the text after it is
+/// never swallowed.
 fn strip_terminal_sequences(line: &str) -> String {
+    let characters: Vec<char> = line.chars().collect();
     let mut stripped = String::with_capacity(line.len());
-    let mut characters = line.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character != ESCAPE {
-            stripped.push(character);
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if character == ESCAPE
+            && let Some(end) = sequence_end(&characters, index)
+        {
+            index = end;
             continue;
         }
-        match characters.next() {
-            Some('[') => skip_csi(&mut characters),
-            Some(']') => skip_osc(&mut characters),
-            _ => {}
-        }
+        stripped.push(character);
+        index += 1;
     }
     stripped
 }
 
-fn skip_csi(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    for character in characters.by_ref() {
-        if ('\u{40}'..='\u{7e}').contains(&character) {
-            return;
-        }
+/// The index after the complete sequence that starts with the `ESC` at `start`.
+fn sequence_end(characters: &[char], start: usize) -> Option<usize> {
+    match characters.get(start + 1)? {
+        '[' => control_sequence_end(characters, start + 2),
+        ']' => string_sequence_end(characters, start + 2),
+        '\u{20}'..='\u{7e}' => Some(start + 2),
+        _ => None,
     }
 }
 
-fn skip_osc(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    while let Some(character) = characters.next() {
-        if character == BELL {
-            return;
-        }
-        if character == ESCAPE {
-            characters.next_if_eq(&'\\');
-            return;
+fn control_sequence_end(characters: &[char], from: usize) -> Option<usize> {
+    for (offset, character) in characters[from..].iter().enumerate() {
+        match character {
+            '\u{20}'..='\u{3f}' => {}
+            '\u{40}'..='\u{7e}' => return Some(from + offset + 1),
+            _ => return None,
         }
     }
+    None
+}
+
+fn string_sequence_end(characters: &[char], from: usize) -> Option<usize> {
+    for (offset, character) in characters[from..].iter().enumerate() {
+        let position = from + offset;
+        if *character == BELL {
+            return Some(position + 1);
+        }
+        if *character == ESCAPE && characters.get(position + 1) == Some(&'\\') {
+            return Some(position + 2);
+        }
+    }
+    None
 }
 
 fn cut_to_tail(text: String, limit: usize) -> String {
@@ -209,6 +244,23 @@ mod tests {
         let lines = log_lines("a\u{202e}b\u{7}c".as_bytes());
 
         assert_eq!(lines, vec!["a\\u{202e}b\\u{7}c"]);
+    }
+
+    #[test]
+    fn should_show_invisible_characters_of_a_journal_as_escapes() {
+        let lines = log_lines("a\u{e0041}\u{61c}\u{ad}b".as_bytes());
+
+        assert_eq!(lines, vec!["a\\u{e0041}\\u{61c}\\u{ad}b"]);
+    }
+
+    #[test]
+    fn should_keep_the_text_after_a_sequence_that_never_ends() {
+        let lines = log_lines("a\x1b]b status=403\n\x1b[12é status=1\nz\x1b".as_bytes());
+
+        assert_eq!(
+            lines,
+            vec!["a\\u{1b}]b status=403", "\\u{1b}[12é status=1", "z\\u{1b}"]
+        );
     }
 
     #[test]
