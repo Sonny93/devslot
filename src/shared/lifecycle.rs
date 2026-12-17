@@ -109,12 +109,19 @@ impl Lifecycle<'_> {
         let Some(pending) = self.assign(path)? else {
             return Ok(None);
         };
-        for (server_record, assignment) in &pending {
-            if let Err(failure) = self.activate(server_record, assignment) {
-                self.forget_unstarted_server(server_record)?;
-                return Err(failure);
+        let mut activated = Vec::new();
+        for (server_record, assignment) in pending {
+            match self.activate(&server_record, &assignment) {
+                Ok(port) => {
+                    activated.push((server_record, SharedAssignment { port, ..assignment }));
+                }
+                Err(failure) => {
+                    self.forget_unstarted_server(&server_record)?;
+                    return Err(failure);
+                }
             }
         }
+        let pending = activated;
         let is_first_activation = !pending.is_empty();
         let instance = self.mark_created(path, &pending)?;
         Ok(instance.map(|instance| Prepared {
@@ -149,10 +156,27 @@ impl Lifecycle<'_> {
         &self,
         server_record: &SharedServerRecord,
         assignment: &SharedAssignment,
-    ) -> Result<(), SharedError> {
+    ) -> Result<u16, SharedError> {
         self.with_server(&server_record.name, |context| {
-            server::ensure_running(context, server_record)?;
-            server::provision(context, server_record, assignment)
+            let current = self.registered_server(server_record)?;
+            server::ensure_running(context, &current)?;
+            server::provision(context, &current, assignment)?;
+            Ok(current.port)
+        })
+    }
+
+    /// The record of the server as the registry holds it now, saved again when
+    /// the failure of another instance forgot it in the meantime.
+    fn registered_server(
+        &self,
+        server_record: &SharedServerRecord,
+    ) -> Result<SharedServerRecord, SharedError> {
+        self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
+            if let Some(current) = locked.registry().shared_server(&server_record.name) {
+                return Ok(current.clone());
+            }
+            locked.apply(&[RegistryChange::SaveSharedServer(server_record.clone())])?;
+            Ok(server_record.clone())
         })
     }
 
@@ -543,16 +567,17 @@ fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
     let Some(assignment) = shared.assignment.clone() else {
         return shared;
     };
-    let is_pending = pending.iter().any(|(_, done)| {
+    let done = pending.iter().find(|(_, done)| {
         done.server == assignment.server
             && done.database == assignment.database
             && done.role == assignment.role
     });
-    if !is_pending {
+    let Some((_, done)) = done else {
         return shared;
-    }
+    };
     SharedUse {
         assignment: Some(SharedAssignment {
+            port: done.port,
             is_created: true,
             ..assignment
         }),
@@ -1059,6 +1084,29 @@ mod tests {
                 .calls()
                 .iter()
                 .any(|call| call.starts_with("shell"))
+        );
+    }
+
+    #[test]
+    fn should_register_the_server_again_when_it_was_forgotten_before_the_activation() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        let (server_record, assignment) = lifecycle.assign(&path).unwrap().unwrap().remove(0);
+        machine
+            .store
+            .locked(Duration::from_secs(5), |locked| {
+                locked.apply(&[RegistryChange::RemoveSharedServer(
+                    server_record.name.clone(),
+                )])
+            })
+            .unwrap();
+
+        lifecycle.activate(&server_record, &assignment).unwrap();
+
+        assert_eq!(
+            machine.store.read().unwrap().shared_servers,
+            vec![server_record]
         );
     }
 
