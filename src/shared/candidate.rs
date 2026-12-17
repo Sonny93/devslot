@@ -12,6 +12,7 @@ use super::names::exact_tag;
 use crate::compose::model::{ComposeConfig, Service};
 use crate::compose::probe::ProbedCompose;
 use crate::project_config::is_valid_variable_name;
+use crate::reserved_names::is_reserved;
 
 const USER_KEY: &str = "POSTGRES_USER";
 const PASSWORD_KEY: &str = "POSTGRES_PASSWORD";
@@ -325,6 +326,15 @@ fn identifier_variables(service: &RawService) -> Result<Variables, Vec<String>> 
         .and_then(serde_json::Value::as_str)
         .and_then(whole_reference)
         .map(str::to_owned);
+    let reserved: Vec<String> = [&user, &password, &database]
+        .into_iter()
+        .chain(scale.as_ref())
+        .filter(|name| is_reserved(name))
+        .map(|name| format!("{name} is a reserved variable name"))
+        .collect();
+    if !reserved.is_empty() {
+        return Err(reserved);
+    }
     Ok(Variables {
         user,
         password,
@@ -425,6 +435,23 @@ mod tests {
         let candidates = find_candidates(&input, &|| None);
 
         assert_eq!(candidates, None);
+    }
+
+    #[test]
+    fn should_refuse_a_variable_that_steers_the_process() {
+        let raws = [
+            RAW.replace("${POSTGRES_SCALE:-1}", "${GIT_DIR:-1}"),
+            RAW.replace("${DB_USER:-app}", "${BASH_ENV:-app}"),
+            RAW.replace("${DB_PASSWORD}", "${COMPOSE_PROJECT_NAME}"),
+        ];
+
+        let verdicts = raws.map(|raw| run(POSTGRES, &raw).remove(0).verdict);
+
+        assert!(
+            verdicts
+                .iter()
+                .all(|verdict| matches!(verdict, Verdict::Refused(_)))
+        );
     }
 
     #[test]

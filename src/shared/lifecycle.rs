@@ -231,6 +231,12 @@ impl Lifecycle<'_> {
             _ => base,
         };
         if let Some(existing) = registry.shared_server(&name) {
+            if existing.image != shared.image {
+                return Err(SharedError::Refused(format!(
+                    "{name} already runs another image than {}",
+                    shared.image
+                )));
+            }
             return Ok(existing.clone());
         }
         Ok(SharedServerRecord {
@@ -368,11 +374,16 @@ impl Lifecycle<'_> {
             user: assignment.role.clone(),
             password,
         };
-        self.docker.open_shell(&SqlTarget {
+        let server_record = self.known_server(&assignment.server)?;
+        self.with_server(&server_record.name, |context| {
+            server::ensure_running(context, &server_record).map(|_| ())
+        })?;
+        let target = SqlTarget {
             server: &assignment.server,
             login: &login,
             database: &assignment.database,
-        })
+        };
+        self.docker.open_shell(&target, &server_record.image)
     }
 
     fn known_server(&self, name: &str) -> Result<SharedServerRecord, SharedError> {
@@ -1024,6 +1035,31 @@ mod tests {
         assert!(machine.docker.state.borrow().containers.is_empty());
         assert!(machine.docker.state.borrow().volumes.is_empty());
         assert_eq!(machine.store.read().unwrap().shared_servers, Vec::new());
+    }
+
+    #[test]
+    fn should_not_open_a_shell_in_a_container_that_took_the_server_name() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        machine
+            .docker
+            .state
+            .borrow_mut()
+            .containers
+            .insert("devslot-postgres-18".to_owned(), (true, None));
+
+        let shell = lifecycle.open_shell(&machine.instance(&path), None);
+
+        assert!(shell.is_err());
+        assert!(
+            !machine
+                .docker
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("shell"))
+        );
     }
 
     #[test]

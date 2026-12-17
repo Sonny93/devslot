@@ -2,6 +2,7 @@
 //! and what each instance uses of them.
 
 use crate::project_config::is_valid_variable_name;
+use crate::reserved_names::is_reserved;
 use crate::service_images::family_of;
 
 /// The longest name of a database or a role: the limit of a Postgres identifier.
@@ -158,7 +159,7 @@ pub fn has_valid_variables(shared: &SharedUse) -> bool {
     shared
         .variables()
         .iter()
-        .all(|name| is_valid_variable_name(name))
+        .all(|name| is_valid_variable_name(name) && !is_reserved(name))
 }
 
 #[cfg(test)]

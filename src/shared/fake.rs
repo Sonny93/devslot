@@ -180,7 +180,7 @@ impl SharedDocker for FakeDocker {
         Ok(state.apply(sql))
     }
 
-    fn open_shell(&self, target: &SqlTarget<'_>) -> Result<u8, SharedError> {
+    fn open_shell(&self, target: &SqlTarget<'_>, _image: &str) -> Result<u8, SharedError> {
         self.state
             .borrow_mut()
             .calls

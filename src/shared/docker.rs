@@ -114,7 +114,7 @@ pub trait SharedDocker {
     /// without headers.
     fn run_sql(&self, target: &SqlTarget<'_>, sql: &str) -> Result<String, SharedError>;
     /// Opens `psql` on the terminal of the user.
-    fn open_shell(&self, target: &SqlTarget<'_>) -> Result<u8, SharedError>;
+    fn open_shell(&self, target: &SqlTarget<'_>, image: &str) -> Result<u8, SharedError>;
     /// Removes the container and its anonymous volumes.
     fn remove_container(&self, name: &str) -> Result<(), SharedError>;
     /// The identity label of the volume `name`: `None` when there is no such
@@ -422,16 +422,20 @@ impl SharedDocker for DockerCli {
             step: "exec psql",
             arguments: script_arguments(target),
             variables: vec![(PASSWORD_VARIABLE, target.login.password.as_str())],
-            input: Some(sql),
+            input: Some(&admin_script(sql)),
             timeout: SQL_TIMEOUT,
         };
         self.run_checked(&call)
     }
 
-    fn open_shell(&self, target: &SqlTarget<'_>) -> Result<u8, SharedError> {
+    fn open_shell(&self, target: &SqlTarget<'_>, image: &str) -> Result<u8, SharedError> {
         let mut command = Command::new(&self.program);
         command
-            .args(shell_arguments(target, std::io::stdin().is_terminal()))
+            .args(shell_arguments(
+                target,
+                image,
+                std::io::stdin().is_terminal(),
+            ))
             .env(PASSWORD_VARIABLE, &target.login.password)
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
@@ -494,23 +498,46 @@ impl SharedDocker for DockerCli {
     }
 }
 
-fn psql_arguments(target: &SqlTarget<'_>, is_interactive: bool) -> Vec<String> {
-    let mut arguments = vec!["exec".to_owned()];
-    arguments.push(if is_interactive { "-it" } else { "-i" }.to_owned());
-    arguments.extend(["-e".to_owned(), PASSWORD_VARIABLE.to_owned()]);
-    arguments.extend([target.server.to_owned(), "psql".to_owned()]);
-    arguments.extend(["-X".to_owned(), "-q".to_owned()]);
-    arguments.extend(["-U".to_owned(), target.login.user.clone()]);
-    arguments.extend(["-d".to_owned(), target.database.to_owned()]);
+fn connection_arguments(target: &SqlTarget<'_>) -> Vec<String> {
+    ["-X", "-q", "-U", &target.login.user, "-d", target.database]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+/// psql runs in a throwaway container that only shares the network of the
+/// server: `\!` in the server container would be a root shell there, with the
+/// superuser password and the data of every instance.
+fn shell_arguments(target: &SqlTarget<'_>, image: &str, is_terminal: bool) -> Vec<String> {
+    let mut arguments = vec![
+        "run".to_owned(),
+        "--rm".to_owned(),
+        if is_terminal { "-it" } else { "-i" }.to_owned(),
+        "--network".to_owned(),
+        format!("container:{}", target.server),
+        "--label".to_owned(),
+        format!("{KIND_LABEL}=client"),
+        "-e".to_owned(),
+        PASSWORD_VARIABLE.to_owned(),
+        "--entrypoint".to_owned(),
+        "psql".to_owned(),
+        image.to_owned(),
+    ];
+    arguments.extend(connection_arguments(target));
+    arguments.extend(["-h".to_owned(), "127.0.0.1".to_owned()]);
     arguments
 }
 
-fn shell_arguments(target: &SqlTarget<'_>, is_terminal: bool) -> Vec<String> {
-    psql_arguments(target, is_terminal)
+/// Every script runs as the superuser: nothing a role created may be found
+/// before the system catalog.
+fn admin_script(sql: &str) -> String {
+    format!("SET search_path = pg_catalog, pg_temp;\n{sql}")
 }
 
 fn script_arguments(target: &SqlTarget<'_>) -> Vec<String> {
-    let mut arguments = psql_arguments(target, false);
+    let mut arguments = ["exec", "-i", "-e", PASSWORD_VARIABLE, target.server, "psql"]
+        .map(str::to_owned)
+        .to_vec();
+    arguments.extend(connection_arguments(target));
     arguments.extend([
         "-v".to_owned(),
         "ON_ERROR_STOP=1".to_owned(),
@@ -588,5 +615,38 @@ mod tests {
             status,
             Err(SharedError::Failed { step: "version" })
         ));
+    }
+
+    #[test]
+    fn should_open_the_shell_outside_the_server_container_without_the_password_in_it() {
+        let login = Login {
+            user: "ds_app".to_owned(),
+            password: "topsecret".to_owned(),
+        };
+        let target = SqlTarget {
+            server: "devslot-postgres-18",
+            login: &login,
+            database: "app",
+        };
+
+        let arguments = shell_arguments(&target, "postgres:18", true);
+
+        assert_eq!(arguments[0], "run");
+        assert!(arguments.contains(&"container:devslot-postgres-18".to_owned()));
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.contains("topsecret"))
+        );
+    }
+
+    #[test]
+    fn should_search_only_the_system_catalog_when_running_as_the_superuser() {
+        let script = admin_script("SELECT 1;\n");
+
+        assert_eq!(
+            script,
+            "SET search_path = pg_catalog, pg_temp;\nSELECT 1;\n"
+        );
     }
 }

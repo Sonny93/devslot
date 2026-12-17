@@ -11,6 +11,9 @@ use super::model::{SharedAssignment, SharedServerRecord, is_valid_identifier};
 use super::secrets::{Login, SecretStore};
 
 const ADMIN_DATABASE: &str = "postgres";
+const TEMPLATE_DATABASE: &str = "template1";
+const HARDEN_ADMIN_SCRIPT: &str = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;\nREVOKE CONNECT ON DATABASE postgres FROM PUBLIC;\nREVOKE CONNECT ON DATABASE template1 FROM PUBLIC;\n";
+const HARDEN_TEMPLATE_SCRIPT: &str = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;\n";
 const READY_POLL: Duration = Duration::from_millis(500);
 const MARKER_PREFIX: &str = "devslot:";
 
@@ -238,6 +241,24 @@ fn discard_failed_creation(
     }
 }
 
+/// Postgres 14 and older let any role connect to `postgres` and `template1`
+/// and create objects there: the superuser would run them, and every new
+/// database would copy them. Done before any role exists.
+fn harden(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+    login: &Login,
+) -> Result<(), SharedError> {
+    ctx.docker
+        .run_sql(&admin_target(server, login), HARDEN_ADMIN_SCRIPT)?;
+    let template = SqlTarget {
+        database: TEMPLATE_DATABASE,
+        ..admin_target(server, login)
+    };
+    ctx.docker.run_sql(&template, HARDEN_TEMPLATE_SCRIPT)?;
+    Ok(())
+}
+
 fn role_script(
     assignment: &SharedAssignment,
     password: &str,
@@ -314,6 +335,7 @@ pub fn provision(
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
     let login = superuser_of(ctx, server)?;
+    harden(ctx, server, &login)?;
     let found = probe(ctx, server, &login, assignment)?;
     check_role_is_ours(server, assignment, &found, ctx.identity)?;
     let password = ctx.secrets.ensure_role_password(&assignment.role)?;
