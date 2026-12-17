@@ -17,6 +17,7 @@ use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
 use crate::commands::info::info_port;
 use crate::commands::machine::Machine;
+use crate::commands::shared_step::is_switched_service;
 use crate::compose::runner::{ComposeRunner, DockerRunner, ListedContainer, RunningServices};
 use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
@@ -412,6 +413,7 @@ fn listed_services(
     instance.services.as_ref().map(|services| {
         services
             .iter()
+            .filter(|service| !is_switched_service(instance, &service.name))
             .map(|service| ListedService {
                 name: service.name.clone(),
                 image: service.image.clone(),
@@ -1202,6 +1204,42 @@ mod tests {
             &nothing_found,
         );
         serde_json::to_value(report).unwrap()["instances"][0].clone()
+    }
+
+    #[test]
+    fn should_not_list_the_own_service_a_shared_server_replaced() {
+        let mut record = with_services(
+            instance("app-1", 1, 20050),
+            vec![
+                registered("postgres", Some("postgres:18"), false),
+                registered("worker", None, true),
+            ],
+        );
+        record.shared = vec![crate::shared::model::SharedUse {
+            service: "postgres".to_owned(),
+            image: "postgres:18".to_owned(),
+            family: crate::shared::model::SharedFamily::Postgres,
+            port_variable: "DB_PORT".to_owned(),
+            scale_variable: "POSTGRES_SCALE".to_owned(),
+            user_variable: "DB_USER".to_owned(),
+            password_variable: "DB_PASSWORD".to_owned(),
+            database_variable: "DB_NAME".to_owned(),
+            is_active: true,
+            assignment: Some(crate::shared::model::SharedAssignment {
+                server: "devslot-postgres-18".to_owned(),
+                port: 20001,
+                database: "app_1".to_owned(),
+                role: "ds_app_1".to_owned(),
+                is_created: true,
+            }),
+        }];
+
+        let printed = report_of(record, None);
+
+        assert_eq!(
+            printed["services"],
+            json!([{"name": "worker", "image": null, "build": true, "running": null}])
+        );
     }
 
     #[test]
