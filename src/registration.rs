@@ -15,7 +15,9 @@ use crate::checks::env_config::check_forced_port_conflicts;
 use crate::checks::finding::{Finding, Level};
 use crate::deadline::{BudgetExhausted, Deadline};
 use crate::docker::ComposeCli;
-use crate::env_sync::{BlockTarget, stale_block_warning, write_block, write_blockers};
+use crate::env_sync::{
+    BlockTarget, is_test_env_ignored, stale_block_warning, write_block, write_blockers,
+};
 use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, effective_write_enabled};
 use crate::instance_name::{DEFAULT_HASH_LENGTH, FULL_HASH_LENGTH, HASH_LENGTH_STEP, derive_name};
@@ -193,6 +195,7 @@ struct Pending<'a> {
     requests: Vec<PortRequest>,
     analysis: CheckoutAnalysis,
     is_writing: bool,
+    is_test_env_ignored: bool,
 }
 
 /// Registers the checkout, or says why it cannot be.
@@ -226,6 +229,7 @@ pub fn register(context: &RegistrationContext<'_>) -> Result<RegistrationOutcome
         requests: analysis.ports.iter().map(PortRequest::from).collect(),
         analysis,
         is_writing,
+        is_test_env_ignored: is_test_env_ignored(checkout)?,
     };
     let lock_timeout = lock_wait(context.lock_timeout, context.deadline)?;
     let allocated = context
@@ -397,6 +401,7 @@ fn sync_env(pending: &Pending<'_>, record: &InstanceRecord) -> Result<Vec<String
         selection: &pending.analysis.selection,
         settings: &settings,
         test_settings: &test_settings,
+        is_test_env_ignored: pending.is_test_env_ignored,
     })?)
 }
 

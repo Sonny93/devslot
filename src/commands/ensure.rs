@@ -26,7 +26,8 @@ use crate::ensure_cache::{
     write_entry,
 };
 use crate::env_sync::{
-    BlockTarget, EnvSyncError, expected_text, is_test_block_current, write_block, write_blockers,
+    BlockTarget, EnvSyncError, expected_text, is_test_block_current, is_test_env_ignored,
+    write_block, write_blockers,
 };
 use crate::environment::EnvironmentError;
 use crate::error::ToolError;
@@ -549,7 +550,7 @@ pub fn check_before_writing(checkout: &Checkout) -> Result<Vec<Finding>, ToolErr
 /// Whether `.env` already holds exactly the block the registry asks for. The
 /// block is built even when `.env` is missing, so an error in what the
 /// registry asks for is reported in every case.
-/// Reads files only: no lock, no Docker.
+/// Reads files, and asks git only when `.env.test` differs: no lock, no Docker.
 pub fn is_env_current(
     checkout: &Checkout,
     instance: &InstanceRecord,
@@ -564,13 +565,15 @@ pub fn is_env_current(
         selection: &selection,
         settings: &settings,
         test_settings: &test_settings,
+        is_test_env_ignored: false,
     };
     let current = match read_env(&checkout.root) {
         Ok(EnvContent::Text(text)) => Some(text),
         _ => None,
     };
     let expected = expected_text(&target, current.as_deref().unwrap_or_default())?;
-    Ok(current.is_some_and(|text| text == expected) && is_test_block_current(&target)?)
+    Ok(current.is_some_and(|text| text == expected)
+        && is_test_block_current(checkout, &test_settings)?)
 }
 
 /// Under the lock: re-reads the registry, and when the checkout is still
@@ -578,6 +581,7 @@ pub fn is_env_current(
 /// block. The caller has already run [`check_before_writing`].
 pub fn write_if_registered(write: &EnsureWrite<'_>) -> Result<EnsureOutcome, ToolError> {
     let checkout = write.checkout;
+    let is_test_env_ignored = is_test_env_ignored(checkout)?;
     write.store.locked(write.lock_timeout, |locked| {
         let root = &checkout.root;
         let registry = locked.registry();
@@ -600,6 +604,7 @@ pub fn write_if_registered(write: &EnsureWrite<'_>) -> Result<EnsureOutcome, Too
             selection: &selection,
             settings: &settings,
             test_settings: &test_settings,
+            is_test_env_ignored,
         })?;
         Ok(if lines.is_empty() {
             EnsureOutcome::Nothing

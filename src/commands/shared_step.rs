@@ -6,7 +6,7 @@ use crate::checkout::Checkout;
 use crate::commands::machine::Machine;
 use crate::compose::selection::select_dev_compose;
 use crate::deadline::Deadline;
-use crate::env_sync::{BlockTarget, write_block};
+use crate::env_sync::{BlockTarget, is_test_env_ignored, write_block};
 use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, SlotGeometry};
 use crate::port_probe::SystemPortProbe;
@@ -76,6 +76,7 @@ fn sync_block(checkout: &Checkout, instance: &InstanceRecord) -> Result<(), Tool
         selection: &selection,
         settings: &settings,
         test_settings: &test_settings,
+        is_test_env_ignored: is_test_env_ignored(checkout)?,
     })? {
         eprintln!("{line}");
     }

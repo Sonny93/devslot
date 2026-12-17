@@ -3,13 +3,13 @@
 //! changes, and telling what the checks say before any write. The writes
 //! assume the caller holds the registry lock.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::analysis::EnvFiles;
 use crate::block_entries::{BlockEntriesError, block_entries};
-use crate::checkout::Checkout;
+use crate::checkout::{Checkout, CheckoutError};
 use crate::checks::env::{EnvCheckInput, check_env};
 use crate::checks::finding::{Check, Finding, Level};
 use crate::compose::selection::DevComposeSelection;
@@ -66,6 +66,8 @@ pub struct BlockTarget<'a> {
     /// The variables of the `.env.test` block; none when there is no test
     /// database.
     pub test_settings: &'a [EnvSetting],
+    /// What [`is_test_env_ignored`] answered, asked before any lock.
+    pub is_test_env_ignored: bool,
 }
 
 impl BlockTarget<'_> {
@@ -113,18 +115,30 @@ pub fn write_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncError
     Ok(announcements)
 }
 
+/// Whether the test block may be written: git ignores `.env.test`, or there is
+/// no repository.
+pub fn is_test_env_ignored(checkout: &Checkout) -> Result<bool, CheckoutError> {
+    Ok(!checkout.is_git || checkout.is_ignored(TEST_ENV_FILE)?)
+}
+
 /// Whether `.env.test` holds the test block the registry asks for, or none when
-/// it asks for none. A file devslot cannot write counts as current.
-pub fn is_test_block_current(target: &BlockTarget<'_>) -> Result<bool, EnvSyncError> {
-    Ok(!matches!(
-        test_block_change(target)?,
-        TestBlockChange::Write { .. }
-    ))
+/// it asks for none. A file devslot cannot write counts as current. Git is
+/// asked only when the file differs.
+pub fn is_test_block_current(
+    checkout: &Checkout,
+    test_settings: &[EnvSetting],
+) -> Result<bool, ToolError> {
+    Ok(match test_block_change(checkout, test_settings)? {
+        TestBlockChange::None | TestBlockChange::Unreadable(_) => true,
+        TestBlockChange::Write { .. } => {
+            !test_settings.is_empty() && !is_test_env_ignored(checkout)?
+        }
+    })
 }
 
 enum TestBlockChange {
     None,
-    Refused,
+    Unreadable(String),
     Write { text: String, needs_creation: bool },
 }
 
@@ -141,21 +155,24 @@ fn test_block(settings: &[EnvSetting]) -> Result<Option<String>, EnvSyncError> {
 
 /// A `.env.test` that cannot be read holds no block devslot wrote, so it only
 /// matters when a block is to be written.
-fn test_block_change(target: &BlockTarget<'_>) -> Result<TestBlockChange, EnvSyncError> {
-    let checkout = target.checkout;
-    let block = test_block(target.test_settings)?;
+fn test_block_change(
+    checkout: &Checkout,
+    test_settings: &[EnvSetting],
+) -> Result<TestBlockChange, EnvSyncError> {
+    let block = test_block(test_settings)?;
     let current = read_named_env(&checkout.root, TEST_ENV_FILE);
     let Some(block) = block else {
         return removal_of(current);
     };
-    if checkout.is_git && !checkout.is_ignored(TEST_ENV_FILE).unwrap_or(false) {
-        return Ok(TestBlockChange::Refused);
-    }
-    let (text, needs_creation) = match current? {
-        EnvContent::Text(text) => (text, false),
-        EnvContent::Missing => (String::new(), true),
+    let (text, needs_creation) = match current {
+        Ok(EnvContent::Text(text)) => (text, false),
+        Ok(EnvContent::Missing) => (String::new(), true),
+        Err(error) => return Ok(TestBlockChange::Unreadable(error.to_string())),
     };
-    let expected = place_block(&text, &block)?;
+    let expected = match place_block(&text, &block) {
+        Ok(expected) => expected,
+        Err(error) => return Ok(TestBlockChange::Unreadable(error.to_string())),
+    };
     Ok(if expected == text && !needs_creation {
         TestBlockChange::None
     } else {
@@ -183,12 +200,15 @@ fn write_test_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncErro
     let checkout = target.checkout;
     let path = checkout.root.join(TEST_ENV_FILE);
     let mut announcements = Vec::new();
-    match test_block_change(target)? {
+    let is_refused = !target.test_settings.is_empty() && !target.is_test_env_ignored;
+    match test_block_change(checkout, target.test_settings)? {
         TestBlockChange::None => {}
-        TestBlockChange::Refused => announcements.push(format!(
-            "ds: warning: git does not ignore {}; the test database block is not written",
-            path.display()
-        )),
+        TestBlockChange::Write { .. } if is_refused => {
+            announcements.push(refused_test_block(&path, "git does not ignore it"));
+        }
+        TestBlockChange::Unreadable(reason) => {
+            announcements.push(refused_test_block(&path, &reason));
+        }
         TestBlockChange::Write {
             needs_creation: true,
             ..
@@ -202,6 +222,13 @@ fn write_test_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncErro
         }
     }
     Ok(announcements)
+}
+
+fn refused_test_block(path: &Path, reason: &str) -> String {
+    format!(
+        "ds: warning: {}: {reason}; the test database block is not written",
+        path.display()
+    )
 }
 
 fn create_missing_test_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
@@ -332,6 +359,7 @@ mod tests {
             selection: &DevComposeSelection::NoneFound,
             settings: &[],
             test_settings: &[],
+            is_test_env_ignored: true,
         })
     }
 
@@ -352,6 +380,7 @@ mod tests {
             selection: &DevComposeSelection::NoneFound,
             settings: &[],
             test_settings: &test_settings,
+            is_test_env_ignored: is_test_env_ignored(&checkout).unwrap(),
         })
         .unwrap()
     }
@@ -402,6 +431,17 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("git does not ignore"))
         );
+    }
+
+    #[test]
+    fn should_warn_and_go_on_when_the_test_env_is_a_link() {
+        let root = git_checkout(".env\n.env.test\n");
+        std::os::unix::fs::symlink(root.path().join(".env"), root.path().join(".env.test"))
+            .unwrap();
+
+        let lines = write_with_tests(root.path());
+
+        assert!(lines.iter().any(|line| line.contains("is not written")));
     }
 
     #[test]
