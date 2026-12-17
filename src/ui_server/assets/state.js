@@ -145,6 +145,10 @@ export function clearPendingAction(instanceName) {
   pendingActions.delete(instanceName);
 }
 
+export function pendingSnapshot() {
+  return [...pendingActions.entries()];
+}
+
 export function pendingActionOf(instanceName) {
   return pendingActions.get(instanceName) ?? null;
 }

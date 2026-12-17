@@ -256,11 +256,11 @@ pub fn describe_down_exit_codes() -> String {
     format_codes(&[
         (
             SUCCESS,
-            "the app, its processes and the services are stopped",
+            "the app, its processes and the services are stopped (with --app-only: the app is stopped, or there is none)",
         ),
         (
             ERROR,
-            "this checkout is not registered, the folder of the --instance is gone, the app or a process is still running, or Compose failed",
+            "this checkout is not registered, the folder of the --instance is gone, the app or a process is still running, Compose failed, or --app-only could not reach the systemd user manager",
         ),
         (
             TOOL_FAILURE,

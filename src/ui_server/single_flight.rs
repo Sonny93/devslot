@@ -46,6 +46,14 @@ impl<T: Clone> SingleFlight<T> {
         Self::follow(&flight).unwrap_or_else(job)
     }
 
+    /// Makes the run in progress, if any, unjoinable: a caller that arrives
+    /// from now on starts a run of its own, which begins after this call.
+    /// The callers already waiting keep the answer of the run they joined.
+    pub fn forget_running(&self) {
+        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        *current = None;
+    }
+
     fn join(&self) -> (Arc<Flight<T>>, bool) {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(flight) = current.as_ref() {
@@ -100,7 +108,12 @@ impl<T> Leader<'_, T> {
             .current
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        *current = None;
+        if current
+            .as_ref()
+            .is_some_and(|running| Arc::ptr_eq(running, &self.flight))
+        {
+            *current = None;
+        }
         let mut state = self
             .flight
             .progress
@@ -163,5 +176,73 @@ mod tests {
         flight.run(|| runs.fetch_add(1, Ordering::SeqCst));
 
         assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn should_not_share_a_run_that_started_before_forget_running() {
+        let flight = Arc::new(SingleFlight::new());
+        let started = Arc::new(AtomicUsize::new(0));
+        let slow = {
+            let flight = Arc::clone(&flight);
+            let started = Arc::clone(&started);
+            thread::spawn(move || {
+                flight.run(|| {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(400));
+                    "before"
+                })
+            })
+        };
+        while started.load(Ordering::SeqCst) == 0 {
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        flight.forget_running();
+        let later = flight.run(|| "after");
+
+        assert_eq!(later, "after");
+        assert_eq!(slow.join().unwrap(), "before");
+    }
+
+    #[test]
+    fn should_keep_the_newer_run_joinable_when_the_forgotten_one_ends() {
+        let flight = Arc::new(SingleFlight::new());
+        let old_started = Arc::new(AtomicUsize::new(0));
+        let new_started = Arc::new(AtomicUsize::new(0));
+        let old = {
+            let flight = Arc::clone(&flight);
+            let started = Arc::clone(&old_started);
+            thread::spawn(move || {
+                flight.run(|| {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(100));
+                    1
+                })
+            })
+        };
+        while old_started.load(Ordering::SeqCst) == 0 {
+            thread::sleep(Duration::from_millis(10));
+        }
+        flight.forget_running();
+        let newer = {
+            let flight = Arc::clone(&flight);
+            let started = Arc::clone(&new_started);
+            thread::spawn(move || {
+                flight.run(|| {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(500));
+                    2
+                })
+            })
+        };
+        while new_started.load(Ordering::SeqCst) == 0 {
+            thread::sleep(Duration::from_millis(10));
+        }
+        old.join().unwrap();
+
+        let joiner = flight.run(|| 3);
+
+        assert_eq!(joiner, 2);
+        assert_eq!(newer.join().unwrap(), 2);
     }
 }

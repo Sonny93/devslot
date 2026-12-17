@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::app_unit::{SystemdUserManager, UnitManager, forget_fingerprint, unit_name};
-use crate::cli::args::InstanceArguments;
+use crate::cli::args::DownArguments;
 use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::machine::{Machine, Target, load_instance_context, resolve_target};
@@ -12,12 +12,16 @@ use crate::commands::worktree_removal::scope_of;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
 use crate::error::ToolError;
 use crate::instance_processes::{InstanceScope, ProcessControl, ProcessMarker, SystemProcesses};
+use crate::project_config::ProjectConfig;
 
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered; nothing to stop";
+const NO_APP_MESSAGE: &str = "ds: this checkout has no run key: no app to stop";
+const NO_MANAGER_MESSAGE: &str = "ds: error: the systemd user manager cannot be reached from this process: the app was not stopped";
 
-/// Stops the processes, then the services, of the instance of the current checkout.
-pub fn run_down(arguments: &InstanceArguments) -> Result<u8, ToolError> {
-    let checkout = match resolve_target(arguments.instance.as_deref())? {
+/// Stops the processes, then the services, of the instance of the current
+/// checkout; with `--app-only`, the app unit alone.
+pub fn run_down(arguments: &DownArguments) -> Result<u8, ToolError> {
+    let checkout = match resolve_target(arguments.target.instance.as_deref())? {
         Target::Checkout(checkout) => checkout,
         Target::Refused(code) => return Ok(code),
     };
@@ -27,6 +31,12 @@ pub fn run_down(arguments: &InstanceArguments) -> Result<u8, ToolError> {
         eprintln!("{NOT_REGISTERED_MESSAGE}");
         return Ok(exit_code::ERROR);
     };
+    if arguments.app_only {
+        let has_app = ProjectConfig::load(&checkout.root)?.run.is_some();
+        let code = stop_app_only(&SystemdUserManager::new(), &instance.name, has_app);
+        forget_fingerprint(machine.paths.state_directory(), &instance.name);
+        return Ok(code);
+    }
     let context = load_instance_context(&checkout, instance)?;
     let code = stop_instance(
         &SystemdUserManager::new(),
@@ -41,6 +51,25 @@ pub fn run_down(arguments: &InstanceArguments) -> Result<u8, ToolError> {
     )?;
     forget_fingerprint(machine.paths.state_directory(), &instance.name);
     Ok(code)
+}
+
+/// Stops the app unit of the instance and nothing else: 0 when it is stopped
+/// or there is no app, 1 when it survived or the manager cannot be asked.
+/// Unlike `ds down`, no later pass of processes could stop it instead.
+pub fn stop_app_only(units: &dyn UnitManager, instance_name: &str, has_app: bool) -> u8 {
+    if !has_app {
+        eprintln!("{NO_APP_MESSAGE}");
+        return exit_code::SUCCESS;
+    }
+    if !units.is_reachable() {
+        eprintln!("{NO_MANAGER_MESSAGE}");
+        return exit_code::ERROR;
+    }
+    if stop_unit(units, instance_name) {
+        return exit_code::ERROR;
+    }
+    eprintln!("ds: the app of {instance_name} is stopped");
+    exit_code::SUCCESS
 }
 
 /// Stops the app unit, then the processes of the instance, then its services
@@ -355,5 +384,49 @@ mod tests {
         let processes = FakeProcesses::stopping(&runner, StopReport::default());
 
         assert_eq!(down(&processes, &runner), 0);
+    }
+
+    #[test]
+    fn should_stop_only_the_unit_of_the_instance_when_the_app_alone_is_stopped() {
+        let units = FakeUnits::default()
+            .with_failed(&unit_name("app-3f2a"))
+            .with_running(&unit_name("other-9c1d"));
+
+        let code = stop_app_only(&units, "app-3f2a", true);
+
+        assert_eq!(code, 0);
+        assert!(!units.holds(&unit_name("app-3f2a")));
+        assert!(units.holds(&unit_name("other-9c1d")));
+        assert_eq!(
+            units.calls(),
+            vec![format!("stop {}", unit_name("app-3f2a"))]
+        );
+    }
+
+    #[test]
+    fn should_exit_0_without_asking_systemd_when_there_is_no_app_to_stop() {
+        let units = FakeUnits::default();
+
+        let code = stop_app_only(&units, "app-3f2a", false);
+
+        assert_eq!(code, 0);
+        assert_eq!(units.calls().len(), 0);
+    }
+
+    #[test]
+    fn should_exit_1_when_the_unit_survives_the_stop_of_the_app_alone() {
+        let units = FakeUnits::default()
+            .with_running(&unit_name("app-3f2a"))
+            .with_failing_stop();
+
+        assert_eq!(stop_app_only(&units, "app-3f2a", true), 1);
+    }
+
+    #[test]
+    fn should_exit_1_when_the_manager_cannot_be_reached_for_the_app_alone() {
+        let units = FakeUnits::unreachable();
+
+        assert_eq!(stop_app_only(&units, "app-3f2a", true), 1);
+        assert_eq!(units.calls().len(), 0);
     }
 }

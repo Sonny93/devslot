@@ -787,6 +787,95 @@ fn should_exit_1_when_down_cannot_stop_the_unit_but_still_stop_the_services() {
     assert!(log_has_line_ending_with(&project, "down"));
 }
 
+fn fingerprint_file_of(project: &Project, name: &str) -> std::path::PathBuf {
+    project
+        .machine()
+        .state_directory()
+        .join("app-fingerprints")
+        .join(name)
+}
+
+#[test]
+fn should_stop_the_unit_and_leave_the_services_when_down_is_app_only() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    let name = name_of(&project);
+    assert!(fingerprint_file_of(&project, &name).exists());
+    let calls_before = project.machine().docker_log().len();
+
+    let run = project.run(&["down", "--app-only"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(project.machine().systemd_units(), vec![]);
+    assert_eq!(project.machine().docker_log().len(), calls_before);
+    assert!(!fingerprint_file_of(&project, &name).exists());
+}
+
+#[test]
+fn should_leave_the_app_of_a_neighbour_running_when_down_is_app_only() {
+    let (project, name) = registered_project_running_an_app();
+    let worktree = project.add_worktree("other");
+    worktree.run(&["up"]);
+    project.run(&["up"]);
+
+    let run = project.run_in(
+        Path::new(ROOT_DIRECTORY),
+        &["down", "--app-only", "--instance", &name],
+    );
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![(
+            format!("devslot-app-{}.service", name_of(&worktree)),
+            "active".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn should_exit_0_and_stop_nothing_when_down_is_app_only_without_a_run_key() {
+    let project = git_project();
+    project.run(&["ensure"]);
+    project
+        .machine()
+        .put_unit("devslot-app-other-9c1d.service", "active");
+
+    let run = project.run(&["down", "--app-only"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("no app to stop"));
+    assert_eq!(project.machine().systemd_units().len(), 1);
+}
+
+#[test]
+fn should_exit_1_when_the_unit_survives_down_app_only() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+
+    let run = project.run_with(&["down", "--app-only"], &[("SYSTEMD_FAKE_STOP_FAILS", "1")]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("could not be stopped"));
+}
+
+#[test]
+fn should_exit_1_when_the_manager_is_unreachable_for_down_app_only() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+
+    let run = project.run_with(
+        &["down", "--app-only"],
+        &[("SYSTEMD_FAKE_UNREACHABLE", "1")],
+    );
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("app was not stopped"));
+}
+
 #[test]
 fn should_exit_1_when_restart_has_no_run_key() {
     let project = git_project();

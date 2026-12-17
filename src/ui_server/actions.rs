@@ -43,10 +43,16 @@ pub fn reply(shared: &Shared, request: &ActionRequest) -> Reply {
         return failed(&format!("cannot prepare the state folder: {error}"));
     }
     match launch(shared, request) {
-        Ok(()) => result_reply(&directory, request),
+        Ok(()) => {
+            shared.listings.forget_running();
+            result_reply(&directory, request)
+        }
         Err(Launch::Busy) => Reply::error(409, "instance_busy"),
         Err(Launch::NoSystemd) => Reply::error(503, "no_systemd"),
-        Err(Launch::Failed(message)) => failed(&message),
+        Err(Launch::Failed(message)) => {
+            shared.listings.forget_running();
+            failed(&message)
+        }
     }
 }
 

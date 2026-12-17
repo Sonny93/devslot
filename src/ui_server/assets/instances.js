@@ -266,6 +266,7 @@ export function renderRow(instance, context) {
       : null,
     sessionTitle(instance),
     webPortLink(instance),
+    context.renderRowActions ? context.renderRowActions(instance) : null,
   ]);
   const note = keptNoteOf(instance, keptWorktrees);
   const item = element("li", { className: "row" }, [
@@ -275,6 +276,9 @@ export function renderRow(instance, context) {
   ]);
   if (selectedName === instance.name) {
     item.classList.add("row-selected");
+  }
+  if (context.isBusy?.(instance.name)) {
+    item.setAttribute("aria-busy", "true");
   }
   return item;
 }

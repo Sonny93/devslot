@@ -7,8 +7,17 @@ import {
   renderGroups,
   visibleInstances,
 } from "./instances.js";
+import { ACTIONS, blockedByOf, outputNoteOf, postAction, renderPanelActions, renderPrimary } from "./actions.js";
 import { renderPanel } from "./panel.js";
-import { bannerMessage, createPoller, createRequestLedger } from "./state.js";
+import {
+  bannerMessage,
+  clearPendingAction,
+  createPoller,
+  createRequestLedger,
+  pendingActionOf,
+  pendingSnapshot,
+  setPendingAction,
+} from "./state.js";
 import { element, formatClock, hashForSelection, selectionFromHash } from "./view.js";
 
 const BASE_TITLE = "devslot";
@@ -34,9 +43,25 @@ const page = {
   empty: document.getElementById("empty"),
   groups: document.getElementById("groups"),
   panel: document.getElementById("panel"),
+  result: document.getElementById("action-result"),
+  resultMessage: document.getElementById("action-result-message"),
+  resultDetails: document.getElementById("action-result-details"),
+  resultOutput: document.getElementById("action-result-output"),
+  resultCopy: document.getElementById("action-result-copy"),
+  resultClose: document.getElementById("action-result-close"),
 };
 
-const view = { state: null, filterId: "all", query: "", project: null, failure: null, lastSignature: "" };
+const view = {
+  state: null,
+  filterId: "all",
+  query: "",
+  project: null,
+  failure: null,
+  lastSignature: "",
+  openMenuName: null,
+  result: null,
+  focusOpenFor: null,
+};
 const ledger = createRequestLedger();
 
 function currentReadEnvironment() {
@@ -50,6 +75,9 @@ const poller = createPoller({
   onState(state) {
     view.state = state;
     view.failure = null;
+    if (view.result?.kind === "unknown") {
+      view.result = null;
+    }
     render();
   },
   onFailure(failure) {
@@ -126,10 +154,47 @@ function renderPanelFor(instance, context) {
   if (instance === null) {
     page.panel.hidden = true;
     page.panel.replaceChildren();
+    page.panel.removeAttribute("aria-busy");
     return;
   }
   page.panel.replaceChildren(...renderPanel(instance, context));
   page.panel.hidden = false;
+  if (context.isBusy(instance.name)) {
+    page.panel.setAttribute("aria-busy", "true");
+    return;
+  }
+  page.panel.removeAttribute("aria-busy");
+}
+
+function renderResult() {
+  const result = view.result;
+  page.result.hidden = result === null;
+  if (result === null) {
+    return;
+  }
+  page.resultMessage.textContent = result.message;
+  page.resultOutput.textContent = outputNoteOf(result.output);
+  page.resultDetails.hidden = result.output === "";
+  page.resultCopy.hidden = result.output === "";
+}
+
+function actionContextFor(name) {
+  return {
+    blockedBy: blockedByOf(name, {
+      isOffline: view.failure !== null,
+      isPending: pendingActionOf(name) !== null,
+      runningActions: view.state?.actions,
+    }),
+    openMenuName: view.openMenuName,
+    onAction: performAction,
+    onMenuAction: runMenuAction,
+    onMenuToggle: toggleMenu,
+    onMenuClose: closeMenu,
+  };
+}
+
+function isBusy(name) {
+  return actionContextFor(name).blockedBy === "busy";
 }
 
 function renderEmpty(shown, total) {
@@ -145,7 +210,8 @@ function roundVolatileValue(key, value) {
 function signatureOf() {
   const { listing, actions, read_at: readAtText, machine } = view.state;
   const minute = Math.floor(Date.parse(readAtText) / 60000);
-  const parts = [listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash];
+  const actionParts = [pendingSnapshot(), view.failure !== null, view.openMenuName, view.result];
+  const parts = [listing, actions, machine, minute, view.filterId, view.query, view.project, location.hash, actionParts];
   return JSON.stringify(parts, roundVolatileValue);
 }
 
@@ -196,6 +262,9 @@ function render() {
     selectedName: selected?.name ?? null,
     onClose: closePanel,
     onCopy: copyPath,
+    isBusy,
+    renderRowActions: (instance) => renderPrimary(instance, actionContextFor(instance.name), "row"),
+    renderPanelActions: (instance) => renderPanelActions(instance, actionContextFor(instance.name)),
   };
   renderHeader();
   renderFilters(instances, readAt);
@@ -203,7 +272,29 @@ function render() {
   renderEmpty(shown.length, instances.length);
   page.groups.replaceChildren(...renderGroups(shown, context));
   renderPanelFor(selected, context);
+  renderResult();
   restoreFocus(focusPosition);
+  focusOpenWhenReady();
+}
+
+function focusOpenWhenReady() {
+  const wanted = view.focusOpenFor;
+  if (wanted === null) {
+    return;
+  }
+  const active = document.activeElement;
+  const isNeutral = active === document.body || active?.dataset?.primaryFor === wanted.name;
+  if (!isNeutral) {
+    view.focusOpenFor = null;
+    return;
+  }
+  const target = document.querySelector(
+    `a[data-primary-for="${CSS.escape(wanted.name)}"][data-region="${wanted.region}"]`,
+  );
+  if (target !== null) {
+    target.focus();
+    view.focusOpenFor = null;
+  }
 }
 
 function forceRender() {
@@ -239,13 +330,67 @@ function announceResultSoon() {
   }, RESULT_ANNOUNCE_DELAY_MS);
 }
 
-async function copyPath(path) {
+async function copyText(text, doneMessage) {
   try {
-    await navigator.clipboard.writeText(path);
-    announce("Chemin copié");
+    await navigator.clipboard.writeText(text);
+    announce(doneMessage);
   } catch {
     announce("Copie impossible");
   }
+}
+
+function copyPath(path) {
+  return copyText(path, "Chemin copié");
+}
+
+function focusMenuTrigger(name) {
+  document.querySelector(`[data-menu-for="${CSS.escape(name)}"]`)?.focus();
+}
+
+function toggleMenu(name) {
+  const isOpen = view.openMenuName === name;
+  view.openMenuName = isOpen ? null : name;
+  forceRender();
+  if (isOpen) {
+    focusMenuTrigger(name);
+    return;
+  }
+  document.querySelector("#action-menu [role=menuitem]")?.focus();
+}
+
+function closeMenu(name, shouldRefocus) {
+  view.openMenuName = null;
+  forceRender();
+  if (shouldRefocus) {
+    focusMenuTrigger(name);
+  }
+}
+
+function runMenuAction(instance, actionId) {
+  view.openMenuName = null;
+  performAction(instance, actionId, "panel");
+  focusMenuTrigger(instance.name);
+}
+
+async function performAction(instance, actionId, region) {
+  const name = instance.name;
+  if (actionContextFor(name).blockedBy !== null) {
+    return;
+  }
+  setPendingAction(name, ACTIONS[actionId].pending);
+  ledger.markAction();
+  view.result = null;
+  forceRender();
+  const outcome = await postAction((...args) => fetch(...args), name, actionId);
+  clearPendingAction(name);
+  ledger.markAction();
+  view.result = outcome.kind === "success" ? null : { ...outcome, name };
+  if (outcome.kind === "success" && (actionId === "start" || actionId === "restart")) {
+    view.focusOpenFor = { name, region };
+  }
+  forceRender();
+  announce(outcome.output === "" ? outcome.message : `${outcome.message} : détail affiché`);
+  poller.refresh();
 }
 
 function handleListClick(event) {
@@ -304,6 +449,16 @@ page.search.addEventListener("input", () => {
   announceResultSoon();
 });
 page.refresh.addEventListener("click", () => poller.refresh());
+page.resultClose.addEventListener("click", () => {
+  view.result = null;
+  forceRender();
+});
+page.resultCopy.addEventListener("click", () => copyText(view.result?.output ?? "", "Détail copié"));
+document.addEventListener("click", (event) => {
+  if (view.openMenuName !== null && !event.target.closest(".menu-wrap")) {
+    closeMenu(view.openMenuName, false);
+  }
+});
 page.retry.addEventListener("click", () => poller.refresh());
 document.addEventListener("keydown", handleKeydown);
 window.addEventListener("hashchange", () => {

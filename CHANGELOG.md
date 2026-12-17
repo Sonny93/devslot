@@ -6,6 +6,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- `ds down --app-only` stops the app unit alone and leaves the processes and services of the instance running. The page of the web interface gets its action buttons: Démarrer, Redémarrer, Arrêter, Tout arrêter and Ouvrir, with a menu in the panel.
+
 - `ds restart` and `ds logs [-f] [-n <lines>]`, and the exit codes 6 (the app failed to start) and 7 (no systemd user manager) of `ds up`. `[app] memory_max`, `memory_max_total` and `path` in the global config, and `[app] memory_max` in `devslot.local.toml`.
 
 - `ds ls --json` gains a `capabilities` list and, per instance, `branch`, `app` (state, since, memory, failure), `sessions` (live Claude Code sessions with their id and title) and `other_listeners`; `ds ls` prints an `APP` column. The `SessionStart` hook records each session for it.

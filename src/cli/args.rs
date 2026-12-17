@@ -141,7 +141,7 @@ pub enum Command {
     Doctor(DoctorArguments),
     /// Stop the processes and the services of this checkout's instance, keeping its data
     #[command(after_help = down_help())]
-    Down(InstanceArguments),
+    Down(DownArguments),
     /// Register this checkout and write its .env block if needed, without starting anything
     #[command(after_help = ensure_help())]
     Ensure,
@@ -286,6 +286,17 @@ pub struct UpArguments {
     /// Return as soon as the app is started, without waiting for its web port
     #[arg(long)]
     pub no_wait: bool,
+}
+
+/// The arguments of `ds down`.
+#[derive(Debug, Args)]
+pub struct DownArguments {
+    /// The instance to act on, by name, from any folder (default: the one of the current checkout)
+    #[command(flatten)]
+    pub target: InstanceArguments,
+    /// Stop the app only: its processes and the services of the instance keep running
+    #[arg(long)]
+    pub app_only: bool,
 }
 
 /// The longest instance name `--instance` accepts.

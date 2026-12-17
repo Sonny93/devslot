@@ -137,7 +137,7 @@ export function renderPanel(instance, context) {
   return [
     element("div", { className: "panel-head" }, [title, close]),
     note ? element("p", { className: "row-note", text: note }) : null,
-    element("div", { attributes: { id: "panel-actions" } }),
+    element("div", { attributes: { id: "panel-actions" } }, [context.renderPanelActions?.(instance)]),
     list,
     element("div", { attributes: { id: "panel-log" } }),
   ].filter(Boolean);
