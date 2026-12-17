@@ -13,7 +13,7 @@ use crate::port_probe::SystemPortProbe;
 use crate::project_config::ProjectConfig;
 use crate::registry::record::InstanceRecord;
 use crate::shared::docker::DockerCli;
-use crate::shared::environment::with_shared;
+use crate::shared::environment::{test_settings_of, with_shared};
 use crate::shared::error::SharedError;
 use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT};
 
@@ -25,7 +25,7 @@ pub fn needs_preparation(instance: &InstanceRecord) -> bool {
     instance
         .shared
         .iter()
-        .any(|shared| shared.is_active && !shared.is_switched())
+        .any(|shared| shared.is_active && !shared.is_complete())
 }
 
 /// Makes the servers and the databases of `instance` exist, writes the
@@ -69,11 +69,13 @@ fn sync_block(checkout: &Checkout, instance: &InstanceRecord) -> Result<(), Tool
     let config = ProjectConfig::load(&checkout.root)?;
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
     let settings = with_shared(&config.env, instance);
+    let test_settings = test_settings_of(instance);
     for line in write_block(&BlockTarget {
         checkout,
         instance,
         selection: &selection,
         settings: &settings,
+        test_settings: &test_settings,
     })? {
         eprintln!("{line}");
     }

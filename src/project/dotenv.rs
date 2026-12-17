@@ -55,6 +55,7 @@ pub struct EnvEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnvFile {
     entries: Vec<EnvEntry>,
+    block_entries: Vec<EnvEntry>,
 }
 
 /// What reading a `.env` file gave.
@@ -71,11 +72,22 @@ pub enum EnvRead {
 impl EnvFile {
     /// Parses the text of a file, ignoring its devslot block.
     pub fn parse(text: &str) -> Result<Self, EnvFileError> {
-        let masked = split_block(text)?.masked;
+        let split = split_block(text)?;
+        let masked = split.masked;
         let entries =
             parse_raw_entries(&masked).map_err(|line| EnvFileError::UnterminatedQuote { line })?;
         validate_syntax(&masked)?;
-        Ok(Self { entries })
+        let block_entries = parse_raw_entries(&split.inside).unwrap_or_default();
+        Ok(Self {
+            entries,
+            block_entries,
+        })
+    }
+
+    /// Whether the devslot block defines `key`, so it wins over the lines
+    /// above.
+    pub fn is_set_by_block(&self, key: &str) -> bool {
+        self.block_entries.iter().any(|entry| entry.key == key)
     }
 
     /// The raw value of `key`; the last definition wins, as in Compose.

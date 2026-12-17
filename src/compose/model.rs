@@ -54,9 +54,25 @@ pub struct Service {
     /// `depends_on`: a list of names or a map keyed by name.
     #[serde(default)]
     pub depends_on: Option<serde_json::Value>,
+    /// The `configs` mounts, as Compose prints them.
+    #[serde(default)]
+    pub configs: Option<serde_json::Value>,
+    /// The `secrets` mounts, as Compose prints them.
+    #[serde(default)]
+    pub secrets: Option<serde_json::Value>,
 }
 
 impl Service {
+    /// Whether a config or a secret is mounted in the init folder of Postgres.
+    pub fn mounts_init_config(&self) -> bool {
+        [&self.configs, &self.secrets]
+            .into_iter()
+            .filter_map(|mounts| mounts.as_ref()?.as_array())
+            .flatten()
+            .filter_map(|mount| mount.get("target")?.as_str())
+            .any(crate::shared::test_database::is_init_target)
+    }
+
     /// The names of the services this one waits for.
     pub fn dependencies(&self) -> Vec<String> {
         match &self.depends_on {
@@ -95,6 +111,9 @@ pub struct Mount {
     /// The host path of a bind mount, or the volume key.
     #[serde(default)]
     pub source: Option<String>,
+    /// The path inside the container.
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 /// An `env_file` entry: a bare path, or the object form with `path`.

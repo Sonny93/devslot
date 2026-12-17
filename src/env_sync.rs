@@ -15,9 +15,10 @@ use crate::checks::finding::{Check, Finding, Level};
 use crate::compose::selection::DevComposeSelection;
 use crate::error::ToolError;
 use crate::project::dotenv_block::{BlockError, split_block};
-use crate::project::env_block_render::{RenderError, place_block, render_block};
+use crate::project::env_block_render::{RenderError, place_block, remove_block, render_block};
 use crate::project::env_file::{
-    ENV_FILE, EnvContent, EnvFileError, create_env, env_source, read_env, write_env,
+    ENV_FILE, EnvContent, EnvFileError, TEST_ENV_FILE, create_env, create_named_env, env_source,
+    read_env, read_named_env, test_env_source, write_env, write_named_env,
 };
 use crate::project_config::EnvSetting;
 use crate::registry::record::InstanceRecord;
@@ -62,6 +63,9 @@ pub struct BlockTarget<'a> {
     pub selection: &'a DevComposeSelection,
     /// The `[env]` values of the project.
     pub settings: &'a [EnvSetting],
+    /// The variables of the `.env.test` block; none when there is no test
+    /// database.
+    pub test_settings: &'a [EnvSetting],
 }
 
 impl BlockTarget<'_> {
@@ -105,7 +109,110 @@ pub fn write_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncError
             target.env_path().display()
         ));
     }
+    announcements.extend(write_test_block(target)?);
     Ok(announcements)
+}
+
+/// Whether `.env.test` holds the test block the registry asks for, or none when
+/// it asks for none. A file devslot cannot write counts as current.
+pub fn is_test_block_current(target: &BlockTarget<'_>) -> Result<bool, EnvSyncError> {
+    Ok(!matches!(
+        test_block_change(target)?,
+        TestBlockChange::Write { .. }
+    ))
+}
+
+enum TestBlockChange {
+    None,
+    Refused,
+    Write { text: String, needs_creation: bool },
+}
+
+fn test_block(settings: &[EnvSetting]) -> Result<Option<String>, EnvSyncError> {
+    if settings.is_empty() {
+        return Ok(None);
+    }
+    let entries: Vec<(String, String)> = settings
+        .iter()
+        .map(|setting| (setting.key.clone(), setting.value.clone()))
+        .collect();
+    Ok(Some(render_block(&entries)?))
+}
+
+/// A `.env.test` that cannot be read holds no block devslot wrote, so it only
+/// matters when a block is to be written.
+fn test_block_change(target: &BlockTarget<'_>) -> Result<TestBlockChange, EnvSyncError> {
+    let checkout = target.checkout;
+    let block = test_block(target.test_settings)?;
+    let current = read_named_env(&checkout.root, TEST_ENV_FILE);
+    let Some(block) = block else {
+        return removal_of(current);
+    };
+    if checkout.is_git && !checkout.is_ignored(TEST_ENV_FILE).unwrap_or(false) {
+        return Ok(TestBlockChange::Refused);
+    }
+    let (text, needs_creation) = match current? {
+        EnvContent::Text(text) => (text, false),
+        EnvContent::Missing => (String::new(), true),
+    };
+    let expected = place_block(&text, &block)?;
+    Ok(if expected == text && !needs_creation {
+        TestBlockChange::None
+    } else {
+        TestBlockChange::Write {
+            text: expected,
+            needs_creation,
+        }
+    })
+}
+
+fn removal_of(current: Result<EnvContent, EnvFileError>) -> Result<TestBlockChange, EnvSyncError> {
+    let Ok(EnvContent::Text(text)) = current else {
+        return Ok(TestBlockChange::None);
+    };
+    if !split_block(&text)?.has_block {
+        return Ok(TestBlockChange::None);
+    }
+    Ok(TestBlockChange::Write {
+        text: remove_block(&text)?,
+        needs_creation: false,
+    })
+}
+
+fn write_test_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncError> {
+    let checkout = target.checkout;
+    let path = checkout.root.join(TEST_ENV_FILE);
+    let mut announcements = Vec::new();
+    match test_block_change(target)? {
+        TestBlockChange::None => {}
+        TestBlockChange::Refused => announcements.push(format!(
+            "ds: warning: git does not ignore {}; the test database block is not written",
+            path.display()
+        )),
+        TestBlockChange::Write {
+            needs_creation: true,
+            ..
+        } if test_env_source(&checkout.root, checkout.main_root.as_deref()).is_some() => {
+            announcements.push(create_missing_test_env(checkout)?);
+            announcements.extend(write_test_block(target)?);
+        }
+        TestBlockChange::Write { text, .. } => {
+            write_named_env(&checkout.root, TEST_ENV_FILE, &text)?;
+            announcements.push(format!("ds: wrote the devslot block in {}", path.display()));
+        }
+    }
+    Ok(announcements)
+}
+
+fn create_missing_test_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
+    let source = test_env_source(&checkout.root, checkout.main_root.as_deref())
+        .ok_or(EnvSyncError::MissingSource)?;
+    create_named_env(&checkout.root, TEST_ENV_FILE, &source)?;
+    Ok(format!(
+        "ds: created {} from {}",
+        checkout.root.join(TEST_ENV_FILE).display(),
+        source.path.display()
+    ))
 }
 
 fn create_missing_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
@@ -224,11 +331,88 @@ mod tests {
             instance: &instance(&checkout.root),
             selection: &DevComposeSelection::NoneFound,
             settings: &[],
+            test_settings: &[],
         })
     }
 
     fn env_text(root: &Path) -> String {
         std::fs::read_to_string(root.join(".env")).unwrap()
+    }
+
+    fn write_with_tests(root: &Path) -> Vec<String> {
+        let checkout = Checkout::locate(root).unwrap();
+        let test_settings = [EnvSetting {
+            key: "DB_NAME".to_owned(),
+            value: "app_test".to_owned(),
+            file: "shared server",
+        }];
+        write_block(&BlockTarget {
+            checkout: &checkout,
+            instance: &instance(&checkout.root),
+            selection: &DevComposeSelection::NoneFound,
+            settings: &[],
+            test_settings: &test_settings,
+        })
+        .unwrap()
+    }
+
+    fn test_env_text(root: &Path) -> String {
+        std::fs::read_to_string(root.join(".env.test")).unwrap()
+    }
+
+    fn git_checkout(ignored: &str) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        std::fs::write(root.path().join(".gitignore"), ignored).unwrap();
+        std::fs::write(root.path().join(".env"), "A=1\n").unwrap();
+        root
+    }
+
+    #[test]
+    fn should_create_the_test_env_from_the_example_and_end_it_with_the_test_block() {
+        let root = git_checkout(".env\n.env.test\n");
+        std::fs::write(
+            root.path().join(".env.test.example"),
+            "DB_NAME=shared_test\n",
+        )
+        .unwrap();
+
+        write_with_tests(root.path());
+
+        let text = test_env_text(root.path());
+        assert!(text.starts_with("DB_NAME=shared_test\n"));
+        assert!(text.ends_with(&format!("DB_NAME=app_test\n{BLOCK_END}\n")));
+    }
+
+    #[test]
+    fn should_leave_a_test_env_git_does_not_ignore_untouched() {
+        let root = git_checkout(".env\n");
+        std::fs::write(root.path().join(".env.test"), "B=1\n").unwrap();
+
+        let lines = write_with_tests(root.path());
+
+        assert_eq!(test_env_text(root.path()), "B=1\n");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("git does not ignore"))
+        );
+    }
+
+    #[test]
+    fn should_remove_the_test_block_when_there_is_no_test_database_any_more() {
+        let root = git_checkout(".env\n.env.test\n");
+        std::fs::write(root.path().join(".env.test"), "B=1\n").unwrap();
+        write_with_tests(root.path());
+
+        write_in(root.path()).unwrap();
+
+        assert_eq!(test_env_text(root.path()), "B=1\n");
     }
 
     #[test]

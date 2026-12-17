@@ -110,7 +110,8 @@ fn check_test_redefinitions(input: &EnvCheckInput<'_>) -> Vec<Finding> {
     let mut reported: Vec<&str> = Vec::new();
     for entry in test_file.entries() {
         let is_managed = input.managed.iter().any(|port| port.variable == entry.key);
-        if !is_managed || reported.contains(&entry.key.as_str()) {
+        let is_overridden = test_file.is_set_by_block(&entry.key);
+        if !is_managed || is_overridden || reported.contains(&entry.key.as_str()) {
             continue;
         }
         reported.push(&entry.key);
@@ -439,6 +440,16 @@ mod tests {
             (checks_of(&findings), findings[0].key.as_deref()),
             (vec![Check::EnvTestRedefines], Some("PORT"))
         );
+    }
+
+    #[test]
+    fn should_not_warn_when_the_block_of_env_test_overrides_the_variable() {
+        let scenario = Scenario {
+            test: parsed_env("PORT=4000\n# >>> devslot >>>\nPORT=20050\n# <<< devslot <<<\n"),
+            ..Scenario::healthy()
+        };
+
+        assert_eq!(checks_of(&scenario.findings()), Vec::new());
     }
 
     #[test]

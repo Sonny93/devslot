@@ -11,6 +11,10 @@ use super::secrets::SecretStore;
 pub const SHARED_FILE: &str = "shared server";
 /// The source of the credentials, which `ds env` and `ds info` never print.
 pub const SHARED_SECRET_FILE: &str = "shared server credentials";
+/// The source of the database name, which only goes into the `.env` blocks: a
+/// value of the process environment would win over `.env.test` and point the
+/// tests at the development database.
+pub const SHARED_BLOCK_FILE: &str = "shared server, .env only";
 /// The value of the scale variable: the compose service stays off.
 pub const SCALE_OFF: &str = "0";
 
@@ -45,9 +49,30 @@ pub fn settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSett
         setting(
             &shared.database_variable,
             assignment.database.clone(),
-            SHARED_FILE,
+            SHARED_BLOCK_FILE,
         ),
     ]
+}
+
+/// The settings of the `.env.test` block: the server port, the credentials and
+/// the test database. Empty while the use has no test database.
+pub fn test_settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSetting> {
+    let Some(database) = shared.test_database() else {
+        return Vec::new();
+    };
+    settings_of_use(shared, secrets)
+        .into_iter()
+        .filter(|setting| setting.key != shared.scale_variable)
+        .map(|setting| {
+            if setting.key != shared.database_variable {
+                return setting;
+            }
+            EnvSetting {
+                value: database.to_owned(),
+                ..setting
+            }
+        })
+        .collect()
 }
 
 /// The settings of every switched use of `instance`.
@@ -59,19 +84,45 @@ pub fn settings_of(instance: &InstanceRecord, secrets: &SecretStore) -> Vec<EnvS
         .collect()
 }
 
-/// `base` followed by the settings of the shared uses of `instance`, read
-/// with the secrets folder of this process. An instance without a shared use
-/// costs nothing.
+/// `base` followed by the settings of the shared uses of `instance`, as the
+/// `.env` block holds them, read with the secrets folder of this process. An
+/// instance without a shared use costs nothing.
 pub fn with_shared(base: &[EnvSetting], instance: &InstanceRecord) -> Vec<EnvSetting> {
     let mut settings = base.to_vec();
-    if instance.shared.is_empty() {
-        return settings;
-    }
-    if let Ok(paths) = DevslotPaths::from_process() {
-        let secrets = SecretStore::in_state(paths.state_directory());
+    if let Some(secrets) = secrets_of(instance) {
         settings.extend(settings_of(instance, &secrets));
     }
     settings
+}
+
+/// [`with_shared`] for a process environment: without the database name.
+pub fn with_shared_for_process(base: &[EnvSetting], instance: &InstanceRecord) -> Vec<EnvSetting> {
+    without_block_only(with_shared(base, instance))
+}
+
+fn without_block_only(mut settings: Vec<EnvSetting>) -> Vec<EnvSetting> {
+    settings.retain(|setting| setting.file != SHARED_BLOCK_FILE);
+    settings
+}
+
+/// The settings of the `.env.test` block of `instance`.
+pub fn test_settings_of(instance: &InstanceRecord) -> Vec<EnvSetting> {
+    let Some(secrets) = secrets_of(instance) else {
+        return Vec::new();
+    };
+    instance
+        .shared
+        .iter()
+        .flat_map(|shared| test_settings_of_use(shared, &secrets))
+        .collect()
+}
+
+fn secrets_of(instance: &InstanceRecord) -> Option<SecretStore> {
+    if instance.shared.is_empty() {
+        return None;
+    }
+    let paths = DevslotPaths::from_process().ok()?;
+    Some(SecretStore::in_state(paths.state_directory()))
 }
 
 /// Whether a setting may be printed by `ds env` and `ds info`.
@@ -82,7 +133,7 @@ pub fn is_printable(setting: &EnvSetting) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::model::{SharedAssignment, SharedFamily};
+    use crate::shared::model::{SharedAssignment, SharedFamily, TestDatabase};
 
     fn switched(is_created: bool) -> SharedUse {
         SharedUse {
@@ -95,12 +146,14 @@ mod tests {
             password_variable: "DB_PASSWORD".to_owned(),
             database_variable: "DB_NAME".to_owned(),
             is_active: true,
+            has_test_database: false,
             assignment: Some(SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
                 database: "app".to_owned(),
                 role: "ds_app".to_owned(),
                 is_created,
+                test: None,
             }),
         }
     }
@@ -152,6 +205,43 @@ mod tests {
     }
 
     #[test]
+    fn should_point_the_test_block_at_the_test_database_without_the_scale() {
+        let (_directory, secrets) = store();
+        secrets.ensure_role_password("ds_app").unwrap();
+        let mut shared = switched(true);
+        shared.has_test_database = true;
+        shared.assignment.as_mut().unwrap().test = Some(TestDatabase {
+            name: "app_test".to_owned(),
+            is_created: true,
+        });
+
+        let settings = test_settings_of_use(&shared, &secrets);
+
+        let keys: Vec<&str> = settings
+            .iter()
+            .map(|setting| setting.key.as_str())
+            .collect();
+        assert_eq!(keys, ["DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"]);
+        assert_eq!(settings[3].value, "app_test");
+    }
+
+    #[test]
+    fn should_never_put_the_database_name_in_a_process_environment() {
+        let (_directory, secrets) = store();
+        secrets.ensure_role_password("ds_app").unwrap();
+
+        let keys: Vec<String> = without_block_only(settings_of_use(&switched(true), &secrets))
+            .into_iter()
+            .map(|setting| setting.key)
+            .collect();
+
+        assert_eq!(
+            keys,
+            ["DB_PORT", "POSTGRES_SCALE", "DB_USER", "DB_PASSWORD"]
+        );
+    }
+
+    #[test]
     fn should_keep_the_credentials_out_of_the_printable_settings() {
         let (_directory, secrets) = store();
         secrets.ensure_role_password("ds_app").unwrap();
@@ -162,6 +252,6 @@ mod tests {
             .map(|setting| setting.key)
             .collect();
 
-        assert_eq!(printable, ["DB_PORT", "POSTGRES_SCALE", "DB_NAME"]);
+        assert_eq!(printable, ["DB_PORT", "POSTGRES_SCALE"]);
     }
 }

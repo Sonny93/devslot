@@ -77,6 +77,44 @@ pub struct SharedAssignment {
     /// Whether the database and the role exist on the server: until then the
     /// instance keeps the service of its compose file.
     pub is_created: bool,
+    /// The database of the tests, for a project that has one.
+    pub test: Option<TestDatabase>,
+}
+
+impl SharedAssignment {
+    /// The names of the databases the assignment holds.
+    pub fn databases(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.database.as_str())
+            .chain(self.test.iter().map(|test| test.name.as_str()))
+    }
+
+    /// The same assignment pointing at its test database, when it has one.
+    pub fn of_test_database(&self) -> Option<Self> {
+        self.test.as_ref().map(|test| Self {
+            database: test.name.clone(),
+            test: None,
+            is_created: test.is_created,
+            ..self.clone()
+        })
+    }
+
+    /// The test database, when it was created.
+    pub fn created_test_database(&self) -> Option<&str> {
+        self.test
+            .as_ref()
+            .filter(|test| test.is_created)
+            .map(|test| test.name.as_str())
+    }
+}
+
+/// The second database of an instance whose project has one for its tests,
+/// owned by the same role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestDatabase {
+    /// Its name, ending in `_test`.
+    pub name: String,
+    /// Whether it was created on the server.
+    pub is_created: bool,
 }
 
 /// What an instance uses, or could use, of a shared server: the compose
@@ -104,6 +142,9 @@ pub struct SharedUse {
     /// on. An inactive use that holds a database keeps counting as a user of
     /// its server until `ds rm`.
     pub is_active: bool,
+    /// Whether the project runs its tests on another database than its
+    /// development one, so the instance gets a second database.
+    pub has_test_database: bool,
     /// The server, database and role, once assigned.
     pub assignment: Option<SharedAssignment>,
 }
@@ -117,6 +158,19 @@ impl SharedUse {
                 .assignment
                 .as_ref()
                 .is_some_and(|assignment| assignment.is_created)
+    }
+
+    /// Whether every database the use needs exists.
+    pub fn is_complete(&self) -> bool {
+        self.is_switched() && (!self.has_test_database || self.test_database().is_some())
+    }
+
+    /// The test database, once the instance runs on it.
+    pub fn test_database(&self) -> Option<&str> {
+        self.assignment
+            .as_ref()
+            .filter(|_| self.is_switched() && self.has_test_database)
+            .and_then(SharedAssignment::created_test_database)
     }
 
     /// The names of the five variables the switch writes.

@@ -23,6 +23,11 @@ pub const ENV_FILE: &str = ".env";
 /// The example file `.env` is created from when the main checkout has none.
 pub const ENV_EXAMPLE_FILE: &str = ".env.example";
 
+/// The file of the test variables, which holds a second block.
+pub const TEST_ENV_FILE: &str = ".env.test";
+/// The example file `.env.test` is created from when the main checkout has none.
+pub const TEST_ENV_EXAMPLE_FILE: &str = ".env.test.example";
+
 const TEMP_PREFIX: &str = ".env.devslot-";
 const NEW_FILE_MODE: u32 = 0o600;
 const PERMISSION_BITS: u32 = 0o777;
@@ -108,8 +113,8 @@ fn write_error(path: &Path) -> impl FnOnce(io::Error) -> EnvFileError {
     move |source| EnvFileError::Write { path, source }
 }
 
-fn inspect_env(root: &Path) -> Result<Option<std::fs::Metadata>, EnvFileError> {
-    let path = root.join(ENV_FILE);
+fn inspect_env(root: &Path, name: &str) -> Result<Option<std::fs::Metadata>, EnvFileError> {
+    let path = root.join(name);
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -211,7 +216,12 @@ fn read_regular_file(path: &Path, links: LinkPolicy) -> Result<Option<FileText>,
 /// Reads `.env` at `root` for a rewrite. Refuses a symlink, a file that is not
 /// regular, a file over 1 MiB and a file that is not UTF-8.
 pub fn read_env(root: &Path) -> Result<EnvContent, EnvFileError> {
-    let path = root.join(ENV_FILE);
+    read_named_env(root, ENV_FILE)
+}
+
+/// [`read_env`] for the dotenv file called `name`.
+pub fn read_named_env(root: &Path, name: &str) -> Result<EnvContent, EnvFileError> {
+    let path = root.join(name);
     Ok(read_regular_file(&path, LinkPolicy::Refuse)?
         .map_or(EnvContent::Missing, |file| EnvContent::Text(file.text)))
 }
@@ -219,17 +229,27 @@ pub fn read_env(root: &Path) -> Result<EnvContent, EnvFileError> {
 /// Replaces `.env` at `root` with `text`, keeping its permission bits (or a
 /// private mode when it does not exist), through a temporary file and a rename.
 pub fn write_env(root: &Path, text: &str) -> Result<(), EnvFileError> {
-    let mode =
-        inspect_env(root)?.map_or(NEW_FILE_MODE, |metadata| metadata.mode() & PERMISSION_BITS);
-    replace_env(root, text, mode)
+    write_named_env(root, ENV_FILE, text)
+}
+
+/// [`write_env`] for the dotenv file called `name`.
+pub fn write_named_env(root: &Path, name: &str, text: &str) -> Result<(), EnvFileError> {
+    let mode = inspect_env(root, name)?
+        .map_or(NEW_FILE_MODE, |metadata| metadata.mode() & PERMISSION_BITS);
+    replace_env(root, name, text, mode)
 }
 
 /// Creates `.env` at `root` from the file at `source`, without the devslot
 /// block of the source, with the permission bits of the source. Refuses when
 /// `.env` exists.
 pub fn create_env(root: &Path, source: &EnvSource) -> Result<(), EnvFileError> {
+    create_named_env(root, ENV_FILE, source)
+}
+
+/// [`create_env`] for the dotenv file called `name`.
+pub fn create_named_env(root: &Path, name: &str, source: &EnvSource) -> Result<(), EnvFileError> {
     let source_path = source.path.as_path();
-    let path = root.join(ENV_FILE);
+    let path = root.join(name);
     if std::fs::symlink_metadata(&path).is_ok() {
         return Err(EnvFileError::AlreadyExists { path });
     }
@@ -241,7 +261,7 @@ pub fn create_env(root: &Path, source: &EnvSource) -> Result<(), EnvFileError> {
         path: source_path.to_path_buf(),
         source: error,
     })?;
-    replace_env(root, &drop_devslot_keys(&stripped), file.mode)
+    replace_env(root, name, &drop_devslot_keys(&stripped), file.mode)
 }
 
 const DEVSLOT_KEY_PREFIX: &str = "DEVSLOT_";
@@ -288,12 +308,26 @@ fn devslot_key_value(line: &str) -> Option<&str> {
 /// symbolic link is followed; the example is committed by the repository, so a
 /// symbolic link is refused. Either must be a regular file of at most 1 MiB.
 pub fn env_source(root: &Path, main_root: Option<&Path>) -> Option<EnvSource> {
+    source_of(root, main_root, ENV_FILE, ENV_EXAMPLE_FILE)
+}
+
+/// [`env_source`] for `.env.test`.
+pub fn test_env_source(root: &Path, main_root: Option<&Path>) -> Option<EnvSource> {
+    source_of(root, main_root, TEST_ENV_FILE, TEST_ENV_EXAMPLE_FILE)
+}
+
+fn source_of(
+    root: &Path,
+    main_root: Option<&Path>,
+    name: &str,
+    example_name: &str,
+) -> Option<EnvSource> {
     let main = main_root.map(|main| EnvSource {
-        path: main.join(ENV_FILE),
+        path: main.join(name),
         links: LinkPolicy::Follow,
     });
     let example = EnvSource {
-        path: root.join(ENV_EXAMPLE_FILE),
+        path: root.join(example_name),
         links: LinkPolicy::Refuse,
     };
     main.into_iter().chain([example]).find(is_usable_source)
@@ -378,10 +412,10 @@ fn temp_path(root: &Path) -> PathBuf {
     ))
 }
 
-fn replace_env(root: &Path, text: &str, mode: u32) -> Result<(), EnvFileError> {
+fn replace_env(root: &Path, name: &str, text: &str, mode: u32) -> Result<(), EnvFileError> {
     remove_stale_temp_files(root)?;
     let temp = temp_path(root);
-    let outcome = write_temp(&temp, text, mode).and_then(|()| publish_temp(root, &temp));
+    let outcome = write_temp(&temp, text, mode).and_then(|()| publish_temp(root, name, &temp));
     if outcome.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -401,8 +435,8 @@ fn write_temp(temp: &Path, text: &str, mode: u32) -> Result<(), EnvFileError> {
         .map_err(write_error(temp))
 }
 
-fn publish_temp(root: &Path, temp: &Path) -> Result<(), EnvFileError> {
-    let target = root.join(ENV_FILE);
+fn publish_temp(root: &Path, name: &str, temp: &Path) -> Result<(), EnvFileError> {
+    let target = root.join(name);
     std::fs::rename(temp, &target).map_err(write_error(&target))?;
     File::open(root)
         .and_then(|folder| folder.sync_all())

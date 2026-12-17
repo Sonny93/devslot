@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::model::{SharedFamily, SharedUse};
 use super::names::exact_tag;
+use super::test_database::{TestFiles, init_refusal, is_init_target};
 use crate::compose::model::{ComposeConfig, Service};
 use crate::compose::probe::ProbedCompose;
 use crate::project_config::is_valid_variable_name;
@@ -75,6 +76,20 @@ pub struct CandidateInput<'a> {
     pub managed_variables: &'a [String],
     /// Whether `[shared] enabled` allows sharing.
     pub is_enabled: bool,
+    /// What the dotenv files say about the test database.
+    pub test_files: &'a TestFiles,
+}
+
+/// Refuses every candidate: without writing, `.env.test` cannot be written
+/// and the database name, which only goes through the `.env` blocks, would
+/// reach nothing.
+pub fn refuse_without_writing(candidates: &mut [SharedCandidate]) {
+    for candidate in candidates {
+        candidate.verdict = Verdict::Refused(vec![
+            "writing is disabled ([write] enabled = false), and the database name only goes through .env"
+                .to_owned(),
+        ]);
+    }
 }
 
 /// The services of `input.probed` a shared server could replace, with their
@@ -139,6 +154,14 @@ fn verdict_of(
             "the port is not one of the port variables devslot manages".to_owned(),
         ]);
     };
+    let test_database = input.test_files.database_of(&found.database);
+    let refusal = test_database
+        .and_then(|_| input.test_files.write_refusal())
+        .map(str::to_owned)
+        .or_else(|| init_refusal(service, input.root, test_database));
+    if let Some(reason) = refusal {
+        return Verdict::Refused(vec![reason]);
+    }
     let scale_from_probe = service
         .scale
         .as_ref()
@@ -155,6 +178,7 @@ fn verdict_of(
         password_variable: found.password.clone(),
         database_variable: found.database.clone(),
         is_active: true,
+        has_test_database: test_database.is_some(),
         assignment: None,
     };
     let scale = scale_from_probe.or(found.scale.clone().filter(|_| service.scale.is_some()));
@@ -278,6 +302,7 @@ fn structural_reasons(
 fn mounts_repository_files(service: &Service, root: &Path) -> bool {
     service.volumes.iter().any(|mount| {
         mount.kind == "bind"
+            && !mount.target.as_deref().is_some_and(is_init_target)
             && mount
                 .source
                 .as_deref()
@@ -357,6 +382,7 @@ pub fn whole_reference(text: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checkout::Checkout;
     use crate::compose::sentinels::plan_for;
 
     fn probed(config_json: &str, variables: &[(&str, &str)]) -> ProbedCompose {
@@ -400,6 +426,7 @@ mod tests {
             root: Path::new("/work/app"),
             managed_variables: &managed,
             is_enabled: true,
+            test_files: &TestFiles::default(),
         };
         find_candidates(&input, &|| Some(raw.to_owned())).unwrap()
     }
@@ -430,6 +457,7 @@ mod tests {
             root: Path::new("/work/app"),
             managed_variables: &managed,
             is_enabled: true,
+            test_files: &TestFiles::default(),
         };
 
         let candidates = find_candidates(&input, &|| None);
@@ -513,6 +541,47 @@ mod tests {
         );
 
         assert!(matches!(run(&mounted, RAW)[0].verdict, Verdict::Refused(_)));
+    }
+
+    fn run_with_tests(init_script: &str) -> Vec<SharedCandidate> {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join(".env"), "DB_NAME=app\n").unwrap();
+        std::fs::write(root.path().join(".env.test"), "DB_NAME=app_test\n").unwrap();
+        let script = root.path().join("init.sql");
+        std::fs::write(&script, init_script).unwrap();
+        let mounted = POSTGRES.replace(
+            r#""ports""#,
+            &format!(
+                r#""volumes":[{{"type":"bind","source":{script:?},"target":"/docker-entrypoint-initdb.d/init.sql"}}],"ports""#
+            ),
+        );
+        let checkout = Checkout::locate(root.path()).unwrap();
+        let probed = probed(&mounted, &VARIABLES);
+        let managed = vec!["DB_PORT".to_owned()];
+        let input = CandidateInput {
+            probed: &probed,
+            root: &checkout.root,
+            managed_variables: &managed,
+            is_enabled: true,
+            test_files: &TestFiles::read(&checkout),
+        };
+        find_candidates(&input, &|| Some(RAW.to_owned())).unwrap()
+    }
+
+    #[test]
+    fn should_share_a_service_whose_init_script_only_creates_the_test_database() {
+        let candidates = run_with_tests("CREATE DATABASE app_test;\n");
+
+        assert!(candidates[0].eligible_use().unwrap().has_test_database);
+    }
+
+    #[test]
+    fn should_refuse_a_service_whose_init_script_does_something_else() {
+        let candidates = run_with_tests("CREATE EXTENSION pg_trgm;\n");
+
+        assert!(
+            matches!(&candidates[0].verdict, Verdict::Refused(reasons) if reasons[0].contains("init.sql"))
+        );
     }
 
     #[test]

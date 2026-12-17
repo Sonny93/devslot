@@ -26,7 +26,8 @@ use crate::registry::record::{
 };
 use crate::registry::store::{LockedRegistry, RegistryStore};
 use crate::shared::candidate::SharedCandidate;
-use crate::shared::environment::with_shared;
+use crate::shared::candidate::refuse_without_writing;
+use crate::shared::environment::{test_settings_of, with_shared};
 use crate::shared::merge::merge_uses;
 
 /// The longest a command under a deadline waits for the registry lock.
@@ -203,12 +204,15 @@ pub fn register(context: &RegistrationContext<'_>) -> Result<RegistrationOutcome
         .then(|| env_source(&checkout.root, checkout.main_root.as_deref()))
         .flatten()
         .map(|source| source.path);
-    let analysis = CheckoutAnalysis::analyze_with_creation_source(
+    let mut analysis = CheckoutAnalysis::analyze_with_creation_source(
         checkout,
         context.compose,
         ProbeScope::DevComposeOnly,
         creation_source.as_deref(),
     )?;
+    if !is_writing && let Some(candidates) = analysis.shared_candidates.as_mut() {
+        refuse_without_writing(candidates);
+    }
     let mut findings = shown_findings(analysis.up_findings(&checkout.root));
     if is_writing {
         findings.extend(write_blockers(checkout, &analysis.env_files)?);
@@ -386,11 +390,13 @@ fn sync_env(pending: &Pending<'_>, record: &InstanceRecord) -> Result<Vec<String
         return Ok(stale_block_warning(checkout).into_iter().collect());
     }
     let settings = with_shared(&pending.analysis.config.env, record);
+    let test_settings = test_settings_of(record);
     Ok(write_block(&BlockTarget {
         checkout,
         instance: record,
         selection: &pending.analysis.selection,
         settings: &settings,
+        test_settings: &test_settings,
     })?)
 }
 

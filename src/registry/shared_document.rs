@@ -6,8 +6,8 @@ use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike,
 use super::RegistryError;
 use crate::service_images::is_storable_image;
 use crate::shared::model::{
-    SharedAssignment, SharedFamily, SharedServerRecord, SharedUse, has_valid_variables,
-    is_valid_identifier, is_valid_server_name,
+    SharedAssignment, SharedFamily, SharedServerRecord, SharedUse, TestDatabase,
+    has_valid_variables, is_valid_identifier, is_valid_server_name,
 };
 
 const SERVER_KEY: &str = "shared_server";
@@ -87,6 +87,10 @@ fn read_use(service: &str, fields: &dyn TableLike) -> Option<SharedUse> {
         user_variable: text("user_var")?,
         password_variable: text("password_var")?,
         database_variable: text("database_var")?,
+        has_test_database: fields
+            .get("has_test")
+            .and_then(Item::as_bool)
+            .unwrap_or(false),
         is_active: fields
             .get("active")
             .and_then(Item::as_bool)
@@ -108,6 +112,21 @@ fn read_assignment(fields: &dyn TableLike) -> Option<SharedAssignment> {
         role: role.to_owned(),
         is_created: fields
             .get("created")
+            .and_then(Item::as_bool)
+            .unwrap_or(false),
+        test: read_test_database(fields),
+    })
+}
+
+fn read_test_database(fields: &dyn TableLike) -> Option<TestDatabase> {
+    let name = fields
+        .get("test_database")
+        .and_then(Item::as_str)
+        .filter(|name| is_valid_identifier(name))?;
+    Some(TestDatabase {
+        name: name.to_owned(),
+        is_created: fields
+            .get("test_created")
             .and_then(Item::as_bool)
             .unwrap_or(false),
     })
@@ -135,12 +154,17 @@ fn use_fields(shared: &SharedUse) -> InlineTable {
     fields.insert("password_var", shared.password_variable.as_str().into());
     fields.insert("database_var", shared.database_variable.as_str().into());
     fields.insert("active", shared.is_active.into());
+    fields.insert("has_test", shared.has_test_database.into());
     if let Some(assignment) = &shared.assignment {
         fields.insert("server", assignment.server.as_str().into());
         fields.insert("server_port", i64::from(assignment.port).into());
         fields.insert("database", assignment.database.as_str().into());
         fields.insert("role", assignment.role.as_str().into());
         fields.insert("created", assignment.is_created.into());
+        if let Some(test) = &assignment.test {
+            fields.insert("test_database", test.name.as_str().into());
+            fields.insert("test_created", test.is_created.into());
+        }
     }
     fields
 }

@@ -326,18 +326,46 @@ fn check_role_is_ours(
     Ok(())
 }
 
-/// Whether the role and the database of `assignment` both exist.
+/// The state of each database of `assignment`, refused as a whole when the
+/// role or one of them is not ours.
+fn probe_databases(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+    login: &Login,
+    assignment: &SharedAssignment,
+) -> Result<Vec<(SharedAssignment, Probe)>, SharedError> {
+    std::iter::once(assignment.clone())
+        .chain(assignment.of_test_database())
+        .map(|database| {
+            let found = probe(ctx, server, login, &database)?;
+            Ok((database, found))
+        })
+        .collect()
+}
+
+fn check_all_are_ours(
+    server: &SharedServerRecord,
+    databases: &[(SharedAssignment, Probe)],
+    identity: &str,
+) -> Result<(), SharedError> {
+    databases
+        .iter()
+        .try_for_each(|(database, found)| check_role_is_ours(server, database, found, identity))
+}
+
+/// Whether the role and the databases of `assignment` all exist.
 pub fn is_provisioned(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<bool, SharedError> {
     let login = superuser_of(ctx, server)?;
-    let found = probe(ctx, server, &login, assignment)?;
-    Ok(found.has_role && found.has_database)
+    Ok(probe_databases(ctx, server, &login, assignment)?
+        .iter()
+        .all(|(_, found)| found.has_role && found.has_database))
 }
 
-/// Creates the role and the database of `assignment` when they are missing,
+/// Creates the role and the databases of `assignment` when they are missing,
 /// and applies the password of the role. A role or a database that exists and
 /// is not marked as made by this registry is refused, never taken over.
 pub fn provision(
@@ -347,44 +375,49 @@ pub fn provision(
 ) -> Result<(), SharedError> {
     let login = superuser_of(ctx, server)?;
     harden(ctx, server, &login)?;
-    let found = probe(ctx, server, &login, assignment)?;
-    check_role_is_ours(server, assignment, &found, ctx.identity)?;
+    let databases = probe_databases(ctx, server, &login, assignment)?;
+    check_all_are_ours(server, &databases, ctx.identity)?;
     let password = ctx.secrets.ensure_role_password(&assignment.role)?;
     let target = admin_target(server, &login);
+    let has_role = databases.iter().any(|(_, found)| found.has_role);
     ctx.docker.run_sql(
         &target,
-        &role_script(assignment, &password, ctx.identity, found.has_role)?,
+        &role_script(assignment, &password, ctx.identity, has_role)?,
     )?;
-    let database_script = if found.has_database {
-        revoke_script(assignment)?
-    } else {
-        create_database_script(assignment)?
-    };
-    ctx.docker.run_sql(&target, &database_script)?;
+    for (database, found) in &databases {
+        let script = if found.has_database {
+            revoke_script(database)?
+        } else {
+            create_database_script(database)?
+        };
+        ctx.docker.run_sql(&target, &script)?;
+    }
     Ok(())
 }
 
-/// Drops the database and recreates it empty, for `ds reset`.
+/// Drops the databases and recreates them empty, for `ds reset`.
 pub fn recreate_database(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
     let login = superuser_of(ctx, server)?;
-    let found = probe(ctx, server, &login, assignment)?;
-    check_role_is_ours(server, assignment, &found, ctx.identity)?;
-    if !found.has_role {
+    let databases = probe_databases(ctx, server, &login, assignment)?;
+    check_all_are_ours(server, &databases, ctx.identity)?;
+    if databases.iter().any(|(_, found)| !found.has_role) {
         return provision(ctx, server, assignment);
     }
     let target = admin_target(server, &login);
-    ctx.docker
-        .run_sql(&target, &drop_database_script(assignment)?)?;
-    ctx.docker
-        .run_sql(&target, &create_database_script(assignment)?)?;
+    for (database, _) in &databases {
+        ctx.docker
+            .run_sql(&target, &drop_database_script(database)?)?;
+        ctx.docker
+            .run_sql(&target, &create_database_script(database)?)?;
+    }
     Ok(())
 }
 
-/// Drops the database and the role of `assignment`, only when they are the
+/// Drops the databases and the role of `assignment`, only when they are the
 /// ones this registry made. A server that is not there has nothing to drop.
 pub fn drop_assignment(
     ctx: &ServerContext<'_>,
@@ -402,14 +435,24 @@ pub fn drop_assignment(
         return Ok(());
     }
     let login = ensure_running(ctx, server)?;
-    let found = probe(ctx, server, &login, assignment)?;
-    if !found.has_role && !found.has_database {
+    let mut databases = probe_databases(ctx, server, &login, assignment)?;
+    databases.retain(|(database, found)| {
+        database.database == assignment.database
+            || database.is_created
+            || check_role_is_ours(server, database, found, ctx.identity).is_ok()
+    });
+    if databases
+        .iter()
+        .all(|(_, found)| !found.has_role && !found.has_database)
+    {
         return Ok(());
     }
-    check_role_is_ours(server, assignment, &found, ctx.identity)?;
+    check_all_are_ours(server, &databases, ctx.identity)?;
     let target = admin_target(server, &login);
-    ctx.docker
-        .run_sql(&target, &drop_database_script(assignment)?)?;
+    for (database, _) in &databases {
+        ctx.docker
+            .run_sql(&target, &drop_database_script(database)?)?;
+    }
     ctx.docker
         .run_sql(&target, &drop_role_script(assignment)?)?;
     Ok(())
@@ -465,6 +508,7 @@ mod tests {
             database: name.to_owned(),
             role: format!("ds_{name}"),
             is_created: false,
+            test: None,
         }
     }
 

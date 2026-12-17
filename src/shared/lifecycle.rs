@@ -17,7 +17,7 @@ use crate::registry::store::RegistryStore;
 
 use super::docker::{SharedDocker, SqlTarget};
 use super::error::SharedError;
-use super::model::{SharedAssignment, SharedServerRecord, SharedUse};
+use super::model::{SharedAssignment, SharedServerRecord, SharedUse, TestDatabase};
 use super::names;
 use super::secrets::{Login, SecretStore};
 use super::server::{self, ServerContext};
@@ -116,7 +116,7 @@ impl Lifecycle<'_> {
             }
         }
         let pending = activated;
-        let is_first_activation = !pending.is_empty();
+        let is_first_activation = pending.iter().any(|(_, assignment)| !assignment.is_created);
         let instance = self.mark_created(path, &pending)?;
         Ok(instance.map(|instance| Prepared {
             instance,
@@ -132,7 +132,7 @@ impl Lifecycle<'_> {
             let mut pending = Vec::new();
             for index in 0..instance.shared.len() {
                 let shared = &instance.shared[index];
-                if !shared.is_active || shared.is_switched() {
+                if !shared.is_active || shared.is_complete() {
                     continue;
                 }
                 let (server_record, assignment) =
@@ -253,6 +253,7 @@ impl Lifecycle<'_> {
             },
             None => new_assignment(registry, instance, shared, &server_record),
         };
+        let assignment = with_test_name(registry, instance, shared, assignment);
         Ok((server_record, assignment))
     }
 
@@ -565,13 +566,37 @@ fn has_created_database(registry: &Registry, server_name: &str) -> bool {
         .any(|assignment| assignment.server == server_name && assignment.is_created)
 }
 
+/// The assignments of the switched uses, without a test database that was
+/// never created: preparing the instance creates it.
 fn switched_assignments(instance: &InstanceRecord) -> Vec<SharedAssignment> {
     instance
         .shared
         .iter()
         .filter(|shared| shared.is_switched())
         .filter_map(|shared| shared.assignment.clone())
+        .map(|assignment| SharedAssignment {
+            test: assignment.test.filter(|test| test.is_created),
+            ..assignment
+        })
         .collect()
+}
+
+/// The databases and roles held on any server, those of `instance` included.
+fn taken_names<'a>(registry: &'a Registry, instance: &'a InstanceRecord) -> Vec<&'a str> {
+    registry
+        .instances
+        .iter()
+        .filter(|other| other.path != instance.path)
+        .chain([instance])
+        .flat_map(|user| user.shared.iter())
+        .filter_map(|known| known.assignment.as_ref())
+        .flat_map(|assignment| assignment.databases().chain([assignment.role.as_str()]))
+        .collect()
+}
+
+fn owners_of(instance: &InstanceRecord, shared: &SharedUse) -> [String; 2] {
+    let path = instance.path.display().to_string();
+    [path.clone(), format!("{path}:{}", shared.service)]
 }
 
 /// Names no other use holds, on any server: the password of a role is stored
@@ -582,23 +607,46 @@ fn new_assignment(
     shared: &SharedUse,
     server_record: &SharedServerRecord,
 ) -> SharedAssignment {
-    let path = instance.path.display().to_string();
-    let taken: Vec<&str> = registry
-        .instances
-        .iter()
-        .filter(|other| other.path != instance.path)
-        .chain([instance])
-        .flat_map(|user| user.shared.iter())
-        .filter_map(|known| known.assignment.as_ref())
-        .flat_map(|assignment| [assignment.database.as_str(), assignment.role.as_str()])
-        .collect();
-    let owner = [path.clone(), format!("{path}:{}", shared.service)];
+    let taken = taken_names(registry, instance);
+    let owner = owners_of(instance, shared);
     SharedAssignment {
         server: server_record.name.clone(),
         port: server_record.port,
         database: unique(names::database_name(&instance.name), &owner, &taken),
         role: unique(names::role_name(&instance.name), &owner, &taken),
         is_created: false,
+        test: None,
+    }
+}
+
+/// `assignment` with a name for its test database when the use needs one and
+/// it has none yet.
+fn with_test_name(
+    registry: &Registry,
+    instance: &InstanceRecord,
+    shared: &SharedUse,
+    assignment: SharedAssignment,
+) -> SharedAssignment {
+    if !shared.has_test_database || assignment.test.is_some() {
+        return assignment;
+    }
+    let mut taken = taken_names(registry, instance);
+    taken.extend([assignment.database.as_str(), assignment.role.as_str()]);
+    let plain = names::test_database_name(&assignment.database);
+    let name = std::iter::once(plain.clone())
+        .chain(
+            owners_of(instance, shared)
+                .iter()
+                .map(|owner| names::hashed_test_database_name(&assignment.database, owner)),
+        )
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or(plain);
+    SharedAssignment {
+        test: Some(TestDatabase {
+            name,
+            is_created: false,
+        }),
+        ..assignment
     }
 }
 
@@ -628,6 +676,14 @@ fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
         assignment: Some(SharedAssignment {
             port: done.port,
             is_created: true,
+            test: assignment.test.map(|test| TestDatabase {
+                is_created: test.is_created
+                    || done
+                        .test
+                        .as_ref()
+                        .is_some_and(|made| made.name == test.name),
+                ..test
+            }),
             ..assignment
         }),
         ..shared
@@ -773,6 +829,7 @@ mod tests {
                 password_variable: "DB_PASSWORD".to_owned(),
                 database_variable: "DB_NAME".to_owned(),
                 is_active: true,
+                has_test_database: false,
                 assignment: None,
             }],
             is_host_unsaved: false,
@@ -782,6 +839,140 @@ mod tests {
 
     fn assignment_of(instance: &InstanceRecord) -> SharedAssignment {
         instance.shared[0].assignment.clone().unwrap()
+    }
+
+    impl Machine {
+        fn register_with_tests(&self, name: &str) -> PathBuf {
+            let path = self.register(name, "postgres:18");
+            self.declare_test_database(&path);
+            path
+        }
+
+        fn declare_test_database(&self, path: &Path) {
+            let mut record = self.instance(path);
+            record.shared[0].has_test_database = true;
+            self.store
+                .locked(Duration::from_secs(5), |locked| {
+                    locked.apply(&[RegistryChange::SaveInstance(record)])
+                })
+                .unwrap();
+        }
+
+        fn prepare(&self, path: &Path) -> Prepared {
+            self.lifecycle(&AllFree)
+                .prepare_instance(path)
+                .unwrap()
+                .unwrap()
+        }
+
+        fn databases_of(&self, path: &Path) -> Vec<String> {
+            assignment_of(&self.instance(path))
+                .databases()
+                .map(str::to_owned)
+                .collect()
+        }
+    }
+
+    #[test]
+    fn should_create_a_test_database_beside_the_development_one() {
+        let machine = Machine::new();
+        let path = machine.register_with_tests("app-main");
+
+        let prepared = machine.prepare(&path);
+
+        assert_eq!(
+            prepared.instance.shared[0].test_database(),
+            Some("app_main_test")
+        );
+        assert!(machine.docker.has_database("app_main"));
+        assert!(machine.docker.has_database("app_main_test"));
+    }
+
+    #[test]
+    fn should_add_the_test_database_to_a_switched_instance_without_a_first_activation() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        machine.prepare(&path);
+        machine.declare_test_database(&path);
+
+        let prepared = machine.prepare(&path);
+
+        assert!(!prepared.is_first_activation);
+        assert!(machine.docker.has_database("app_main_test"));
+    }
+
+    #[test]
+    fn should_not_give_a_test_database_the_name_another_instance_holds() {
+        let machine = Machine::new();
+        let neighbour = machine.register("app-test", "postgres:18");
+        machine.prepare(&neighbour);
+        let path = machine.register_with_tests("app");
+
+        machine.prepare(&path);
+
+        let test = machine.databases_of(&path).remove(1);
+        assert_ne!(test, "app_test");
+        assert!(test.ends_with("_test"));
+    }
+
+    #[test]
+    fn should_drop_both_databases_of_a_leaving_instance_and_no_other() {
+        let machine = Machine::new();
+        let leaving = machine.register_with_tests("app-one");
+        let staying = machine.register_with_tests("app-two");
+        machine.prepare(&leaving);
+        machine.prepare(&staying);
+
+        machine
+            .lifecycle(&AllFree)
+            .release_instance(&machine.instance(&leaving))
+            .unwrap();
+
+        assert!(!machine.docker.has_database("app_one"));
+        assert!(!machine.docker.has_database("app_one_test"));
+        assert!(machine.docker.has_database("app_two"));
+        assert!(machine.docker.has_database("app_two_test"));
+    }
+
+    #[test]
+    fn should_recreate_both_databases_on_reset() {
+        let machine = Machine::new();
+        let path = machine.register_with_tests("app-main");
+        machine.prepare(&path);
+        machine.docker.state.borrow_mut().calls.clear();
+
+        let count = machine
+            .lifecycle(&AllFree)
+            .reset_instance(&machine.instance(&path))
+            .unwrap();
+
+        assert_eq!(count, 1);
+        assert!(machine.docker.has_database("app_main"));
+        assert!(machine.docker.has_database("app_main_test"));
+    }
+
+    #[test]
+    fn should_not_take_over_a_test_database_devslot_did_not_make() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        machine.prepare(&path);
+        machine
+            .docker
+            .state
+            .borrow_mut()
+            .databases
+            .insert("app_main_test".to_owned(), "someone".to_owned());
+        machine.declare_test_database(&path);
+
+        let outcome = machine.lifecycle(&AllFree).prepare_instance(&path);
+        machine
+            .lifecycle(&AllFree)
+            .release_instance(&machine.instance(&path))
+            .unwrap();
+
+        assert!(matches!(outcome, Err(SharedError::Refused(_))));
+        assert!(!machine.docker.has_database("app_main"));
+        assert!(machine.docker.has_database("app_main_test"));
     }
 
     #[test]

@@ -103,4 +103,4 @@ A Postgres service that qualifies (see [Shared services](rules.md#shared-service
 
 **`ds shared reset <server> [--yes]`.** Names the instances that use the server, asks for confirmation (a terminal, or `--yes`), then recreates the empty database of each. Other servers and the databases of other projects are not touched.
 
-`ds env`, `ds info` and `ds ls` give the server port and the database name; the role and the passwords are never printed. They live in files of mode 0600 under the state folder of devslot.
+`ds info` and `ds ls` give the server port and the database names (the test database too when the project has one), `ds env` the server port only; the role and the passwords are never printed. They live in files of mode 0600 under the state folder of devslot.

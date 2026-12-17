@@ -25,6 +25,7 @@ use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
 use crate::registry::record::RegisteredService;
 use crate::service_images::services_of;
 use crate::shared::candidate::{CandidateInput, SharedCandidate, find_candidates};
+use crate::shared::test_database::TestFiles;
 use crate::shell_quote::shell_quote;
 
 /// The `.env` file read at the checkout root.
@@ -337,6 +338,7 @@ fn shared_candidates_of(
         root: &checkout.root,
         managed_variables: &managed_variables,
         is_enabled: config.is_shared_enabled(),
+        test_files: &TestFiles::read(checkout),
     };
     let failure = Cell::new(None);
     let candidates = find_candidates(&input, &|| {

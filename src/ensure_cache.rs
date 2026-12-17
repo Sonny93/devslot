@@ -49,9 +49,11 @@ const EXPIRY_PREFIX: &str = "expires_at=";
 const STREAK_PREFIX: &str = "budget_streak=";
 const MISSING_STAMP: &str = "missing";
 const DISCOVERED_EXTENSION: &str = "discovered";
-const WATCHED_FILES: [&str; 5] = [
+const WATCHED_FILES: [&str; 7] = [
     ".env",
     ".env.example",
+    ".env.test",
+    ".env.test.example",
     CONFIG_FILE,
     LOCAL_CONFIG_FILE,
     ".gitignore",
@@ -76,7 +78,9 @@ impl Fingerprint {
             .map(|name| (name.clone(), root.join(name)))
             .collect();
         if let Some(main) = main_root {
-            watched.push(("main:.env".to_owned(), main.join(".env")));
+            for name in [".env", ".env.test"] {
+                watched.push((format!("main:{name}"), main.join(name)));
+            }
         }
         Self {
             lines: watched

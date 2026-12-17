@@ -25,7 +25,9 @@ use crate::ensure_cache::{
     read_discovery_stamp, read_entry, remove_budget_entry, remove_entry, try_take_flight,
     write_entry,
 };
-use crate::env_sync::{BlockTarget, EnvSyncError, expected_text, write_block, write_blockers};
+use crate::env_sync::{
+    BlockTarget, EnvSyncError, expected_text, is_test_block_current, write_block, write_blockers,
+};
 use crate::environment::EnvironmentError;
 use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, effective_write_enabled, home_from_environment};
@@ -37,7 +39,7 @@ use crate::registration::{
 use crate::registry::RegistryError;
 use crate::registry::record::InstanceRecord;
 use crate::registry::store::RegistryStore;
-use crate::shared::environment::with_shared;
+use crate::shared::environment::{test_settings_of, with_shared};
 use crate::worktree_guard::is_local_switch_effective;
 
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60);
@@ -555,18 +557,20 @@ pub fn is_env_current(
 ) -> Result<bool, ToolError> {
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
     let settings = with_shared(&config.env, instance);
+    let test_settings = test_settings_of(instance);
     let target = BlockTarget {
         checkout,
         instance,
         selection: &selection,
         settings: &settings,
+        test_settings: &test_settings,
     };
     let current = match read_env(&checkout.root) {
         Ok(EnvContent::Text(text)) => Some(text),
         _ => None,
     };
     let expected = expected_text(&target, current.as_deref().unwrap_or_default())?;
-    Ok(current.is_some_and(|text| text == expected))
+    Ok(current.is_some_and(|text| text == expected) && is_test_block_current(&target)?)
 }
 
 /// Under the lock: re-reads the registry, and when the checkout is still
@@ -589,11 +593,13 @@ pub fn write_if_registered(write: &EnsureWrite<'_>) -> Result<EnsureOutcome, Too
         }
         let selection = select_dev_compose(root, config.compose_file.as_deref());
         let settings = with_shared(&config.env, &instance);
+        let test_settings = test_settings_of(&instance);
         let lines = write_block(&BlockTarget {
             checkout,
             instance: &instance,
             selection: &selection,
             settings: &settings,
+            test_settings: &test_settings,
         })?;
         Ok(if lines.is_empty() {
             EnsureOutcome::Nothing

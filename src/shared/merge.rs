@@ -85,6 +85,7 @@ mod tests {
             password_variable: "DB_PASSWORD".to_owned(),
             database_variable: "DB_NAME".to_owned(),
             is_active: true,
+            has_test_database: false,
             assignment,
         }
     }
@@ -96,6 +97,7 @@ mod tests {
             database: "app".to_owned(),
             role: "ds_app".to_owned(),
             is_created: true,
+            test: None,
         }
     }
 

@@ -57,6 +57,8 @@ pub struct BlockSplit {
     pub masked: String,
     /// Whether the file holds a block.
     pub has_block: bool,
+    /// The lines between the two markers.
+    pub inside: String,
 }
 
 fn is_start(line: &str) -> bool {
@@ -75,6 +77,7 @@ pub fn split_block(text: &str) -> Result<BlockSplit, BlockError> {
     let mut masked = String::with_capacity(text.len());
     let mut open_line: Option<usize> = None;
     let mut has_block = false;
+    let mut inside = String::new();
     for (index, line) in text.split_inclusive('\n').enumerate() {
         let line_number = index + 1;
         if is_start(line) || is_end(line) || open_line.is_some() {
@@ -103,7 +106,7 @@ pub fn split_block(text: &str) -> Result<BlockSplit, BlockError> {
                 });
             }
             (Some(_), false, true) => open_line = None,
-            (Some(_), false, false) => {}
+            (Some(_), false, false) => inside.push_str(line),
             (None, false, false) => {
                 outside.push_str(line);
                 if has_block {
@@ -122,6 +125,7 @@ pub fn split_block(text: &str) -> Result<BlockSplit, BlockError> {
             after,
             masked,
             has_block,
+            inside,
         }),
     }
 }
@@ -152,7 +156,8 @@ mod tests {
                 before: "A=1\nB=2\n".to_owned(),
                 after: String::new(),
                 masked: "A=1\nB=2\n".to_owned(),
-                has_block: false
+                has_block: false,
+                inside: String::new(),
             }
         );
     }

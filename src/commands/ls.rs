@@ -570,12 +570,14 @@ mod tests {
             password_variable: "DB_PASSWORD".to_owned(),
             database_variable: "DB_NAME".to_owned(),
             is_active: true,
+            has_test_database: false,
             assignment: Some(crate::shared::model::SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
                 database: "app_main".to_owned(),
                 role: "ds_app_main".to_owned(),
                 is_created: true,
+                test: None,
             }),
         }];
 
@@ -1225,12 +1227,14 @@ mod tests {
             password_variable: "DB_PASSWORD".to_owned(),
             database_variable: "DB_NAME".to_owned(),
             is_active: true,
+            has_test_database: false,
             assignment: Some(crate::shared::model::SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
                 database: "app_1".to_owned(),
                 role: "ds_app_1".to_owned(),
                 is_created: true,
+                test: None,
             }),
         }];
 

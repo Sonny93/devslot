@@ -31,12 +31,13 @@ use crate::docker::{ComposeCli, DockerCompose};
 use crate::effective_port::{effective_ports, forced_port_of, read_forcing_settings};
 use crate::env_sync::has_creation_source;
 use crate::error::ToolError;
-use crate::global_config::{GlobalConfig, home_from_environment};
+use crate::global_config::{GlobalConfig, effective_write_enabled, home_from_environment};
 use crate::instance_processes::{CLAUDE_COMM, claude_pid_from_environment, session_root_process};
 use crate::project::dotenv::lookup_value;
 use crate::project_config::{CONFIG_FILE, LOCAL_CONFIG_FILE};
 use crate::registry::record::{InstanceRecord, Registry, normalize_path};
 use crate::report::{DoctorReport, REPORT_VERSION};
+use crate::shared::candidate::refuse_without_writing;
 use crate::worktree_guard::guard_status;
 use crate::worktree_require_override::read_require_key;
 
@@ -54,6 +55,7 @@ pub fn run_doctor_command(color: ColorChoice, as_json: bool) -> Result<u8, ToolE
     let mut report = run_doctor(
         &checkout,
         &compose,
+        &global,
         slot_check,
         Some(&registry),
         &observe_session_root(),
@@ -117,11 +119,17 @@ fn observe_session_root() -> SessionRoot {
 pub fn run_doctor(
     checkout: &Checkout,
     compose: &dyn ComposeCli,
+    global: &GlobalConfig,
     slot_check: Option<SlotCheckInput<'_>>,
     registry: Option<&Registry>,
     session_root: &SessionRoot,
 ) -> Result<DoctorReport, ToolError> {
-    let analysis = CheckoutAnalysis::analyze(checkout, compose, ProbeScope::AllScannedFiles)?;
+    let mut analysis = CheckoutAnalysis::analyze(checkout, compose, ProbeScope::AllScannedFiles)?;
+    if !effective_write_enabled(&analysis.config, global)
+        && let Some(candidates) = analysis.shared_candidates.as_mut()
+    {
+        refuse_without_writing(candidates);
+    }
     let mut findings = Vec::new();
     findings.extend(selection_findings(&analysis.selection));
     for file in &analysis.probed_files {
@@ -323,6 +331,7 @@ mod tests {
         run_doctor(
             &Checkout::locate(root)?,
             compose,
+            &GlobalConfig::default(),
             None,
             None,
             &SessionRoot::NotInSession,
@@ -580,6 +589,7 @@ mod tests {
         let report = run_doctor(
             &checkout,
             &ScriptedCompose::answering("{}"),
+            &GlobalConfig::default(),
             Some(slot_check),
             None,
             &SessionRoot::NotInSession,
@@ -600,6 +610,7 @@ mod tests {
         let report = run_doctor(
             &Checkout::locate(root.path()).unwrap(),
             &ScriptedCompose::answering("{}"),
+            &GlobalConfig::default(),
             None,
             None,
             &session_root,

@@ -189,16 +189,17 @@ pub fn info_port(instance: &InstanceRecord, port: &EffectivePort) -> InfoPort {
 }
 
 fn shared_of(instance: &InstanceRecord, variable: &str) -> Option<(u16, InfoShared)> {
-    let assignment = instance
+    let shared = instance
         .shared
         .iter()
-        .filter(|shared| shared.is_switched() && shared.port_variable == variable)
-        .find_map(|shared| shared.assignment.as_ref())?;
+        .find(|shared| shared.is_switched() && shared.port_variable == variable)?;
+    let assignment = shared.assignment.as_ref()?;
     Some((
         assignment.port,
         InfoShared {
             server: assignment.server.clone(),
             database: assignment.database.clone(),
+            test_database: shared.test_database().map(str::to_owned),
         },
     ))
 }

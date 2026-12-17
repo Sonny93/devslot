@@ -20,7 +20,9 @@ use crate::env_sync::EnvSyncError;
 use crate::error::ToolError;
 use crate::project::dotenv_block::split_block;
 use crate::project::env_block_render::remove_block;
-use crate::project::env_file::{ENV_FILE, EnvContent, read_env, write_env};
+use crate::project::env_file::{
+    ENV_FILE, EnvContent, TEST_ENV_FILE, read_env, read_named_env, write_named_env,
+};
 use crate::registry::record::{InstanceRecord, Registry, RegistryChange};
 use crate::registry::store::RegistryStore;
 
@@ -169,15 +171,29 @@ fn announce_removal(lines: &[String], root: &Path) {
     );
 }
 
-/// What stops `.env` from being rewritten: it cannot be read, or its block is
-/// malformed. `None` when it is missing or fine.
+/// What stops `.env` or `.env.test` from being rewritten: `.env` cannot be
+/// read, or a block is malformed. `None` when they are missing or fine.
 fn env_problem(root: &Path) -> Option<String> {
     match read_env(root) {
         Err(error) => Some(error.to_string()),
-        Ok(EnvContent::Missing) => None,
-        Ok(EnvContent::Text(text)) => split_block(&text)
-            .err()
-            .map(|error| format!("{ENV_FILE}: {error}")),
+        Ok(EnvContent::Missing) => block_problem(ENV_FILE, &test_env_text(root)?),
+        Ok(EnvContent::Text(text)) => block_problem(ENV_FILE, &text)
+            .or_else(|| block_problem(TEST_ENV_FILE, &test_env_text(root)?)),
+    }
+}
+
+fn block_problem(name: &str, text: &str) -> Option<String> {
+    split_block(text)
+        .err()
+        .map(|error| format!("{name}: {error}"))
+}
+
+/// The text of `.env.test`; `None` when missing, or when devslot cannot have
+/// written it (a link, a folder, a file it does not read).
+fn test_env_text(root: &Path) -> Option<String> {
+    match read_named_env(root, TEST_ENV_FILE) {
+        Ok(EnvContent::Text(text)) => Some(text),
+        Ok(EnvContent::Missing) | Err(_) => None,
     }
 }
 
@@ -199,20 +215,35 @@ pub fn remove_block_then_apply(
 }
 
 fn remove_env_block(root: &Path) -> Result<Vec<String>, ToolError> {
-    let text = match read_env(root).map_err(EnvSyncError::from)? {
-        EnvContent::Text(text) => text,
-        EnvContent::Missing => return Ok(Vec::new()),
+    let env = match read_env(root).map_err(EnvSyncError::from)? {
+        EnvContent::Text(text) => Some(text),
+        EnvContent::Missing => None,
+    };
+    let mut lines = Vec::new();
+    for (name, text) in [(ENV_FILE, env), (TEST_ENV_FILE, test_env_text(root))] {
+        lines.extend(remove_block_from(root, name, text)?);
+    }
+    Ok(lines)
+}
+
+fn remove_block_from(
+    root: &Path,
+    name: &str,
+    text: Option<String>,
+) -> Result<Option<String>, ToolError> {
+    let Some(text) = text else {
+        return Ok(None);
     };
     let without_block = remove_block(&text).map_err(EnvSyncError::from)?;
     if without_block == text {
-        return Ok(Vec::new());
+        return Ok(None);
     }
-    write_env(root, &without_block).map_err(EnvSyncError::from)?;
-    let path: PathBuf = root.join(ENV_FILE);
-    Ok(vec![format!(
+    write_named_env(root, name, &without_block).map_err(EnvSyncError::from)?;
+    let path: PathBuf = root.join(name);
+    Ok(Some(format!(
         "ds: removed the devslot block from {}",
         path.display()
-    )])
+    )))
 }
 
 #[cfg(test)]
@@ -324,6 +355,21 @@ mod tests {
         assert!(registry.find(&root).is_none());
         assert!(registry.find(&other).is_some());
         assert!(registry.is_opted_out(&root));
+    }
+
+    #[test]
+    fn should_remove_the_test_block_along_with_the_env_block() {
+        let machine = Fixture::new();
+        let root = machine.project("app", &format!("A=1\n{}", block()));
+        std::fs::write(root.join(".env.test"), format!("T=1\n{}", block())).unwrap();
+
+        let lines = remove_block_then_apply(&machine.store(), &root, |_| Vec::new()).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(".env.test")).unwrap(),
+            "T=1\n"
+        );
+        assert_eq!(lines.len(), 2);
     }
 
     #[test]

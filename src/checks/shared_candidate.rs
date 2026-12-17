@@ -127,6 +127,7 @@ mod tests {
             password_variable: "DB_PASSWORD".to_owned(),
             database_variable: "DB_NAME".to_owned(),
             is_active: true,
+            has_test_database: false,
             assignment: None,
         }
     }

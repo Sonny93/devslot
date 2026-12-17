@@ -176,9 +176,14 @@ impl Checkout {
 
     /// Whether git ignores `.env` at the root. Only meaningful inside git.
     pub fn is_env_ignored(&self) -> Result<bool, CheckoutError> {
+        self.is_ignored(".env")
+    }
+
+    /// Whether git ignores `file` at the root: a tracked file is not ignored.
+    pub fn is_ignored(&self, file: &str) -> Result<bool, CheckoutError> {
         let output = run_git(
             &self.root,
-            &["check-ignore", "-q", "--", ".env"],
+            &["check-ignore", "-q", "--", file],
             self.deadline,
         )?;
         match output.status.code() {

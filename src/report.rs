@@ -73,6 +73,9 @@ pub struct InfoShared {
     pub server: String,
     /// The database of the instance on that server.
     pub database: String,
+    /// The database its tests run on; absent when the project has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_database: Option<String>,
 }
 
 /// What `ds info` knows about a registered checkout.

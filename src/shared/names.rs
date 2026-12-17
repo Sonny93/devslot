@@ -10,6 +10,7 @@ const ROLE_PREFIX: &str = "ds_";
 const DIGIT_PREFIX: &str = "i_";
 const HASH_LENGTH: usize = 6;
 const IDENTITY_LENGTH: usize = 12;
+const TEST_SUFFIX: &str = "_test";
 
 /// The first characters of the hash of `text`, in hex.
 pub fn short_hash(text: &str, length: usize) -> String {
@@ -103,8 +104,29 @@ pub fn role_name(instance_name: &str) -> String {
 
 /// `identifier` with a hash of `path` added, cut to fit.
 pub fn with_hash(identifier: &str, path: &str) -> String {
+    hashed_within(identifier, path, MAX_IDENTIFIER_LENGTH)
+}
+
+/// The name of the test database that goes with `database`: the suffix is
+/// kept when the name has to be cut.
+pub fn test_database_name(database: &str) -> String {
+    let head: String = database
+        .chars()
+        .take(MAX_IDENTIFIER_LENGTH - TEST_SUFFIX.len())
+        .collect();
+    format!("{head}{TEST_SUFFIX}")
+}
+
+/// [`test_database_name`] with a hash of `path` before the suffix, for a name
+/// that is already taken.
+pub fn hashed_test_database_name(database: &str, path: &str) -> String {
+    let head = hashed_within(database, path, MAX_IDENTIFIER_LENGTH - TEST_SUFFIX.len());
+    format!("{head}{TEST_SUFFIX}")
+}
+
+fn hashed_within(identifier: &str, path: &str, length: usize) -> String {
     let hash = short_hash(path, HASH_LENGTH);
-    let keep = MAX_IDENTIFIER_LENGTH - HASH_LENGTH - 1;
+    let keep = length - HASH_LENGTH - 1;
     let head: String = identifier.chars().take(keep).collect();
     format!("{head}_{hash}")
 }
@@ -147,6 +169,19 @@ mod tests {
         assert_eq!(database, "kiloz_489e");
         assert_ne!(database, role);
         assert!(is_usable(&role));
+    }
+
+    #[test]
+    fn should_keep_the_test_suffix_when_the_name_is_cut() {
+        let long = "a".repeat(63);
+
+        let plain = test_database_name(&long);
+        let hashed = hashed_test_database_name(&long, "/work/app");
+
+        for name in [plain, hashed] {
+            assert_eq!(name.len(), MAX_IDENTIFIER_LENGTH);
+            assert!(name.ends_with("_test"));
+        }
     }
 
     #[test]

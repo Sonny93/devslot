@@ -14,3 +14,4 @@ pub mod model;
 pub mod names;
 pub mod secrets;
 pub mod server;
+pub mod test_database;
