@@ -9,12 +9,13 @@ const STYLESHEET: &str = include_str!("assets/app.css");
 const SCRIPT: &str = include_str!("assets/app.js");
 
 /// The script modules, by the names `routes::MODULES` lists.
-const MODULE_FILES: [(&str, &str); 7] = [
+const MODULE_FILES: [(&str, &str); 8] = [
     ("actions.js", include_str!("assets/actions.js")),
     ("instances.js", include_str!("assets/instances.js")),
     ("logs.js", include_str!("assets/logs.js")),
     ("panel.js", include_str!("assets/panel.js")),
     ("removal.js", include_str!("assets/removal.js")),
+    ("services.js", include_str!("assets/services.js")),
     ("state.js", include_str!("assets/state.js")),
     ("view.js", include_str!("assets/view.js")),
 ];

@@ -158,3 +158,9 @@ export function linkOrText(text, href, isExternal) {
   }
   return element("a", { text, attributes });
 }
+
+export const SERVICES_HASH = "#services";
+
+export function pageFromHash(hash) {
+  return hash === SERVICES_HASH ? "services" : "instances";
+}

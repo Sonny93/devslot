@@ -38,7 +38,8 @@ import {
   pendingSnapshot,
   setPendingAction,
 } from "./state.js";
-import { element, formatClock, hashForSelection, selectionFromHash } from "./view.js";
+import { SERVICES_TITLE_ID, renderServicesPage, runningServerCount, servicesSignatureOf } from "./services.js";
+import { element, formatClock, hashForSelection, pageFromHash, selectionFromHash } from "./view.js";
 
 const BASE_TITLE = "devslot";
 const ALL_PROJECTS_LABEL = "Tous les projets";
@@ -62,6 +63,9 @@ const page = {
   filters: document.getElementById("filters"),
   empty: document.getElementById("empty"),
   groups: document.getElementById("groups"),
+  instancesPage: document.getElementById("instances-page"),
+  servicesPage: document.getElementById("services-page"),
+  servicesLink: document.getElementById("services-link"),
   panel: document.getElementById("panel"),
   result: document.getElementById("action-result"),
   resultMessage: document.getElementById("action-result-message"),
@@ -91,6 +95,7 @@ const view = {
   log: null,
   removal: null,
   removalSignature: "",
+  servicesSignature: "",
 };
 let logCounter = 0;
 let removalCounter = 0;
@@ -175,6 +180,27 @@ function projectButton(label, count, project) {
 function renderProjects(instances) {
   const items = projectCounts(instances).map(({ name, count }) => projectButton(name, count, name));
   page.projects.replaceChildren(projectButton(ALL_PROJECTS_LABEL, instances.length, null), ...items);
+}
+
+function renderPages(listing, readAt) {
+  const isServices = pageFromHash(location.hash) === "services";
+  page.instancesPage.hidden = isServices;
+  page.servicesPage.hidden = !isServices;
+  page.servicesLink.textContent = `Services (${runningServerCount(listing)} en marche)`;
+  if (!isServices) {
+    page.servicesLink.removeAttribute("aria-current");
+    page.servicesPage.replaceChildren();
+    view.servicesSignature = "";
+    return;
+  }
+  page.servicesLink.setAttribute("aria-current", "page");
+  document.title = `Services · ${document.title}`;
+  const signature = servicesSignatureOf(listing, readAt);
+  if (signature === view.servicesSignature) {
+    return;
+  }
+  view.servicesSignature = signature;
+  page.servicesPage.replaceChildren(...renderServicesPage(listing, readAt));
 }
 
 function selectedInstance(instances) {
@@ -300,7 +326,7 @@ function signatureOf() {
 const FOCUSABLE_SELECTOR = "a[href], button, [tabindex]";
 
 function focusRegions() {
-  return [page.groups, page.panel, page.filters, page.projects];
+  return [page.groups, page.panel, page.filters, page.projects, page.servicesPage];
 }
 
 function focusPositionOf(node) {
@@ -356,6 +382,7 @@ function render() {
   renderProjects(instances);
   renderEmpty(shown.length, instances.length);
   page.groups.replaceChildren(...renderGroups(shown, context));
+  renderPages(listing, readAt);
   renderPanelFor(selected, context);
   renderResult();
   restoreFocus(focusPosition);
@@ -707,6 +734,9 @@ function handleProjectClick(event) {
     return;
   }
   view.project = button.dataset.project === "" ? null : button.dataset.project;
+  if (pageFromHash(location.hash) === "services") {
+    history.replaceState(null, "", location.pathname);
+  }
   forceRender();
   announceResultSoon();
 }
@@ -756,7 +786,8 @@ page.removal.addEventListener("close", () => {
 document.addEventListener("keydown", handleKeydown);
 window.addEventListener("hashchange", () => {
   forceRender();
-  document.getElementById("panel-title")?.focus();
+  const titleId = pageFromHash(location.hash) === "services" ? SERVICES_TITLE_ID : "panel-title";
+  (document.getElementById(titleId) ?? page.content).focus();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {

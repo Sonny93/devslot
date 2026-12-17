@@ -8,12 +8,13 @@ const LOG_LINES: &str = "200";
 
 /// The script modules of the page, served at `/assets/<name>`. A page ticket
 /// that adds a module adds its name here and its file in `assets.rs`.
-pub const MODULES: [&str; 7] = [
+pub const MODULES: [&str; 8] = [
     "actions.js",
     "instances.js",
     "logs.js",
     "panel.js",
     "removal.js",
+    "services.js",
     "state.js",
     "view.js",
 ];
