@@ -95,9 +95,9 @@ The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one.
 
 ## Shared servers
 
-A Postgres service that qualifies (see [Shared services](rules.md#shared-services)) runs on one server per image and per machine, with a database and a role for each instance. `ds up` and `ds run` create them, and say so once on the first activation: the app sees an empty database, and the volume of the compose service stays until you reset or remove the instance.
+A Postgres service that qualifies (see [Shared services](rules.md#shared-services)) runs on one server per image and per machine, with a database and a role for each instance. `ds up` and `ds run` create them, and say so once on the first activation: the app sees an empty database, and the volume of the compose service stays until you reset or remove the instance. Afterwards both commands start the server again when it is stopped or gone. A command waits up to seven minutes for another one working on the same server.
 
-**`ds psql [<service>]`.** Opens `psql` on the database of the instance, as its own role. The service is optional when the instance has one database on a shared server. It exits 1 when the checkout is not registered or has no such database.
+**`ds psql [<service>]`.** Opens `psql` on the database of the instance, as its own role, in a throwaway container that shares only the network of the server: files (`\i`, `\copy`) are those of that container, so pipe SQL in instead. The service is optional when the instance has one database on a shared server. It exits 1 when the checkout is not registered or has no such database.
 
 **`ds shared restart <server>`.** Restarts the container of the server (the name is the one `ds ls` lists) and waits until it accepts connections. For the user: the `PreToolUse` hook refuses `ds shared` to agents.
 

@@ -78,4 +78,7 @@
 - `ds env`, `ds info` and `ds ls` print the server port and the database name, never the role, the password or the superuser.
 - `ds reset` and `ds reset <service>` recreate the empty database. The removal of an instance (and `ds prune`, and the removal of its worktree) drops its database and its role only, then the server when no instance uses it and it holds no database besides `postgres`.
 - devslot refuses to change a container, volume, role or database that does not carry its mark (label `devslot.shared`, role comment `devslot:<identity>`).
-- `ds psql [service]` opens `psql` on the database of the instance. `ds shared restart <server>` and `ds shared reset <server>` are for the user: the hook refuses `ds shared` to agents.
+- A new image tag means another server and a new, empty database. The old database stays until the instance is removed, and comes back if the tag does.
+- An instance role never gets a way to the superuser: before any role exists, `CONNECT` on `postgres` and `template1` and `CREATE` on their `public` schema are revoked from `PUBLIC`, and superuser scripts search `pg_catalog` only.
+- A compose file that names a variable devslot reserves (`GIT_*`, `COMPOSE_*`, `BASH_ENV`, ...) for the scale, user, password or database is not shared.
+- `ds psql [service]` opens `psql` on the database of the instance, outside the server container. `ds shared restart <server>` and `ds shared reset <server>` are for the user: the hook refuses `ds shared` to agents.
