@@ -345,7 +345,9 @@ impl Lifecycle<'_> {
             return Ok(());
         }
         let is_removed = self.with_server(name, |context| {
-            if !context.docker.status(name)?.exists() {
+            if !context.docker.status(name)?.exists()
+                || server::is_foreign(context, &server_record)?
+            {
                 return Ok(true);
             }
             if !server::is_empty(context, &server_record)? {
@@ -769,6 +771,36 @@ mod tests {
         let count = lifecycle.reset_server(&server_name).unwrap();
 
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn should_release_an_instance_whose_activation_a_foreign_container_refused() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        machine
+            .docker
+            .state
+            .borrow_mut()
+            .containers
+            .insert("devslot-postgres-18".to_owned(), (true, None));
+        let failure = lifecycle.prepare_instance(&path);
+
+        lifecycle
+            .release_instance(&machine.instance(&path))
+            .unwrap();
+
+        assert!(failure.is_err());
+        assert_eq!(machine.store.read().unwrap().shared_servers, Vec::new());
+        assert!(
+            machine
+                .docker
+                .state
+                .borrow()
+                .containers
+                .contains_key("devslot-postgres-18")
+        );
+        assert_eq!(machine.docker.calls(), Vec::<String>::new());
     }
 
     #[test]

@@ -144,6 +144,16 @@ fn refuse_foreign(
     )))
 }
 
+/// Whether a container called like `server` exists that this registry did not
+/// make.
+pub fn is_foreign(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+) -> Result<bool, SharedError> {
+    let status = ctx.docker.status(&server.name)?;
+    Ok(status.exists() && status.identity() != Some(ctx.identity))
+}
+
 /// Makes the server of `server` run and accept connections: creates it when it
 /// is missing, starts it when it is stopped. A container of the same name that
 /// this registry did not make is refused.
@@ -302,6 +312,9 @@ pub fn drop_assignment(
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
     if !ctx.docker.status(&server.name)?.exists() {
+        return Ok(());
+    }
+    if !assignment.is_created && is_foreign(ctx, server)? {
         return Ok(());
     }
     let login = ensure_running(ctx, server)?;
