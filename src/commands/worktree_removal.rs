@@ -845,7 +845,7 @@ fn forget_instance(machine: &Machine, instance: &InstanceRecord, context: &Remov
         );
         return;
     }
-    if let Err(error) = release_shared(machine, instance) {
+    if let Err(error) = release_shared(machine, instance, context.deadline) {
         eprintln!(
             "ds: warning: could not drop the database of {} on a shared server ({error}); its registry entry stays, ds prune cleans it later",
             instance.name

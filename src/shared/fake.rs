@@ -17,6 +17,8 @@ pub(crate) struct FakeState {
     pub calls: Vec<String>,
     pub is_ready: bool,
     pub failing_sql: Option<String>,
+    /// `docker run` leaves a container that never started, as on a taken port.
+    pub is_creation_failing: bool,
 }
 
 #[derive(Debug)]
@@ -135,10 +137,15 @@ impl SharedDocker for FakeDocker {
         state
             .calls
             .push(format!("create {} on {}", spec.name, spec.port));
+        let is_started = !state.is_creation_failing;
         state
             .containers
-            .insert(spec.name.clone(), (true, Some(spec.identity.clone())));
-        Ok(())
+            .insert(spec.name.clone(), (is_started, Some(spec.identity.clone())));
+        if is_started {
+            Ok(())
+        } else {
+            Err(SharedError::Failed { step: "run" })
+        }
     }
 
     fn start(&self, name: &str) -> Result<(), SharedError> {

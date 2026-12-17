@@ -1,7 +1,7 @@
 //! Keeping what the registry assigned while the compose file is read again.
 
 use super::candidate::SharedCandidate;
-use super::model::SharedUse;
+use super::model::{SharedAssignment, SharedUse};
 
 /// The uses an entry holds after a registration: each eligible service with
 /// the assignment it already had, and every other use that still holds a
@@ -19,31 +19,60 @@ pub fn merge_uses(
         .iter()
         .filter_map(SharedCandidate::eligible_use)
         .map(|found| SharedUse {
-            assignment: existing
-                .iter()
-                .find(|known| known.service == found.service)
-                .and_then(|known| known.assignment.clone()),
+            assignment: assignment_of(existing, found),
             ..found.clone()
         })
         .collect();
     for known in existing {
-        let is_replaced = merged.iter().any(|shared| shared.service == known.service);
-        if !is_replaced && known.assignment.is_some() {
-            merged.push(SharedUse {
-                is_active: false,
-                ..known.clone()
-            });
+        let is_carried_over = known.assignment.is_none()
+            || merged
+                .iter()
+                .any(|shared| shared.assignment == known.assignment);
+        if is_carried_over {
+            continue;
         }
+        let service = service_of(known);
+        let is_name_taken = merged.iter().any(|shared| shared.service == service);
+        merged.push(SharedUse {
+            service: if is_name_taken {
+                retired_name(service, &known.image)
+            } else {
+                service.to_owned()
+            },
+            is_active: false,
+            ..known.clone()
+        });
     }
     merged.sort_by(|first, second| first.service.cmp(&second.service));
     merged
+}
+
+/// The assignment `found` already had for its exact image: another image is
+/// another server, and the old database stays listed until the removal.
+fn assignment_of(existing: &[SharedUse], found: &SharedUse) -> Option<SharedAssignment> {
+    existing
+        .iter()
+        .filter(|known| known.image == found.image && service_of(known) == found.service)
+        .find_map(|known| known.assignment.clone())
+}
+
+/// `@` is not allowed in a compose service name, so this cannot collide.
+fn retired_name(service: &str, image: &str) -> String {
+    format!("{service}@{image}")
+}
+
+fn service_of(shared: &SharedUse) -> &str {
+    shared
+        .service
+        .split_once('@')
+        .map_or(shared.service.as_str(), |(service, _)| service)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shared::candidate::Verdict;
-    use crate::shared::model::{SharedAssignment, SharedFamily};
+    use crate::shared::model::SharedFamily;
 
     fn shared(service: &str, assignment: Option<SharedAssignment>) -> SharedUse {
         SharedUse {
@@ -114,5 +143,35 @@ mod tests {
         let existing = [shared("postgres", Some(assignment()))];
 
         assert_eq!(merge_uses(&existing, None), existing);
+    }
+
+    #[test]
+    fn should_keep_the_old_database_aside_when_the_image_changes() {
+        let existing = [shared("postgres", Some(assignment()))];
+        let upgraded = SharedUse {
+            image: "postgres:19".to_owned(),
+            ..shared("postgres", None)
+        };
+        let candidate = SharedCandidate {
+            service: "postgres".to_owned(),
+            image: "postgres:19".to_owned(),
+            verdict: Verdict::Eligible(upgraded),
+        };
+
+        let merged = merge_uses(&existing, Some(&[candidate]));
+        let restored = merge_uses(
+            &merged,
+            Some(&[SharedCandidate {
+                service: "postgres".to_owned(),
+                image: "postgres:18".to_owned(),
+                verdict: Verdict::Eligible(shared("postgres", None)),
+            }]),
+        );
+
+        assert_eq!(merged[0].assignment, None);
+        assert_eq!(merged[1].service, "postgres@postgres:18");
+        assert!(!merged[1].is_active);
+        assert_eq!(merged[1].assignment, Some(assignment()));
+        assert_eq!(restored, existing);
     }
 }

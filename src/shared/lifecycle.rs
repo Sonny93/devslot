@@ -3,17 +3,19 @@
 //! never while Docker pulls an image or a server starts: a lock file per
 //! server serializes the work on one server.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
 use crate::allocation::PortProbe;
 use crate::global_config::SlotGeometry;
 use crate::paths::DevslotPaths;
+use crate::registry::RegistryError;
 use crate::registry::lock::RegistryLock;
 use crate::registry::record::{InstanceRecord, Registry, RegistryChange};
 use crate::registry::store::RegistryStore;
 
-use super::docker::{SharedDocker, SqlTarget};
+use super::docker::{ContainerStatus, SharedDocker, SqlTarget};
 use super::error::SharedError;
 use super::model::{SharedAssignment, SharedServerRecord, SharedUse};
 use super::names;
@@ -21,7 +23,9 @@ use super::secrets::{Login, SecretStore};
 use super::server::{self, ServerContext};
 
 const REGISTRY_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
-const SERVER_LOCK_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longer than a pull, a creation and the wait for readiness put together.
+pub const SERVER_LOCK_TIMEOUT: Duration = Duration::from_secs(420);
+const QUIET_LOCK_WAIT: Duration = Duration::from_secs(2);
 const SERVER_PORT_SLOT: u32 = 0;
 const SERVER_ENDPOINT_PORT: u16 = 5432;
 
@@ -39,6 +43,8 @@ pub struct Lifecycle<'a> {
     pub probe: &'a dyn PortProbe,
     /// How long a server may take to accept connections.
     pub ready_timeout: Duration,
+    /// How long to wait for another command working on the same server.
+    pub lock_timeout: Duration,
 }
 
 /// What the preparation of an instance did.
@@ -67,10 +73,7 @@ impl Lifecycle<'_> {
         server_name: &str,
         action: impl FnOnce(&ServerContext<'_>) -> Result<T, SharedError>,
     ) -> Result<T, SharedError> {
-        let lock_file = self
-            .state_directory()
-            .join(format!("shared-{server_name}.lock"));
-        let _lock = RegistryLock::acquire(&lock_file, SERVER_LOCK_TIMEOUT)?;
+        let _lock = self.lock_server(server_name)?;
         let secrets = SecretStore::in_state(self.state_directory());
         let identity = self.identity();
         action(&ServerContext {
@@ -81,6 +84,24 @@ impl Lifecycle<'_> {
         })
     }
 
+    fn lock_server(&self, server_name: &str) -> Result<RegistryLock, SharedError> {
+        let lock_file = self
+            .state_directory()
+            .join(format!("shared-{server_name}.lock"));
+        let quiet_wait = QUIET_LOCK_WAIT.min(self.lock_timeout);
+        match RegistryLock::acquire(&lock_file, quiet_wait) {
+            Err(RegistryError::LockTimeout { .. }) => {}
+            acquired => return Ok(acquired?),
+        }
+        eprintln!("ds: waiting for another ds command working on {server_name}");
+        match RegistryLock::acquire(&lock_file, self.lock_timeout.saturating_sub(quiet_wait)) {
+            Err(RegistryError::LockTimeout { .. }) => Err(SharedError::Refused(format!(
+                "another ds command is still working on {server_name}; run this again once it is done"
+            ))),
+            acquired => Ok(acquired?),
+        }
+    }
+
     /// Makes sure every active shared use of the instance at `path` has a
     /// running server and a database, and records it. `None` when the registry
     /// does not know the path.
@@ -89,10 +110,10 @@ impl Lifecycle<'_> {
             return Ok(None);
         };
         for (server_record, assignment) in &pending {
-            self.with_server(&server_record.name, |context| {
-                server::ensure_running(context, server_record)?;
-                server::provision(context, server_record, assignment)
-            })?;
+            if let Err(failure) = self.activate(server_record, assignment) {
+                self.forget_unstarted_server(server_record)?;
+                return Err(failure);
+            }
         }
         let is_first_activation = !pending.is_empty();
         let instance = self.mark_created(path, &pending)?;
@@ -104,28 +125,75 @@ impl Lifecycle<'_> {
 
     fn assign(&self, path: &Path) -> Result<Option<Pending>, SharedError> {
         self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
-            let Some(instance) = locked.registry().find(path).cloned() else {
+            let Some(mut instance) = locked.registry().find(path).cloned() else {
                 return Ok(None);
             };
             let mut pending = Vec::new();
-            let mut uses = instance.shared.clone();
-            for shared in uses.iter_mut().filter(|shared| shared.is_active) {
-                if shared.is_switched() {
+            for index in 0..instance.shared.len() {
+                let shared = &instance.shared[index];
+                if !shared.is_active || shared.is_switched() {
                     continue;
                 }
                 let (server_record, assignment) =
                     self.choose(locked.registry(), &instance, shared)?;
                 locked.apply(&[RegistryChange::SaveSharedServer(server_record.clone())])?;
-                shared.assignment = Some(assignment.clone());
+                instance.shared[index].assignment = Some(assignment.clone());
                 pending.push((server_record, assignment));
             }
-            let updated = InstanceRecord {
-                shared: uses,
-                ..instance
-            };
-            locked.apply(&[RegistryChange::SaveInstance(updated)])?;
+            locked.apply(&[RegistryChange::SaveInstance(instance)])?;
             Ok(Some(pending))
         })
+    }
+
+    fn activate(
+        &self,
+        server_record: &SharedServerRecord,
+        assignment: &SharedAssignment,
+    ) -> Result<(), SharedError> {
+        self.with_server(&server_record.name, |context| {
+            server::ensure_running(context, server_record)?;
+            server::provision(context, server_record, assignment)
+        })
+    }
+
+    /// Forgets a server that could not be started and holds nothing, so the
+    /// next try picks its port again.
+    fn forget_unstarted_server(
+        &self,
+        server_record: &SharedServerRecord,
+    ) -> Result<(), SharedError> {
+        let name = &server_record.name;
+        self.with_server(name, |context| {
+            if !server::is_gone(context, server_record)? {
+                return Ok(());
+            }
+            self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
+                if !has_created_database(locked.registry(), name) {
+                    locked.apply(&[RegistryChange::RemoveSharedServer(name.clone())])?;
+                }
+                Ok(())
+            })
+        })
+    }
+
+    /// Starts the servers of the switched uses of `instance` that are not
+    /// running, and makes their databases again when they are missing.
+    pub fn ensure_servers(&self, instance: &InstanceRecord) -> Result<(), SharedError> {
+        let registry = self.store.read()?;
+        for assignment in switched_assignments(instance) {
+            let Some(server_record) = registry.shared_server(&assignment.server).cloned() else {
+                continue;
+            };
+            self.with_server(&server_record.name, |context| {
+                let status = context.docker.status(&server_record.name)?;
+                server::ensure_running(context, &server_record)?;
+                if matches!(status, ContainerStatus::Running { .. }) {
+                    return Ok(());
+                }
+                server::provision(context, &server_record, &assignment)
+            })?;
+        }
+        Ok(())
     }
 
     fn choose(
@@ -139,8 +207,13 @@ impl Lifecycle<'_> {
             .assignment
             .clone()
             .filter(|assignment| assignment.server == server_record.name);
-        let assignment =
-            known.unwrap_or_else(|| new_assignment(registry, instance, &server_record));
+        let assignment = match known {
+            Some(assignment) => SharedAssignment {
+                port: server_record.port,
+                ..assignment
+            },
+            None => new_assignment(registry, instance, shared, &server_record),
+        };
         Ok((server_record, assignment))
     }
 
@@ -316,67 +389,96 @@ impl Lifecycle<'_> {
     /// again.
     pub fn release_instance(&self, instance: &InstanceRecord) -> Result<(), SharedError> {
         let registry = self.store.read()?;
-        let assignments: Vec<SharedAssignment> = instance
+        let server_names: BTreeSet<&str> = instance
             .shared
             .iter()
-            .filter_map(|shared| shared.assignment.clone())
+            .filter_map(|shared| shared.assignment.as_ref())
+            .map(|assignment| assignment.server.as_str())
             .collect();
-        for assignment in &assignments {
-            let Some(server_record) = registry.shared_server(&assignment.server).cloned() else {
+        for name in server_names {
+            let Some(server_record) = registry.shared_server(name) else {
                 continue;
             };
-            self.with_server(&server_record.name, |context| {
-                server::drop_assignment(context, &server_record, assignment)?;
-                context.secrets.forget_role_password(&assignment.role)
-            })?;
-        }
-        for assignment in &assignments {
-            self.remove_server_when_unused(&assignment.server, &instance.path)?;
+            self.release_from_server(instance, server_record)?;
         }
         Ok(())
     }
 
-    fn remove_server_when_unused(&self, name: &str, leaving: &Path) -> Result<(), SharedError> {
-        let registry = self.store.read()?;
-        let Some(server_record) = registry.shared_server(name).cloned() else {
-            return Ok(());
-        };
-        if is_used_by_other(&registry, name, leaving) {
-            return Ok(());
-        }
-        let is_removed = self.with_server(name, |context| {
-            if !context.docker.status(name)?.exists()
-                || server::is_foreign(context, &server_record)?
+    /// Everything happens under the server lock, so of two instances leaving
+    /// at once the second one sees the first gone and removes the server.
+    fn release_from_server(
+        &self,
+        instance: &InstanceRecord,
+        server_record: &SharedServerRecord,
+    ) -> Result<(), SharedError> {
+        let name = &server_record.name;
+        self.with_server(name, |context| {
+            for assignment in instance
+                .shared
+                .iter()
+                .filter_map(|shared| shared.assignment.as_ref())
+                .filter(|assignment| &assignment.server == name)
             {
-                return Ok(true);
+                server::drop_assignment(context, server_record, assignment)?;
+                context.secrets.forget_role_password(&assignment.role)?;
             }
-            if !server::is_empty(context, &server_record)? {
-                return Ok(false);
-            }
-            server::remove(context, &server_record)?;
-            Ok(true)
-        })?;
-        if is_removed {
-            self.forget_server(name, leaving)?;
-        }
-        Ok(())
+            let is_removed = !is_used_by_other(&self.store.read()?, name, &instance.path)
+                && remove_when_empty(context, server_record)?;
+            self.forget_release(name, &instance.path, is_removed)
+        })
     }
 
-    fn forget_server(&self, name: &str, leaving: &Path) -> Result<(), SharedError> {
+    fn forget_release(
+        &self,
+        server_name: &str,
+        leaving: &Path,
+        is_removed: bool,
+    ) -> Result<(), SharedError> {
         self.store.locked(REGISTRY_LOCK_TIMEOUT, |locked| {
-            if is_used_by_other(locked.registry(), name, leaving) {
-                return Ok(());
+            if let Some(mut instance) = locked.registry().find(leaving).cloned() {
+                for shared in &mut instance.shared {
+                    shared
+                        .assignment
+                        .take_if(|assignment| assignment.server == server_name);
+                }
+                locked.apply(&[RegistryChange::SaveInstance(instance)])?;
             }
-            locked.apply(&[RegistryChange::RemoveSharedServer(name.to_owned())])?;
+            if is_removed && !is_used_by_other(locked.registry(), server_name, leaving) {
+                locked.apply(&[RegistryChange::RemoveSharedServer(server_name.to_owned())])?;
+            }
             Ok(())
         })
     }
+}
+
+/// Whether the server is gone after this: it was not there, is not this
+/// registry's, or held no database.
+fn remove_when_empty(
+    context: &ServerContext<'_>,
+    server_record: &SharedServerRecord,
+) -> Result<bool, SharedError> {
+    if server::is_gone(context, server_record)? || server::is_foreign(context, server_record)? {
+        return Ok(true);
+    }
+    if !server::is_empty(context, server_record)? {
+        return Ok(false);
+    }
+    server::remove(context, server_record)?;
+    Ok(true)
 }
 
 fn is_used_by_other(registry: &Registry, server_name: &str, leaving: &Path) -> bool {
     registry
         .users_of_server(server_name)
         .any(|user| user.path != leaving)
+}
+
+fn has_created_database(registry: &Registry, server_name: &str) -> bool {
+    registry
+        .users_of_server(server_name)
+        .flat_map(|user| user.shared.iter())
+        .filter_map(|shared| shared.assignment.as_ref())
+        .any(|assignment| assignment.server == server_name && assignment.is_created)
 }
 
 fn switched_assignments(instance: &InstanceRecord) -> Vec<SharedAssignment> {
@@ -388,9 +490,12 @@ fn switched_assignments(instance: &InstanceRecord) -> Vec<SharedAssignment> {
         .collect()
 }
 
+/// Names no other use holds, on any server: the password of a role is stored
+/// under its name, and two services of one instance must not share data.
 fn new_assignment(
     registry: &Registry,
     instance: &InstanceRecord,
+    shared: &SharedUse,
     server_record: &SharedServerRecord,
 ) -> SharedAssignment {
     let path = instance.path.display().to_string();
@@ -398,25 +503,29 @@ fn new_assignment(
         .instances
         .iter()
         .filter(|other| other.path != instance.path)
-        .flat_map(|other| other.shared.iter())
-        .filter_map(|shared| shared.assignment.as_ref())
-        .filter(|assignment| assignment.server == server_record.name)
+        .chain([instance])
+        .flat_map(|user| user.shared.iter())
+        .filter_map(|known| known.assignment.as_ref())
         .flat_map(|assignment| [assignment.database.as_str(), assignment.role.as_str()])
         .collect();
+    let owner = [path.clone(), format!("{path}:{}", shared.service)];
     SharedAssignment {
         server: server_record.name.clone(),
         port: server_record.port,
-        database: unique(names::database_name(&instance.name), &path, &taken),
-        role: unique(names::role_name(&instance.name), &path, &taken),
+        database: unique(names::database_name(&instance.name), &owner, &taken),
+        role: unique(names::role_name(&instance.name), &owner, &taken),
         is_created: false,
     }
 }
 
-fn unique(candidate: String, path: &str, taken: &[&str]) -> String {
-    if taken.contains(&candidate.as_str()) {
-        return names::with_hash(&candidate, path);
-    }
-    candidate
+fn unique(candidate: String, owners: &[String], taken: &[&str]) -> String {
+    let hashed = owners
+        .iter()
+        .map(|owner| names::with_hash(&candidate, owner));
+    std::iter::once(candidate.clone())
+        .chain(hashed)
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or(candidate)
 }
 
 fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
@@ -496,6 +605,7 @@ mod tests {
                 slots: SlotGeometry::default(),
                 docker: &self.docker,
                 probe,
+                lock_timeout: Duration::from_secs(5),
                 ready_timeout: Duration::from_millis(50),
             }
         }
@@ -510,6 +620,20 @@ mod tests {
                 })
                 .unwrap();
             path
+        }
+
+        fn add_use(&self, path: &Path, service: &str, image: &str) {
+            let mut record = self.instance(path);
+            record.shared.push(SharedUse {
+                service: service.to_owned(),
+                image: image.to_owned(),
+                ..record.shared[0].clone()
+            });
+            self.store
+                .locked(Duration::from_secs(5), |locked| {
+                    locked.apply(&[RegistryChange::SaveInstance(record)])
+                })
+                .unwrap();
         }
 
         fn instance(&self, path: &Path) -> InstanceRecord {
@@ -801,6 +925,105 @@ mod tests {
                 .contains_key("devslot-postgres-18")
         );
         assert_eq!(machine.docker.calls(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn should_give_two_services_of_one_instance_their_own_database() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        machine.add_use(&path, "postgres-test", "postgres:18");
+
+        machine.lifecycle(&AllFree).prepare_instance(&path).unwrap();
+
+        let instance = machine.instance(&path);
+        let first = instance.shared[0].assignment.clone().unwrap();
+        let second = instance.shared[1].assignment.clone().unwrap();
+        assert_ne!(first.database, second.database);
+        assert_ne!(first.role, second.role);
+        assert!(machine.docker.has_database(&first.database));
+        assert!(machine.docker.has_database(&second.database));
+    }
+
+    #[test]
+    fn should_leave_nothing_behind_and_pick_another_port_after_a_failed_creation() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        machine.docker.state.borrow_mut().is_creation_failing = true;
+        let failure = machine.lifecycle(&AllFree).prepare_instance(&path);
+        let is_container_left = !machine.docker.state.borrow().containers.is_empty();
+        let is_volume_left = !machine.docker.state.borrow().volumes.is_empty();
+        let servers_left = machine.store.read().unwrap().shared_servers;
+        machine.docker.state.borrow_mut().is_creation_failing = false;
+
+        machine
+            .lifecycle(&BusyPorts(vec![20000]))
+            .prepare_instance(&path)
+            .unwrap();
+
+        assert!(failure.is_err());
+        assert!(!is_container_left);
+        assert!(!is_volume_left);
+        assert_eq!(servers_left, Vec::new());
+        assert_eq!(assignment_of(&machine.instance(&path)).port, 20001);
+    }
+
+    #[test]
+    fn should_start_a_stopped_server_of_a_switched_instance() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        machine
+            .docker
+            .state
+            .borrow_mut()
+            .containers
+            .get_mut("devslot-postgres-18")
+            .unwrap()
+            .0 = false;
+
+        lifecycle.ensure_servers(&machine.instance(&path)).unwrap();
+
+        assert!(machine.docker.state.borrow().containers["devslot-postgres-18"].0);
+    }
+
+    #[test]
+    fn should_make_the_database_again_when_the_server_and_its_data_are_gone() {
+        let machine = Machine::new();
+        let path = machine.register("app-main", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&path).unwrap();
+        {
+            let mut state = machine.docker.state.borrow_mut();
+            state.containers.clear();
+            state.volumes.clear();
+            state.databases.clear();
+            state.roles.clear();
+        }
+
+        lifecycle.ensure_servers(&machine.instance(&path)).unwrap();
+
+        let database = assignment_of(&machine.instance(&path)).database;
+        assert!(machine.docker.has_database(&database));
+    }
+
+    #[test]
+    fn should_remove_the_server_when_the_other_user_released_but_is_still_registered() {
+        let machine = Machine::new();
+        let first = machine.register("app-main", "postgres:18");
+        let second = machine.register("app-feat", "postgres:18");
+        let lifecycle = machine.lifecycle(&AllFree);
+        lifecycle.prepare_instance(&first).unwrap();
+        lifecycle.prepare_instance(&second).unwrap();
+        let leaving_first = machine.instance(&first);
+        let leaving_second = machine.instance(&second);
+
+        lifecycle.release_instance(&leaving_first).unwrap();
+        lifecycle.release_instance(&leaving_second).unwrap();
+
+        assert!(machine.docker.state.borrow().containers.is_empty());
+        assert!(machine.docker.state.borrow().volumes.is_empty());
+        assert_eq!(machine.store.read().unwrap().shared_servers, Vec::new());
     }
 
     #[test]

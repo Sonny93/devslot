@@ -10,7 +10,7 @@ use crate::error::ToolError;
 use crate::global_config::SlotGeometry;
 use crate::port_probe::SystemPortProbe;
 use crate::shared::docker::DockerCli;
-use crate::shared::lifecycle::Lifecycle;
+use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered";
@@ -28,6 +28,7 @@ fn with_lifecycle<T>(
         docker: &docker,
         probe: &SystemPortProbe,
         ready_timeout: READY_TIMEOUT,
+        lock_timeout: SERVER_LOCK_TIMEOUT,
     })
 }
 

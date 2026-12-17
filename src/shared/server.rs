@@ -154,6 +154,14 @@ pub fn is_foreign(
     Ok(status.exists() && status.identity() != Some(ctx.identity))
 }
 
+/// Whether neither the container nor a volume of this registry is left.
+pub fn is_gone(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<bool, SharedError> {
+    if ctx.docker.status(&server.name)?.exists() {
+        return Ok(false);
+    }
+    Ok(ctx.docker.volume_identity(&server.volume)? != Some(Some(ctx.identity.to_owned())))
+}
+
 /// Makes the server of `server` run and accept connections: creates it when it
 /// is missing, starts it when it is stopped. A container of the same name that
 /// this registry did not make is refused.
@@ -175,10 +183,17 @@ pub fn ensure_running(
     Ok(login)
 }
 
-fn prepare_volume(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<(), SharedError> {
+/// Whether the volume was created by this call.
+fn prepare_volume(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+) -> Result<bool, SharedError> {
     match ctx.docker.volume_identity(&server.volume)? {
-        None => ctx.docker.create_volume(&server.volume, ctx.identity),
-        Some(Some(identity)) if identity == ctx.identity => Ok(()),
+        None => ctx
+            .docker
+            .create_volume(&server.volume, ctx.identity)
+            .map(|()| true),
+        Some(Some(identity)) if identity == ctx.identity => Ok(false),
         Some(_) => Err(SharedError::Refused(format!(
             "a volume called {} exists and devslot did not make it for this registry; remove or rename it, devslot never touches it",
             server.volume
@@ -187,7 +202,8 @@ fn prepare_volume(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Resul
 }
 
 fn create_server(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<(), SharedError> {
-    prepare_volume(ctx, server)?;
+    let volume_path = ctx.docker.volume_path(&server.image)?;
+    let is_new_volume = prepare_volume(ctx, server)?;
     let superuser = ctx.secrets.ensure_superuser(&server.name)?;
     let spec = ServerSpec {
         name: server.name.clone(),
@@ -195,10 +211,31 @@ fn create_server(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result
         family: server.family,
         port: server.port,
         volume: server.volume.clone(),
-        volume_path: ctx.docker.volume_path(&server.image)?,
+        volume_path,
         identity: ctx.identity.to_owned(),
     };
-    ctx.docker.create(&spec, &superuser)
+    ctx.docker
+        .create(&spec, &superuser)
+        .inspect_err(|_| discard_failed_creation(ctx, server, is_new_volume))
+}
+
+/// `docker run` leaves a container that never started when its port is taken.
+/// Kept, it would fail every later start. Best effort: the failure of the
+/// creation is the one to report.
+fn discard_failed_creation(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+    is_new_volume: bool,
+) {
+    let is_ours = |status: &ContainerStatus| status.identity() == Some(ctx.identity);
+    if let Ok(status @ ContainerStatus::Stopped { .. }) = ctx.docker.status(&server.name)
+        && is_ours(&status)
+    {
+        let _ = ctx.docker.remove_container(&server.name);
+    }
+    if is_new_volume {
+        let _ = ctx.docker.remove_volume(&server.volume);
+    }
 }
 
 fn role_script(
@@ -221,8 +258,16 @@ fn role_script(
 fn create_database_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
     let role = quote_identifier(&assignment.role)?;
     let database = quote_identifier(&assignment.database)?;
+    let revoke = revoke_script(assignment)?;
     Ok(format!(
-        "CREATE DATABASE {database} OWNER {role};\nREVOKE CONNECT ON DATABASE {database} FROM PUBLIC;\n"
+        "CREATE DATABASE {database} OWNER {role};\n{revoke}"
+    ))
+}
+
+fn revoke_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
+    let database = quote_identifier(&assignment.database)?;
+    Ok(format!(
+        "REVOKE CONNECT ON DATABASE {database} FROM PUBLIC;\n"
     ))
 }
 
@@ -277,10 +322,12 @@ pub fn provision(
         &target,
         &role_script(assignment, &password, ctx.identity, found.has_role)?,
     )?;
-    if !found.has_database {
-        ctx.docker
-            .run_sql(&target, &create_database_script(assignment)?)?;
-    }
+    let database_script = if found.has_database {
+        revoke_script(assignment)?
+    } else {
+        create_database_script(assignment)?
+    };
+    ctx.docker.run_sql(&target, &database_script)?;
     Ok(())
 }
 
@@ -311,10 +358,14 @@ pub fn drop_assignment(
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
-    if !ctx.docker.status(&server.name)?.exists() {
+    if is_gone(ctx, server)? {
         return Ok(());
     }
-    if !assignment.is_created && is_foreign(ctx, server)? {
+    let is_running = matches!(
+        ctx.docker.status(&server.name)?,
+        ContainerStatus::Running { .. }
+    );
+    if !assignment.is_created && (!is_running || is_foreign(ctx, server)?) {
         return Ok(());
     }
     let login = ensure_running(ctx, server)?;

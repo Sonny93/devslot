@@ -2,6 +2,7 @@
 //! configuration, its `.env` files, Vite, the compose files and the managed
 //! ports. Shared by `ds doctor` and by registration.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use crate::checkout::Checkout;
@@ -185,9 +186,12 @@ impl CheckoutAnalysis {
             vite: &vite,
             dev_compose: dev_file.zip(dev_probe),
         });
-        let shared_candidates = dev_file.zip(dev_probe).map(|(file, probed)| {
-            shared_candidates_of(checkout, compose, &config, &ports, file, probed)
-        });
+        let shared_candidates = match dev_file.zip(dev_probe) {
+            Some((file, probed)) => {
+                shared_candidates_of(checkout, compose, &config, &ports, file, probed)?
+            }
+            None => None,
+        };
         Ok(Self {
             config,
             env_files,
@@ -320,7 +324,7 @@ fn shared_candidates_of(
     ports: &[ManagedPort],
     dev_file: &str,
     probed: &ProbedCompose,
-) -> Vec<SharedCandidate> {
+) -> Result<Option<Vec<SharedCandidate>>, DockerError> {
     let managed_variables: Vec<String> = ports.iter().map(|port| port.variable.clone()).collect();
     let files = files_to_probe(
         &checkout.root,
@@ -334,7 +338,17 @@ fn shared_candidates_of(
         managed_variables: &managed_variables,
         is_enabled: config.is_shared_enabled(),
     };
-    find_candidates(&input, &|| compose.raw_config_json(&files).ok())
+    let failure = Cell::new(None);
+    let candidates = find_candidates(&input, &|| {
+        compose
+            .raw_config_json(&files)
+            .map_err(|error| failure.set(Some(error)))
+            .ok()
+    });
+    match failure.take() {
+        Some(error @ DockerError::Budget(_)) => Err(error),
+        _ => Ok(candidates),
+    }
 }
 
 fn files_to_probe(

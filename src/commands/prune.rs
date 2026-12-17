@@ -248,7 +248,7 @@ fn release_shared_data(
         .iter()
         .filter(|instance| cleaned.contains(&instance.path))
     {
-        if let Err(error) = release_shared(machine, instance) {
+        if let Err(error) = release_shared(machine, instance, None) {
             eprintln!(
                 "ds: warning: could not drop the database of {} on a shared server ({error}); it stays in the registry",
                 instance.name

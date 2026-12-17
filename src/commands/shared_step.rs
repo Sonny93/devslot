@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::checkout::Checkout;
 use crate::commands::machine::Machine;
 use crate::compose::selection::select_dev_compose;
+use crate::deadline::Deadline;
 use crate::env_sync::{BlockTarget, write_block};
 use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, SlotGeometry};
@@ -14,7 +15,7 @@ use crate::registry::record::InstanceRecord;
 use crate::shared::docker::DockerCli;
 use crate::shared::environment::with_shared;
 use crate::shared::error::SharedError;
-use crate::shared::lifecycle::Lifecycle;
+use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const FIRST_ACTIVATION_NOTICE: &str = "ds: the database of this instance now lives on a shared server and starts empty; the data of the compose volume stays untouched until ds reset or the removal of the instance";
@@ -29,15 +30,15 @@ pub fn needs_preparation(instance: &InstanceRecord) -> bool {
 
 /// Makes the servers and the databases of `instance` exist, writes the
 /// variables of the switch in `.env`, and returns the instance as the registry
-/// holds it now. An instance that needs nothing comes back as it is, with no
-/// Docker call.
+/// holds it now. A switched instance only has its servers checked and started;
+/// one without a shared use costs no Docker call.
 pub fn prepare_shared(
     checkout: &Checkout,
     machine: &Machine,
     global: &GlobalConfig,
     instance: InstanceRecord,
 ) -> Result<InstanceRecord, ToolError> {
-    if !needs_preparation(&instance) {
+    if instance.shared.iter().all(|shared| !shared.is_active) {
         return Ok(instance);
     }
     let docker = DockerCli::from_environment();
@@ -48,7 +49,12 @@ pub fn prepare_shared(
         docker: &docker,
         probe: &SystemPortProbe,
         ready_timeout: READY_TIMEOUT,
+        lock_timeout: SERVER_LOCK_TIMEOUT,
     };
+    if !needs_preparation(&instance) {
+        lifecycle.ensure_servers(&instance)?;
+        return Ok(instance);
+    }
     let Some(prepared) = lifecycle.prepare_instance(&instance.path)? else {
         return Ok(instance);
     };
@@ -77,7 +83,11 @@ fn sync_block(checkout: &Checkout, instance: &InstanceRecord) -> Result<(), Tool
 /// Drops the databases of `instance` and removes the servers nobody uses any
 /// more, before its registry entry is forgotten. An instance without a
 /// database on a shared server costs no Docker call.
-pub fn release_shared(machine: &Machine, instance: &InstanceRecord) -> Result<(), SharedError> {
+pub fn release_shared(
+    machine: &Machine,
+    instance: &InstanceRecord,
+    deadline: Option<Deadline>,
+) -> Result<(), SharedError> {
     if instance
         .shared
         .iter()
@@ -93,6 +103,9 @@ pub fn release_shared(machine: &Machine, instance: &InstanceRecord) -> Result<()
         docker: &docker,
         probe: &SystemPortProbe,
         ready_timeout: READY_TIMEOUT,
+        lock_timeout: deadline.map_or(SERVER_LOCK_TIMEOUT, |deadline| {
+            deadline.remaining().min(SERVER_LOCK_TIMEOUT)
+        }),
     };
     lifecycle.release_instance(instance)
 }
@@ -122,6 +135,7 @@ pub fn reset_shared(
         docker: &docker,
         probe: &SystemPortProbe,
         ready_timeout: READY_TIMEOUT,
+        lock_timeout: SERVER_LOCK_TIMEOUT,
     };
     lifecycle.reset_instance(&selected)
 }

@@ -106,7 +106,7 @@ fn delete_data(runner: &dyn ComposeRunner, name: &str) -> Result<bool, ToolError
 }
 
 fn release_shared_data(machine: &Machine, instance: &InstanceRecord) -> bool {
-    match release_shared(machine, instance) {
+    match release_shared(machine, instance, None) {
         Ok(()) => true,
         Err(error) => {
             eprintln!(

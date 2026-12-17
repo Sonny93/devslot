@@ -78,11 +78,12 @@ pub struct CandidateInput<'a> {
 
 /// The services of `input.probed` a shared server could replace, with their
 /// verdicts. `raw` gives the uninterpolated model, asked for only when a
-/// service passes every other rule.
+/// service passes every other rule. `None` when that model was needed and
+/// cannot be read: not knowing is no reason to switch sharing off.
 pub fn find_candidates(
     input: &CandidateInput<'_>,
     raw: &dyn Fn() -> Option<String>,
-) -> Vec<SharedCandidate> {
+) -> Option<Vec<SharedCandidate>> {
     let config = &input.probed.config;
     let mut raw_model: Option<Option<RawModel>> = None;
     let mut candidates = Vec::new();
@@ -96,7 +97,7 @@ pub fn find_candidates(
             let model = raw_model.get_or_insert_with(|| {
                 raw().and_then(|text| serde_json::from_str::<RawModel>(&text).ok())
             });
-            match model.as_ref().and_then(|model| model.services.get(name)) {
+            match model.as_ref()?.services.get(name) {
                 Some(raw_service) => match identifier_variables(raw_service) {
                     Ok(found) => details = Some(found),
                     Err(found) => reasons = found,
@@ -114,7 +115,7 @@ pub fn find_candidates(
             verdict,
         });
     }
-    candidates
+    Some(candidates)
 }
 
 struct Variables {
@@ -390,7 +391,7 @@ mod tests {
             managed_variables: &managed,
             is_enabled: true,
         };
-        find_candidates(&input, &|| Some(raw.to_owned()))
+        find_candidates(&input, &|| Some(raw.to_owned())).unwrap()
     }
 
     #[test]
@@ -408,6 +409,22 @@ mod tests {
                 "DB_NAME"
             ]
         );
+    }
+
+    #[test]
+    fn should_report_nothing_known_when_the_uninterpolated_model_cannot_be_read() {
+        let probed = probed(POSTGRES, &VARIABLES);
+        let managed = vec!["DB_PORT".to_owned()];
+        let input = CandidateInput {
+            probed: &probed,
+            root: Path::new("/work/app"),
+            managed_variables: &managed,
+            is_enabled: true,
+        };
+
+        let candidates = find_candidates(&input, &|| None);
+
+        assert_eq!(candidates, None);
     }
 
     #[test]

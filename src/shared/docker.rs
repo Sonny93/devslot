@@ -279,6 +279,18 @@ fn first_volume_path(text: &str) -> Option<String> {
     path.starts_with('/').then(|| path.to_owned())
 }
 
+impl DockerCli {
+    /// A failed `inspect` only means "not there" when the daemon answers.
+    fn confirm_daemon(&self) -> Result<(), SharedError> {
+        self.run_checked(&Self::simple(
+            "version",
+            &["version", "--format", "{{.Server.Version}}"],
+            FAST_TIMEOUT,
+        ))
+        .map(|_| ())
+    }
+}
+
 impl SharedDocker for DockerCli {
     fn status(&self, name: &str) -> Result<ContainerStatus, SharedError> {
         let call = Self::simple(
@@ -288,6 +300,7 @@ impl SharedDocker for DockerCli {
         );
         let finished = self.run(&call)?;
         if !finished.is_success {
+            self.confirm_daemon()?;
             return Ok(ContainerStatus::Missing);
         }
         Ok(parse_status(&finished.stdout))
@@ -448,6 +461,7 @@ impl SharedDocker for DockerCli {
         );
         let finished = self.run(&call)?;
         if !finished.is_success {
+            self.confirm_daemon()?;
             return Ok(None);
         }
         Ok(Some(
@@ -560,5 +574,19 @@ mod tests {
             Some("/var/lib/postgresql".to_owned())
         );
         assert_eq!(first_volume_path("null\n"), None);
+    }
+
+    #[test]
+    fn should_not_report_a_missing_container_when_the_daemon_does_not_answer() {
+        let docker = DockerCli {
+            program: OsString::from("false"),
+        };
+
+        let status = docker.status("devslot-postgres-18");
+
+        assert!(matches!(
+            status,
+            Err(SharedError::Failed { step: "version" })
+        ));
     }
 }
