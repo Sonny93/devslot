@@ -1,0 +1,135 @@
+//! The shared servers, as the commands that start an instance see them.
+
+use std::time::Duration;
+
+use crate::checkout::Checkout;
+use crate::commands::machine::Machine;
+use crate::compose::selection::select_dev_compose;
+use crate::env_sync::{BlockTarget, write_block};
+use crate::error::ToolError;
+use crate::global_config::{GlobalConfig, SlotGeometry};
+use crate::port_probe::SystemPortProbe;
+use crate::project_config::ProjectConfig;
+use crate::registry::record::InstanceRecord;
+use crate::shared::docker::DockerCli;
+use crate::shared::environment::with_shared;
+use crate::shared::error::SharedError;
+use crate::shared::lifecycle::Lifecycle;
+
+const READY_TIMEOUT: Duration = Duration::from_secs(90);
+const FIRST_ACTIVATION_NOTICE: &str = "ds: the database of this instance now lives on a shared server and starts empty; the data of the compose volume stays untouched until ds reset or the removal of the instance";
+
+/// Whether `instance` has a shared use that still needs its database.
+pub fn needs_preparation(instance: &InstanceRecord) -> bool {
+    instance
+        .shared
+        .iter()
+        .any(|shared| shared.is_active && !shared.is_switched())
+}
+
+/// Makes the servers and the databases of `instance` exist, writes the
+/// variables of the switch in `.env`, and returns the instance as the registry
+/// holds it now. An instance that needs nothing comes back as it is, with no
+/// Docker call.
+pub fn prepare_shared(
+    checkout: &Checkout,
+    machine: &Machine,
+    global: &GlobalConfig,
+    instance: InstanceRecord,
+) -> Result<InstanceRecord, ToolError> {
+    if !needs_preparation(&instance) {
+        return Ok(instance);
+    }
+    let docker = DockerCli::from_environment();
+    let lifecycle = Lifecycle {
+        store: &machine.store,
+        paths: &machine.paths,
+        slots: global.slots,
+        docker: &docker,
+        probe: &SystemPortProbe,
+        ready_timeout: READY_TIMEOUT,
+    };
+    let Some(prepared) = lifecycle.prepare_instance(&instance.path)? else {
+        return Ok(instance);
+    };
+    sync_block(checkout, &prepared.instance)?;
+    if prepared.is_first_activation {
+        eprintln!("{FIRST_ACTIVATION_NOTICE}");
+    }
+    Ok(prepared.instance)
+}
+
+fn sync_block(checkout: &Checkout, instance: &InstanceRecord) -> Result<(), ToolError> {
+    let config = ProjectConfig::load(&checkout.root)?;
+    let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
+    let settings = with_shared(&config.env, instance);
+    for line in write_block(&BlockTarget {
+        checkout,
+        instance,
+        selection: &selection,
+        settings: &settings,
+    })? {
+        eprintln!("{line}");
+    }
+    Ok(())
+}
+
+/// Drops the databases of `instance` and removes the servers nobody uses any
+/// more, before its registry entry is forgotten. An instance without a
+/// database on a shared server costs no Docker call.
+pub fn release_shared(machine: &Machine, instance: &InstanceRecord) -> Result<(), SharedError> {
+    if instance
+        .shared
+        .iter()
+        .all(|shared| shared.assignment.is_none())
+    {
+        return Ok(());
+    }
+    let docker = DockerCli::from_environment();
+    let lifecycle = Lifecycle {
+        store: &machine.store,
+        paths: &machine.paths,
+        slots: SlotGeometry::default(),
+        docker: &docker,
+        probe: &SystemPortProbe,
+        ready_timeout: READY_TIMEOUT,
+    };
+    lifecycle.release_instance(instance)
+}
+
+/// Recreates the empty database of the switched uses of `instance` that
+/// `service` names, or of all of them when `service` is `None`. Returns how
+/// many were recreated.
+pub fn reset_shared(
+    machine: &Machine,
+    instance: &InstanceRecord,
+    service: Option<&str>,
+) -> Result<usize, SharedError> {
+    let selected = InstanceRecord {
+        shared: instance
+            .shared
+            .iter()
+            .filter(|shared| service.is_none_or(|name| shared.service == name))
+            .cloned()
+            .collect(),
+        ..instance.clone()
+    };
+    let docker = DockerCli::from_environment();
+    let lifecycle = Lifecycle {
+        store: &machine.store,
+        paths: &machine.paths,
+        slots: SlotGeometry::default(),
+        docker: &docker,
+        probe: &SystemPortProbe,
+        ready_timeout: READY_TIMEOUT,
+    };
+    lifecycle.reset_instance(&selected)
+}
+
+/// Whether `service` of `instance` runs on a shared server.
+pub fn is_switched_service(instance: &InstanceRecord, service: &str) -> bool {
+    instance
+        .shared
+        .iter()
+        .any(|shared| shared.service == service && shared.is_switched())
+}

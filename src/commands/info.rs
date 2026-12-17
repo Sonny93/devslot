@@ -16,7 +16,8 @@ use crate::global_config::GlobalConfig;
 use crate::project_config::ProjectConfig;
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
-    InfoPort, InfoReport, ListedTicket, REPORT_VERSION, RegisteredInfo, UnregisteredInfo,
+    InfoPort, InfoReport, InfoShared, ListedTicket, REPORT_VERSION, RegisteredInfo,
+    UnregisteredInfo,
 };
 use crate::services_state::ServicesState;
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
@@ -172,15 +173,34 @@ fn status_target(
 
 /// The port of `instance` in the shape both `ds info` and `ds ls` print.
 pub fn info_port(instance: &InstanceRecord, port: &EffectivePort) -> InfoPort {
+    let shared = shared_of(instance, &port.variable);
     InfoPort {
         variable: port.variable.clone(),
-        port: port.port,
+        port: shared
+            .as_ref()
+            .map_or(port.port, |(server_port, _)| *server_port),
         kind: port.detail.kind,
         service: port.detail.service.clone(),
         target: port.detail.target,
         url: url_of(instance, port),
         forced: port.is_forced,
+        shared: shared.map(|(_, shared)| shared),
     }
+}
+
+fn shared_of(instance: &InstanceRecord, variable: &str) -> Option<(u16, InfoShared)> {
+    let assignment = instance
+        .shared
+        .iter()
+        .filter(|shared| shared.is_switched() && shared.port_variable == variable)
+        .find_map(|shared| shared.assignment.as_ref())?;
+    Some((
+        assignment.port,
+        InfoShared {
+            server: assignment.server.clone(),
+            database: assignment.database.clone(),
+        },
+    ))
 }
 
 #[cfg(test)]

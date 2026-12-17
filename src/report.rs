@@ -59,6 +59,20 @@ pub struct InfoPort {
     /// slot range and may be shared with another instance. Absent otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub forced: bool,
+    /// Where the instance runs when this port is the one of a shared server:
+    /// `port` is then the port of the server. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared: Option<InfoShared>,
+}
+
+/// The shared server an instance runs on, and its database there. The name of
+/// the role is never part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InfoShared {
+    /// The name of the server, as `shared[].name` of `ds ls --json`.
+    pub server: String,
+    /// The database of the instance on that server.
+    pub database: String,
 }
 
 /// What `ds info` knows about a registered checkout.
@@ -151,11 +165,45 @@ pub struct UiReport {
     pub url: String,
 }
 
-/// A service shared between instances. v1 has none, so no value exists; a
-/// later version adds objects to the `shared` array, and a client ignores the
-/// keys it does not know.
+/// Whether the container of a shared server runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SharedState {
+    /// The container runs.
+    Running,
+    /// The container exists and is stopped.
+    Stopped,
+    /// There is no container: it was removed by hand.
+    Missing,
+}
+
+/// The port of a shared server on this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum SharedService {}
+pub struct SharedPort {
+    /// The port on `127.0.0.1`.
+    pub port: u16,
+    /// The container port behind it.
+    pub target: u16,
+}
+
+/// A server shared between instances, in `shared` of `ds ls --json`. A client
+/// ignores the keys it does not know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SharedService {
+    /// The name of the container.
+    pub name: String,
+    /// The exact image.
+    pub image: String,
+    /// What the server is: `postgres`.
+    pub family: &'static str,
+    /// `null` when Docker could not tell.
+    pub state: Option<SharedState>,
+    /// What the container uses, from its cgroup; `null` when it does not run
+    /// or the figure cannot be read.
+    pub memory_bytes: Option<u64>,
+    /// The ports the server listens on.
+    pub ports: Vec<SharedPort>,
+}
 
 /// The verbs and fields this `ds` offers to a client of `ds ls --json`: a
 /// client ignores the ones it does not know. `"app"`: the `app` field, and
@@ -165,10 +213,12 @@ pub enum SharedService {}
 /// `other_listeners` fields; `"ui"`: the `ui` field, and `ds ui`;
 /// `"services"`: the `services` field of each instance; `"kept"`: the root
 /// `kept_worktrees` key; `"activity"`: the `last_activity` field;
-/// `"describe"`: `ds describe`, and the `description` and `ticket` fields.
-pub const CAPABILITIES: [&str; 10] = [
+/// `"describe"`: `ds describe`, and the `description` and `ticket` fields;
+/// `"shared"`: the filled `shared` array, the `shared` key of the ports that
+/// run on a server of it, and `ds psql`.
+pub const CAPABILITIES: [&str; 11] = [
     "activity", "app", "describe", "instance", "kept", "logs", "restart", "services", "sessions",
-    "ui",
+    "shared", "ui",
 ];
 
 /// The ticket of a worktree, in the shape `ds ls --json` and `ds info --json`
@@ -407,7 +457,7 @@ pub struct ListReport {
     pub capabilities: Vec<&'static str>,
     /// The web interface of this machine.
     pub ui: UiReport,
-    /// Services shared between instances: always empty in v1.
+    /// The servers shared between instances.
     pub shared: Vec<SharedService>,
     /// The worktrees Claude Code asked to remove and that are still there.
     pub kept_worktrees: Vec<ListedKeptWorktree>,

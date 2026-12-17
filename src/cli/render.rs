@@ -443,6 +443,7 @@ mod tests {
                     target: None,
                     url: Some("http://localhost:20050".to_owned()),
                     forced: false,
+                    shared: None,
                 },
                 crate::report::InfoPort {
                     variable: "DB_PORT".to_owned(),
@@ -452,6 +453,7 @@ mod tests {
                     target: Some(5432),
                     url: None,
                     forced: false,
+                    shared: None,
                 },
             ],
             services: ServicesState::Running,

@@ -11,6 +11,7 @@ use crate::paths::DevslotPaths;
 use crate::project_config::{EnvSetting, LOCAL_CONFIG_FILE, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry, normalize_path};
 use crate::registry::store::RegistryStore;
+use crate::shared::environment::{is_printable, with_shared};
 
 /// The devslot files of this machine.
 #[derive(Debug, Clone)]
@@ -104,7 +105,7 @@ pub fn load_printable_environment(
     instance: &InstanceRecord,
 ) -> Result<InstanceEnvironment, ToolError> {
     build_for(checkout, instance, |setting| {
-        setting.file == LOCAL_CONFIG_FILE
+        setting.file == LOCAL_CONFIG_FILE || is_printable(setting)
     })
 }
 
@@ -116,7 +117,10 @@ fn build_for(
     let config = ProjectConfig::load(&checkout.root)?;
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
     let compose_files = compose_file_paths(&checkout.root, &selection);
-    let settings: Vec<EnvSetting> = config.env.into_iter().filter(keeps).collect();
+    let settings: Vec<EnvSetting> = with_shared(&config.env, instance)
+        .into_iter()
+        .filter(keeps)
+        .collect();
     Ok(build_environment(
         instance,
         compose_files.as_deref(),
@@ -145,7 +149,8 @@ pub fn load_instance_context(
     let config = ProjectConfig::load(&checkout.root)?;
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
     let compose_files = compose_file_paths(&checkout.root, &selection);
-    let environment = build_environment(instance, compose_files.as_deref(), &config.env)?;
+    let settings = with_shared(&config.env, instance);
+    let environment = build_environment(instance, compose_files.as_deref(), &settings)?;
     let target = ComposeTarget {
         project_name: instance.name.clone(),
         files: compose_files.clone().unwrap_or_default(),

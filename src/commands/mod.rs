@@ -22,6 +22,7 @@ pub mod reset;
 pub mod restart;
 pub mod rm;
 pub mod run;
+pub mod shared_step;
 pub mod ui;
 pub mod up;
 pub mod worktree_land;

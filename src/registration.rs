@@ -26,6 +26,7 @@ use crate::registry::record::{
 };
 use crate::registry::store::{LockedRegistry, RegistryStore};
 use crate::shared::candidate::SharedCandidate;
+use crate::shared::environment::with_shared;
 use crate::shared::merge::merge_uses;
 
 /// The longest a command under a deadline waits for the registry lock.
@@ -271,7 +272,7 @@ fn register_locked(
     }
     let existing = locked.registry().find(root).cloned();
     let record = match allocate(pending, locked.registry(), existing.as_ref()) {
-        Ok(record) => with_shared(
+        Ok(record) => with_shared_uses(
             with_services(
                 with_origin(
                     with_web_port(record, &pending.analysis.config),
@@ -345,7 +346,10 @@ fn with_services(
 
 /// Stores the services a shared server could replace, with the assignment each
 /// already had.
-fn with_shared(record: InstanceRecord, candidates: Option<&[SharedCandidate]>) -> InstanceRecord {
+fn with_shared_uses(
+    record: InstanceRecord,
+    candidates: Option<&[SharedCandidate]>,
+) -> InstanceRecord {
     InstanceRecord {
         shared: merge_uses(&record.shared, candidates),
         ..record
@@ -381,11 +385,12 @@ fn sync_env(pending: &Pending<'_>, record: &InstanceRecord) -> Result<Vec<String
     if !pending.is_writing {
         return Ok(stale_block_warning(checkout).into_iter().collect());
     }
+    let settings = with_shared(&pending.analysis.config.env, record);
     Ok(write_block(&BlockTarget {
         checkout,
         instance: record,
         selection: &pending.analysis.selection,
-        settings: &pending.analysis.config.env,
+        settings: &settings,
     })?)
 }
 

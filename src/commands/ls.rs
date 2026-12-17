@@ -30,10 +30,13 @@ use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
     AppField, CAPABILITIES, ListReport, ListedInstance, ListedKeptWorktree, ListedService,
-    ListedSession, ListedTicket, OtherListener, REPORT_VERSION, UiReport, UiState,
+    ListedSession, ListedTicket, OtherListener, REPORT_VERSION, SharedPort, SharedService,
+    SharedState, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
+use crate::shared::docker::{ContainerStatus, DockerCli, SharedDocker};
+use crate::shared::model::SharedServerRecord;
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
 use crate::ui_setting::DEFAULT_UI_PORT;
 use crate::ui_unit;
@@ -72,6 +75,10 @@ pub trait InstanceProbe {
     fn kept_worktrees(&self) -> Vec<KeptWorktree>;
     /// The `[tunneler] host` of the global configuration, when it is valid.
     fn tunneler_host(&self) -> Option<TunnelerHost>;
+    /// Whether the container of `server` runs, and the memory it uses.
+    fn shared_state(&self, _server: &SharedServerRecord) -> (Option<SharedState>, Option<u64>) {
+        (None, None)
+    }
 }
 
 struct SystemProbe {
@@ -120,6 +127,54 @@ impl InstanceProbe for SystemProbe {
     fn tunneler_host(&self) -> Option<TunnelerHost> {
         self.tunneler_host.clone()
     }
+
+    fn shared_state(&self, server: &SharedServerRecord) -> (Option<SharedState>, Option<u64>) {
+        let docker = DockerCli::from_environment();
+        match docker.status(&server.name) {
+            Ok(ContainerStatus::Running { .. }) => (
+                Some(SharedState::Running),
+                docker
+                    .container_id(&server.name)
+                    .and_then(|id| memory_of_container(&id)),
+            ),
+            Ok(ContainerStatus::Stopped { .. }) => (Some(SharedState::Stopped), None),
+            Ok(ContainerStatus::Missing) => (Some(SharedState::Missing), None),
+            Err(_) => (None, None),
+        }
+    }
+}
+
+const MEMORY_FILE_CANDIDATES: [&str; 2] = [
+    "/sys/fs/cgroup/system.slice/docker-{id}.scope/memory.current",
+    "/sys/fs/cgroup/docker/{id}/memory.current",
+];
+
+fn memory_of_container(id: &str) -> Option<u64> {
+    MEMORY_FILE_CANDIDATES.iter().find_map(|template| {
+        let text = std::fs::read_to_string(template.replace("{id}", id)).ok()?;
+        text.trim().parse().ok()
+    })
+}
+
+fn shared_report(registry: &Registry, probe: &dyn InstanceProbe) -> Vec<SharedService> {
+    registry
+        .shared_servers
+        .iter()
+        .map(|server| {
+            let (state, memory_bytes) = probe.shared_state(server);
+            SharedService {
+                name: server.name.clone(),
+                image: server.image.clone(),
+                family: server.family.word(),
+                state,
+                memory_bytes,
+                ports: vec![SharedPort {
+                    port: server.port,
+                    target: server.target,
+                }],
+            }
+        })
+        .collect()
 }
 
 /// Prints the instances of the machine.
@@ -217,7 +272,7 @@ pub fn list_report(
         version: REPORT_VERSION,
         capabilities: CAPABILITIES.to_vec(),
         ui: ui_report(&endpoint, found_units.extra.as_ref()),
-        shared: Vec::new(),
+        shared: shared_report(registry, probe),
         kept_worktrees: probe
             .kept_worktrees()
             .iter()
@@ -471,6 +526,76 @@ mod tests {
         fn records(&self) -> Vec<SessionRecord> {
             self.records.clone()
         }
+    }
+
+    #[test]
+    fn should_list_the_shared_server_and_mark_the_port_of_a_switched_instance() {
+        let mut registry = registry_of(vec![instance("app-main", 1, 20050)]);
+        registry
+            .shared_servers
+            .push(crate::shared::model::SharedServerRecord {
+                name: "devslot-postgres-18".to_owned(),
+                image: "postgres:18".to_owned(),
+                family: crate::shared::model::SharedFamily::Postgres,
+                port: 20001,
+                target: 5432,
+                volume: "devslot-postgres-18-data".to_owned(),
+            });
+        registry.instances[0].ports.push(AssignedPort {
+            variable: "DB_PORT".to_owned(),
+            port: 20051,
+            detail: PortDetail {
+                kind: PortKind::Service,
+                service: Some("postgres".to_owned()),
+                target: Some(5432),
+            },
+        });
+        registry.instances[0].shared = vec![crate::shared::model::SharedUse {
+            service: "postgres".to_owned(),
+            image: "postgres:18".to_owned(),
+            family: crate::shared::model::SharedFamily::Postgres,
+            port_variable: "DB_PORT".to_owned(),
+            scale_variable: "POSTGRES_SCALE".to_owned(),
+            user_variable: "DB_USER".to_owned(),
+            password_variable: "DB_PASSWORD".to_owned(),
+            database_variable: "DB_NAME".to_owned(),
+            is_active: true,
+            assignment: Some(crate::shared::model::SharedAssignment {
+                server: "devslot-postgres-18".to_owned(),
+                port: 20001,
+                database: "app_main".to_owned(),
+                role: "ds_app_main".to_owned(),
+                is_created: true,
+            }),
+        }];
+
+        let report = list_report(
+            &registry,
+            None,
+            &FakeProbe::default(),
+            &FakeUnits::default(),
+            &nothing_found,
+        );
+
+        let printed = serde_json::to_value(report).unwrap();
+        assert_eq!(
+            printed["shared"],
+            json!([{
+                "name": "devslot-postgres-18",
+                "image": "postgres:18",
+                "family": "postgres",
+                "state": null,
+                "memory_bytes": null,
+                "ports": [{"port": 20001, "target": 5432}]
+            }])
+        );
+        let port = &printed["instances"][0]["ports"][1];
+        assert_eq!(port["port"], json!(20001));
+        assert_eq!(
+            port["shared"],
+            json!({"server": "devslot-postgres-18", "database": "app_main"})
+        );
+        assert!(!printed.to_string().contains("ds_app_main"));
     }
 
     fn nothing_found(_: &[u16]) -> Survey {
@@ -886,7 +1011,7 @@ mod tests {
             printed["capabilities"],
             json!([
                 "activity", "app", "describe", "instance", "kept", "logs", "restart", "services",
-                "sessions", "ui"
+                "sessions", "shared", "ui"
             ])
         );
         assert_eq!(printed["kept_worktrees"], json!([]));

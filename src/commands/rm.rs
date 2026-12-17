@@ -13,6 +13,7 @@ use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::machine::{Machine, locate_checkout};
 use crate::commands::registering::LOCK_TIMEOUT;
+use crate::commands::shared_step::release_shared;
 use crate::compose::runner::{ComposeRunner, DockerRunner, delete_project_data};
 use crate::ensure_cache::remove_checkout_entries;
 use crate::env_sync::EnvSyncError;
@@ -66,6 +67,9 @@ fn remove_registered(
     if !delete_data(&DockerRunner::from_environment(), &instance.name)? {
         return Ok(exit_code::ERROR);
     }
+    if !release_shared_data(machine, instance) {
+        return Ok(exit_code::ERROR);
+    }
     let code = finish_registered(checkout, machine, instance);
     stop_app_started_again(&units, &instance.name);
     Ok(code)
@@ -99,6 +103,19 @@ fn delete_data(runner: &dyn ComposeRunner, name: &str) -> Result<bool, ToolError
         "ds: error: the data of {name} was not fully deleted; nothing else was changed, run ds rm again"
     );
     Ok(checked_step(delete_project_data(runner, name), &message)?.is_some())
+}
+
+fn release_shared_data(machine: &Machine, instance: &InstanceRecord) -> bool {
+    match release_shared(machine, instance) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!(
+                "ds: error: the database of {} on a shared server was not dropped ({error}); nothing else was changed, run ds rm again",
+                instance.name
+            );
+            false
+        }
+    }
 }
 
 fn finish_registered(checkout: &Checkout, machine: &Machine, instance: &InstanceRecord) -> u8 {

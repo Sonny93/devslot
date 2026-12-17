@@ -20,6 +20,7 @@ use crate::commands::machine::{
     InstanceContext, Machine, Target, load_instance_context, resolve_target,
 };
 use crate::commands::registering::{announce, register_checkout, registration_or_exit_code};
+use crate::commands::shared_step::prepare_shared;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
 use crate::effective_port::effective_ports;
 use crate::error::ToolError;
@@ -92,19 +93,17 @@ pub fn up_checkout(
         };
     announce(&registration, style);
     session_leases::record_current_session(machine.paths.state_directory(), checkout);
-    let context = load_instance_context(checkout, &registration.instance)?;
+    let instance = prepare_shared(checkout, &machine, &global, registration.instance.clone())?;
+    let context = load_instance_context(checkout, &instance)?;
     let manager = SystemdUserManager::new();
     let wants_app = runs_app(&context, arguments);
     if wants_app && !manager.is_reachable() {
         eprintln!("{NO_SERVICE_MANAGER_MESSAGE}");
         return Ok(exit_code::NO_SERVICE_MANAGER);
     }
-    let is_app_running = wants_app
-        && manager
-            .state(&unit_name(&registration.instance.name))?
-            .is_running();
+    let is_app_running = wants_app && manager.state(&unit_name(&instance.name))?.is_running();
     let plan = UpPlan {
-        instance: &registration.instance,
+        instance: &instance,
         target: &context.target,
         has_compose_file: context.has_compose_file,
         runs_app: wants_app && !is_app_running,
@@ -118,14 +117,14 @@ pub fn up_checkout(
         return Ok(exit_code::ERROR);
     }
     if !wants_app {
-        report_services(&registration.instance, outcome);
+        report_services(&instance, outcome);
         return Ok(exit_code::SUCCESS);
     }
     start_app(
         &manager,
         &AppSetup {
             checkout_root: &checkout.root,
-            instance: &registration.instance,
+            instance: &instance,
             context: &context,
             global: &global,
             state_directory: machine.paths.state_directory(),

@@ -37,6 +37,7 @@ use crate::registration::{
 use crate::registry::RegistryError;
 use crate::registry::record::InstanceRecord;
 use crate::registry::store::RegistryStore;
+use crate::shared::environment::with_shared;
 use crate::worktree_guard::is_local_switch_effective;
 
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60);
@@ -553,11 +554,12 @@ pub fn is_env_current(
     config: &ProjectConfig,
 ) -> Result<bool, ToolError> {
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
+    let settings = with_shared(&config.env, instance);
     let target = BlockTarget {
         checkout,
         instance,
         selection: &selection,
-        settings: &config.env,
+        settings: &settings,
     };
     let current = match read_env(&checkout.root) {
         Ok(EnvContent::Text(text)) => Some(text),
@@ -586,11 +588,12 @@ pub fn write_if_registered(write: &EnsureWrite<'_>) -> Result<EnsureOutcome, Too
             return Ok(EnsureOutcome::Nothing);
         }
         let selection = select_dev_compose(root, config.compose_file.as_deref());
+        let settings = with_shared(&config.env, &instance);
         let lines = write_block(&BlockTarget {
             checkout,
             instance: &instance,
             selection: &selection,
-            settings: &config.env,
+            settings: &settings,
         })?;
         Ok(if lines.is_empty() {
             EnsureOutcome::Nothing

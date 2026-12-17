@@ -7,10 +7,12 @@ use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::isolation_gate::is_model_isolated;
 use crate::commands::machine::{Machine, load_instance_context, locate_checkout};
+use crate::commands::shared_step::{is_switched_service, reset_shared};
 use crate::compose::model::ComposeConfig;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner, delete_project_data};
 use crate::docker::DockerCompose;
 use crate::error::ToolError;
+use crate::registry::record::InstanceRecord;
 use crate::reset_plan::{ServiceReset, plan_service_reset};
 use crate::session_leases;
 
@@ -34,8 +36,36 @@ pub fn run_reset(service: Option<&str>) -> Result<u8, ToolError> {
     );
     let runner = DockerRunner::from_environment();
     match service {
-        None => reset_everything(&runner, &context.target, context.has_compose_file),
+        None => {
+            let code = reset_everything(&runner, &context.target, context.has_compose_file)?;
+            if code != exit_code::SUCCESS {
+                return Ok(code);
+            }
+            reset_shared_databases(&machine, instance, None)
+        }
+        Some(name) if is_switched_service(instance, name) => {
+            reset_shared_databases(&machine, instance, Some(name))
+        }
         Some(service) => reset_one_service(&runner, &checkout, &context.target, service),
+    }
+}
+
+fn reset_shared_databases(
+    machine: &Machine,
+    instance: &InstanceRecord,
+    service: Option<&str>,
+) -> Result<u8, ToolError> {
+    match reset_shared(machine, instance, service) {
+        Ok(count) => {
+            if count > 0 {
+                eprintln!("ds: the database on the shared server is empty again");
+            }
+            Ok(exit_code::SUCCESS)
+        }
+        Err(error) => {
+            eprintln!("ds: error: the database on the shared server was not reset ({error})");
+            Ok(exit_code::ERROR)
+        }
     }
 }
 

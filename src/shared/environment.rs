@@ -1,0 +1,167 @@
+//! The variables an instance gets once it runs on a shared server.
+
+use crate::paths::DevslotPaths;
+use crate::project_config::EnvSetting;
+use crate::registry::record::InstanceRecord;
+
+use super::model::SharedUse;
+use super::secrets::SecretStore;
+
+/// The source of the variables that are safe to print.
+pub const SHARED_FILE: &str = "shared server";
+/// The source of the credentials, which `ds env` and `ds info` never print.
+pub const SHARED_SECRET_FILE: &str = "shared server credentials";
+/// The value of the scale variable: the compose service stays off.
+pub const SCALE_OFF: &str = "0";
+
+/// The settings a switched use adds: the server port and the scale variable,
+/// then the user, the password and the database. A use whose password is
+/// missing adds nothing, so the app never runs half switched.
+pub fn settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSetting> {
+    let Some(assignment) = shared.assignment.as_ref().filter(|_| shared.is_switched()) else {
+        return Vec::new();
+    };
+    let Ok(Some(password)) = secrets.role_password(&assignment.role) else {
+        return Vec::new();
+    };
+    let setting = |key: &str, value: String, file| EnvSetting {
+        key: key.to_owned(),
+        value,
+        file,
+    };
+    vec![
+        setting(
+            &shared.port_variable,
+            assignment.port.to_string(),
+            SHARED_FILE,
+        ),
+        setting(&shared.scale_variable, SCALE_OFF.to_owned(), SHARED_FILE),
+        setting(
+            &shared.user_variable,
+            assignment.role.clone(),
+            SHARED_SECRET_FILE,
+        ),
+        setting(&shared.password_variable, password, SHARED_SECRET_FILE),
+        setting(
+            &shared.database_variable,
+            assignment.database.clone(),
+            SHARED_FILE,
+        ),
+    ]
+}
+
+/// The settings of every switched use of `instance`.
+pub fn settings_of(instance: &InstanceRecord, secrets: &SecretStore) -> Vec<EnvSetting> {
+    instance
+        .shared
+        .iter()
+        .flat_map(|shared| settings_of_use(shared, secrets))
+        .collect()
+}
+
+/// `base` followed by the settings of the shared uses of `instance`, read
+/// with the secrets folder of this process. An instance without a shared use
+/// costs nothing.
+pub fn with_shared(base: &[EnvSetting], instance: &InstanceRecord) -> Vec<EnvSetting> {
+    let mut settings = base.to_vec();
+    if instance.shared.is_empty() {
+        return settings;
+    }
+    if let Ok(paths) = DevslotPaths::from_process() {
+        let secrets = SecretStore::in_state(paths.state_directory());
+        settings.extend(settings_of(instance, &secrets));
+    }
+    settings
+}
+
+/// Whether a setting may be printed by `ds env` and `ds info`.
+pub fn is_printable(setting: &EnvSetting) -> bool {
+    setting.file == SHARED_FILE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::model::{SharedAssignment, SharedFamily};
+
+    fn switched(is_created: bool) -> SharedUse {
+        SharedUse {
+            service: "postgres".to_owned(),
+            image: "postgres:18".to_owned(),
+            family: SharedFamily::Postgres,
+            port_variable: "DB_PORT".to_owned(),
+            scale_variable: "POSTGRES_SCALE".to_owned(),
+            user_variable: "DB_USER".to_owned(),
+            password_variable: "DB_PASSWORD".to_owned(),
+            database_variable: "DB_NAME".to_owned(),
+            is_active: true,
+            assignment: Some(SharedAssignment {
+                server: "devslot-postgres-18".to_owned(),
+                port: 20001,
+                database: "app".to_owned(),
+                role: "ds_app".to_owned(),
+                is_created,
+            }),
+        }
+    }
+
+    fn store() -> (tempfile::TempDir, SecretStore) {
+        let directory = tempfile::tempdir().unwrap();
+        let secrets = SecretStore::in_state(directory.path());
+        (directory, secrets)
+    }
+
+    #[test]
+    fn should_give_the_five_variables_when_the_database_exists() {
+        let (_directory, secrets) = store();
+        secrets.ensure_role_password("ds_app").unwrap();
+
+        let settings = settings_of_use(&switched(true), &secrets);
+
+        let keys: Vec<&str> = settings
+            .iter()
+            .map(|setting| setting.key.as_str())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "DB_PORT",
+                "POSTGRES_SCALE",
+                "DB_USER",
+                "DB_PASSWORD",
+                "DB_NAME"
+            ]
+        );
+        assert_eq!(settings[0].value, "20001");
+        assert_eq!(settings[1].value, "0");
+    }
+
+    #[test]
+    fn should_give_nothing_when_the_database_is_not_created() {
+        let (_directory, secrets) = store();
+        secrets.ensure_role_password("ds_app").unwrap();
+
+        assert!(settings_of_use(&switched(false), &secrets).is_empty());
+    }
+
+    #[test]
+    fn should_give_nothing_when_the_password_is_missing() {
+        let (_directory, secrets) = store();
+
+        assert!(settings_of_use(&switched(true), &secrets).is_empty());
+    }
+
+    #[test]
+    fn should_keep_the_credentials_out_of_the_printable_settings() {
+        let (_directory, secrets) = store();
+        secrets.ensure_role_password("ds_app").unwrap();
+
+        let printable: Vec<String> = settings_of_use(&switched(true), &secrets)
+            .into_iter()
+            .filter(is_printable)
+            .map(|setting| setting.key)
+            .collect();
+
+        assert_eq!(printable, ["DB_PORT", "POSTGRES_SCALE", "DB_NAME"]);
+    }
+}

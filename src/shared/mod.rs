@@ -4,9 +4,11 @@
 
 pub mod candidate;
 pub mod docker;
+pub mod environment;
 pub mod error;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod lifecycle;
 pub mod merge;
 pub mod model;
 pub mod names;

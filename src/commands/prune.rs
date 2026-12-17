@@ -14,6 +14,7 @@ use crate::cli::confirm::{ConfirmationPolicy, exit_code_unless_confirmed};
 use crate::cli::exit_code;
 use crate::commands::machine::Machine;
 use crate::commands::registering::LOCK_TIMEOUT;
+use crate::commands::shared_step::release_shared;
 use crate::compose::runner::{ComposeRunner, DockerRunner, delete_project_data};
 use crate::ensure_cache::{remove_checkout_entries, sweep_stale};
 use crate::error::ToolError;
@@ -87,6 +88,7 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
                 .is_ok_and(|registry| is_still_prunable(&registry, instance))
         },
     );
+    let cleanup = release_shared_data(&machine, cleanup, &gone_instances);
     let still_orphans = machine
         .store
         .read()
@@ -229,6 +231,30 @@ pub fn clean_instances(
                 );
                 cleanup.failures += 1;
             }
+        }
+    }
+    cleanup
+}
+
+/// Drops the databases of the cleaned instances on the shared servers; an
+/// instance whose database could not be dropped stays in the registry.
+fn release_shared_data(
+    machine: &Machine,
+    mut cleanup: Cleanup,
+    instances: &[InstanceRecord],
+) -> Cleanup {
+    let cleaned = cleanup.cleaned.clone();
+    for instance in instances
+        .iter()
+        .filter(|instance| cleaned.contains(&instance.path))
+    {
+        if let Err(error) = release_shared(machine, instance) {
+            eprintln!(
+                "ds: warning: could not drop the database of {} on a shared server ({error}); it stays in the registry",
+                instance.name
+            );
+            cleanup.cleaned.retain(|path| path != &instance.path);
+            cleanup.failures += 1;
         }
     }
     cleanup

@@ -15,6 +15,7 @@ use crate::global_config::GlobalConfigError;
 use crate::paths::PathsError;
 use crate::project_config::ConfigError;
 use crate::registry::RegistryError;
+use crate::shared::error::SharedError;
 use crate::worktree_guard::GuardError;
 use crate::worktree_lock::WorktreeLockError;
 use crate::worktree_require_override::OverrideError;
@@ -75,6 +76,9 @@ pub enum ToolError {
         /// The underlying error.
         source: io::Error,
     },
+    /// A shared server cannot be prepared.
+    #[error(transparent)]
+    Shared(#[from] SharedError),
     /// The time budget of the command ran out.
     #[error(transparent)]
     Budget(#[from] BudgetExhausted),

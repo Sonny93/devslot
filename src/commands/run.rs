@@ -7,6 +7,7 @@ use crate::cli::style::{ColorChoice, Style};
 use crate::commands::launch::{exec_command, warn_about_replacements};
 use crate::commands::machine::{Machine, load_environment, locate_checkout};
 use crate::commands::registering::{announce, register_checkout, registration_or_exit_code};
+use crate::commands::shared_step::prepare_shared;
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::registration::Intent;
@@ -29,7 +30,8 @@ pub fn run_command(command: &[OsString], color: ColorChoice) -> Result<u8, ToolE
         };
     announce(&registration, style);
     session_leases::record_current_session(machine.paths.state_directory(), &checkout);
-    let environment = load_environment(&checkout, &registration.instance)?;
+    let instance = prepare_shared(&checkout, &machine, &global, registration.instance.clone())?;
+    let environment = load_environment(&checkout, &instance)?;
     warn_about_replacements(&environment);
     Ok(exec_command(command, &environment))
 }
