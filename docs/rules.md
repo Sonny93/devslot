@@ -32,6 +32,14 @@
 - No app outlives its registry entry: `ds rm`, `ds prune` and a worktree removal stop the unit before they forget the instance, and keep the entry when they cannot.
 - A repo works the same with or without devslot: the `run` key is a plain shell command that runs by hand too.
 
+## Removing a worktree by instance name
+
+- A removal asked by instance name or with `--json` is never forced: any blocker refuses it, checked again after the processes are stopped. `--force` stays with a person in a terminal.
+- The preview lists everything the removal would lose; a count git could not make is the blocker `unexamined`, never zero, and a worktree with a blocker is not removable.
+- A removal that gets a digest with `--expect` refuses (`changed`) when the folder was replaced or the removal would do something else than the preview said.
+- Removing an instance leaves its neighbours alone: another instance of the same project keeps its worktree, its data and its registry entry.
+- The hook still refuses `ds worktree rm` (with or without `--instance`) to agents.
+
 ## The web interface
 
 - The server starts only with `ds ui start` (never at boot, never from a hook) and stops with `ds ui stop`, which exits 0 when nothing runs. It runs in the user unit `devslot-ui.service` (`devslot-ui-<8 hex digits of the state folder hash>.service` when the state folder is not the default one), outside `devslot.slice`.

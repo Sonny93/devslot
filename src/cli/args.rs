@@ -217,16 +217,40 @@ pub struct WorktreeLandArguments {
 
 /// The arguments of `ds worktree rm`.
 #[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct WorktreeRmArguments {
     /// A worktree name of this repository, or a path (it holds `/` or starts with `.`)
-    #[arg(value_name = "NAME_OR_PATH")]
-    pub target: String,
+    #[arg(value_name = "NAME_OR_PATH", required_unless_present = "instance")]
+    pub target: Option<String>,
+    /// The instance whose worktree to remove, by name (see ds ls), from any folder; never forced
+    #[arg(long, value_name = "NAME", value_parser = parse_instance_name, conflicts_with_all = ["target", "force"])]
+    pub instance: Option<String>,
     /// Do not ask for confirmation
     #[arg(long)]
     pub yes: bool,
     /// Remove the worktree even with uncommitted changes, commits found nowhere else, or processes of another session or program running in it
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["json", "dry_run"])]
     pub force: bool,
+    /// Show what would be lost and change nothing
+    #[arg(long, conflicts_with = "expect")]
+    pub dry_run: bool,
+    /// Write one JSON object on stdout (the human text goes to stderr); needs --yes or --dry-run, and is never forced
+    #[arg(long)]
+    pub json: bool,
+    /// Refuse unless the preview still has this digest (the `digest` of --dry-run --json)
+    #[arg(long, value_name = "DIGEST", requires = "json", value_parser = parse_digest)]
+    pub expect: Option<String>,
+}
+
+const DIGEST_LENGTH: usize = 16;
+
+fn parse_digest(value: &str) -> Result<String, String> {
+    if value.len() == DIGEST_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Ok(value.to_ascii_lowercase());
+    }
+    Err(format!(
+        "a digest is {DIGEST_LENGTH} hexadecimal characters, as printed by --dry-run --json"
+    ))
 }
 
 /// The arguments of `ds hook`.
@@ -570,7 +594,7 @@ mod tests {
         else {
             panic!("expected worktree rm");
         };
-        assert_eq!(arguments.target, "feat");
+        assert_eq!(arguments.target.as_deref(), Some("feat"));
         assert!(arguments.yes);
         assert!(arguments.force);
     }

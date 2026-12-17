@@ -644,6 +644,8 @@ fn should_deny_the_command_when_it_runs_ds_rm_ds_prune_ds_worktree_rm_or_a_hook(
         "ds run -- ds rm --yes",
         "timeout 5 ds prune",
         "ds worktree rm feature-x --yes",
+        "ds worktree rm --dry-run --json feature-x",
+        "ds worktree rm --instance app-3f2a --yes --json",
         "ds hook worktree-remove",
         "ds up --instance app-3f2a",
         "ds down --instance=app-3f2a",

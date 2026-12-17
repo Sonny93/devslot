@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::hook::worktree_create::{target_path, validate_name};
-use super::machine::{Machine, locate_checkout};
+use super::machine::{Machine, find_instance_by_name, locate_checkout};
 use super::worktree_removal::{
     PreparedRemoval, RemovalFailure, UnsavedWork, count_unsaved_work,
     describe_unsaved_work_needing, describe_use_needing, ensure_listed_and_unlocked,
     live_other_sessions, prepare_removal, remove_from_terminal,
 };
+use super::worktree_rm_json::run_worktree_rm_json;
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeRmArguments;
 use crate::cli::confirm::{ConfirmationPolicy, can_ask, exit_code_unless_confirmed};
@@ -44,15 +45,15 @@ const IGNORED_FILES_WARNING: &str =
     "ignored files (.env, local databases, uploads) are deleted too";
 
 /// Where the argument pointed, or why it pointed nowhere.
-enum Resolution {
+pub(super) enum Resolution {
     Found(Target),
     Refused(u8),
 }
 
 #[derive(Clone)]
-struct Target {
-    path: PathBuf,
-    repository_main_root: Option<PathBuf>,
+pub(super) struct Target {
+    pub path: PathBuf,
+    pub repository_main_root: Option<PathBuf>,
 }
 
 /// What `ds worktree rm` shows before it acts.
@@ -79,11 +80,17 @@ struct Previewed {
 
 /// Resolves the argument, shows the preview, asks, then removes the worktree.
 pub fn run_worktree_rm(arguments: &WorktreeRmArguments) -> Result<u8, ToolError> {
-    let target = match resolve_target(&arguments.target)? {
+    if let Some(code) = refuse_unusable_json(arguments) {
+        return Ok(code);
+    }
+    let target = match resolve_argument(arguments)? {
         Resolution::Found(target) => target,
         Resolution::Refused(code) => return Ok(code),
     };
     let paths = DevslotPaths::from_process()?;
+    if arguments.json {
+        return run_worktree_rm_json(arguments, &target, paths.state_directory());
+    }
     let prepared = match prepare_checked(target.clone()) {
         Ok(prepared) => prepared,
         Err(failure) => return Ok(refuse(&failure)),
@@ -104,6 +111,9 @@ pub fn run_worktree_rm(arguments: &WorktreeRmArguments) -> Result<u8, ToolError>
     let kept = kept_worktrees::read(&previewed.state_directory, &previewed.key);
     let preview = build_preview(&prepared, &previewed, kept)?;
     write_stdout(&render_preview(&preview))?;
+    if arguments.dry_run {
+        return Ok(exit_code::SUCCESS);
+    }
     let options = options_to_pass(arguments.yes, can_ask());
     if let Some(code) = refusal_without_force(&preview, arguments.force, options) {
         return Ok(code);
@@ -116,7 +126,19 @@ pub fn run_worktree_rm(arguments: &WorktreeRmArguments) -> Result<u8, ToolError>
     remove_under_lock(&previewed, &preview, arguments.force)
 }
 
-fn identity_of(path: &Path) -> Result<WorktreeIdentity, CheckoutError> {
+/// `--json` never asks a question: it needs `--yes` to remove or `--dry-run`
+/// to look.
+fn refuse_unusable_json(arguments: &WorktreeRmArguments) -> Option<u8> {
+    if !arguments.json || arguments.yes || arguments.dry_run {
+        return None;
+    }
+    eprintln!(
+        "ds: error: --json never asks a question: pass --dry-run to preview or --yes to remove"
+    );
+    Some(exit_code::USAGE)
+}
+
+pub(super) fn identity_of(path: &Path) -> Result<WorktreeIdentity, CheckoutError> {
     WorktreeIdentity::of(path).map_err(|source| CheckoutError::Resolve {
         path: path.to_path_buf(),
         source,
@@ -166,7 +188,10 @@ fn prepare_unchanged(previewed: &Previewed) -> Result<PreparedRemoval, RemovalFa
 }
 
 /// Fails unless the folder at `path` is the one that was shown.
-fn ensure_unchanged(path: &Path, previewed: &WorktreeIdentity) -> Result<(), RemovalFailure> {
+pub(super) fn ensure_unchanged(
+    path: &Path,
+    previewed: &WorktreeIdentity,
+) -> Result<(), RemovalFailure> {
     let is_unchanged =
         WorktreeIdentity::of(path).is_ok_and(|current| current.is_same_folder_as(previewed));
     if is_unchanged {
@@ -175,19 +200,19 @@ fn ensure_unchanged(path: &Path, previewed: &WorktreeIdentity) -> Result<(), Rem
     Err(RemovalFailure::ChangedSincePreview(path.to_path_buf()))
 }
 
-fn refuse(failure: &RemovalFailure) -> u8 {
+pub(super) fn refuse(failure: &RemovalFailure) -> u8 {
     failure.announce();
     failure.exit_code()
 }
 
-fn prepare_checked(target: Target) -> Result<PreparedRemoval, RemovalFailure> {
+pub(super) fn prepare_checked(target: Target) -> Result<PreparedRemoval, RemovalFailure> {
     let prepared = prepare_removal(target.path)?;
     ensure_belongs_to(&prepared, target.repository_main_root.as_deref())?;
     ensure_listed_and_unlocked(&prepared.removal)?;
     Ok(prepared)
 }
 
-fn ensure_belongs_to(
+pub(super) fn ensure_belongs_to(
     prepared: &PreparedRemoval,
     repository_main_root: Option<&Path>,
 ) -> Result<(), RemovalFailure> {
@@ -200,6 +225,24 @@ fn ensure_belongs_to(
     Err(RemovalFailure::NotLinkedWorktree(
         prepared.removal.path.clone(),
     ))
+}
+
+fn resolve_argument(arguments: &WorktreeRmArguments) -> Result<Resolution, ToolError> {
+    if let Some(name) = &arguments.instance {
+        return resolve_instance(name);
+    }
+    let argument = arguments.target.as_deref().unwrap_or_default();
+    resolve_target(argument)
+}
+
+/// The worktree of the registered instance `name`, from any folder.
+fn resolve_instance(name: &str) -> Result<Resolution, ToolError> {
+    let machine = Machine::from_process()?;
+    let registry = machine.store.read()?;
+    match find_instance_by_name(&registry, name) {
+        Ok(record) => resolve_path(&record.path, None),
+        Err(code) => Ok(Resolution::Refused(code)),
+    }
 }
 
 fn resolve_target(argument: &str) -> Result<Resolution, ToolError> {

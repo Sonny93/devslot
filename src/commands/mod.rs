@@ -26,3 +26,5 @@ pub mod up;
 pub mod worktree_land;
 pub mod worktree_removal;
 pub mod worktree_rm;
+mod worktree_rm_json;
+mod worktree_rm_report;

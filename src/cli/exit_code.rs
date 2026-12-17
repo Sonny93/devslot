@@ -343,6 +343,10 @@ pub fn describe_worktree_rm_exit_codes() -> String {
             TOOL_FAILURE,
             "the tool itself failed (git unavailable, unreadable registry), or invalid usage or name",
         ),
+        (
+            UNKNOWN_INSTANCE,
+            "no registered instance has the name given to --instance",
+        ),
     ])
 }
 

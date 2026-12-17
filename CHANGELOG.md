@@ -14,6 +14,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 - `--instance <name>` on `ds up`, `ds down`, `ds restart` and `ds logs`: act on a registered instance from any folder, for remote clients. Exit 4 for an unknown name, 5 for a port used by another program. The hook refuses `--instance` from agents; `ds ls --json` lists `"instance"` in `capabilities`.
 
+- `ds worktree rm --instance <name>` removes the worktree of a registered instance from any folder, never forced. `--dry-run` shows what would be lost, and `--json` (with `--dry-run` or `--yes`) writes the preview or the outcome as one JSON object, with the blockers named by the same codes as `ds ls --json`. `--expect <digest>` refuses when the worktree is not the one that was previewed. Exit 4 for an unknown instance.
+
 - `ds ui start`, `ds ui stop` and `ds ui status`: a local web interface server, started on demand in its own systemd user unit and listening on `127.0.0.1` only (port 19999, `[ui] port` in the global config). It runs a fixed set of `ds` commands through a small API and serves a page shell. `ds ls --json` gains a `ui` key and the `"ui"` capability; `ds doctor` checks `[ui] port`. The hook keeps agents away from it.
 
 ### Changed

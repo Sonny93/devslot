@@ -728,7 +728,8 @@ fn locate_removal(path: PathBuf) -> Result<Removal, RemovalFailure> {
     })
 }
 
-fn known_instance(path: &Path) -> Option<RegisteredInstance> {
+/// The registry entry of the worktree at `path`, when there is one.
+pub fn known_instance(path: &Path) -> Option<RegisteredInstance> {
     match find_instance(path) {
         Ok(found) => found,
         Err(error) => {

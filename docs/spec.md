@@ -319,6 +319,34 @@ port = 19999                   # port of the web interface server (127.0.0.1), o
 
 `ds info --json` of a registered checkout has `version`, `registered: true`, `name`, `project` and `worktree` (as in `ds ls --json`), `path`, `slot`, `host`, `app_url` (`http://<host>:<port>` when `[web] port` names a managed web port, `null` otherwise), `range` (`[first, last]`), `compose_file`, `compose_file_origin`, `ports` (same shape as above, with the same `url` rule for the ports of a known web image), `services` (`running`, `stopped`, `none` or `unknown`) and, only when `[tunneler] host` is valid in the global config, `tunneler` (`{"command": "tunneler devslot <host> <instance>", "url": "tunneler://ds/<host>/<hash>"}`; `url` is `tunneler://devslot/<host>/<instance>`, both segments percent-encoded, when the hash is not unique in the registry or the name has none, see [Configuration](configuration.md#open-an-instance-from-your-computer-tunneler)). `ds ls --json` carries the same `tunneler` object per instance. An unregistered checkout gives `version`, `registered: false`, `path` and `opted_out`.
 
+`ds worktree rm --json` (version 1) writes one object. The preview (`--dry-run`, exit 0 even when nothing can be removed):
+
+```json
+{
+  "version": 1,
+  "path": "/home/me/dev/.worktrees/my-links/feat-auth",
+  "instance": "my-links-feat-auth-3f2a",
+  "branch": { "name": "feat-auth", "will_be_deleted": false },
+  "removable": false,
+  "blockers": [
+    { "code": "uncommitted_changes", "count": 3 },
+    { "code": "unreachable_commits", "count": 1 },
+    { "code": "session", "id": "0b6c1a52", "title": "Refonte de l'auth" },
+    { "code": "process", "pid": 4242, "comm": "nvim" },
+    { "code": "locked" },
+    { "code": "main_checkout" }
+  ],
+  "digest": "9f2c4a1b7e3d0c55",
+  "will_stop": [{ "pid": 4100, "comm": "node" }],
+  "left_running": [],
+  "deletes_ignored_files": true,
+  "shared_databases": [{ "server": "devslot-postgres-18", "database": "my_links_feat_auth_3f2a" }],
+  "kept": { "code": "unsaved_work", "date": "2026-12-16" }
+}
+```
+
+`removable` is `true` exactly when `blockers` is empty. The `code` of a blocker is a word of the `kept_worktrees` vocabulary of `ds ls --json`; the blockers come in the order above, `unexamined` last (a count git could not make, or that ran out of its budget: never read as zero). `instance` and `kept` are `null` when there is none, `branch` is `null` on a detached `HEAD`, and `session` has `null` for an `id` or `title` devslot does not know. `digest` is 16 hexadecimal characters computed from the identity of the folder (path, inode, git folder), the branch and its fate, `will_stop` and `shared_databases`; `--expect <digest>` refuses with `changed` when it differs. `shared_databases` is always empty in v1. With `--yes`, the worktree is examined again, and the result is one of: `{"version":1,"outcome":"removed","path":"...","branch":"deleted"|"kept","warnings":[]}` (exit 0); `{"version":1,"outcome":"refused","code":"...","message":"...","blockers":[...]}` (exit 1; `code` is the first blocker, or `changed`, `busy`, `git_failed`, `app_not_stopped`); `{"version":1,"outcome":"failed","message":"..."}` (exit 2). `branch` in a removal says what the preview announced, and the warnings of the removal go to stderr (`warnings` stays empty in v1). An argument that points nowhere (unknown instance, missing path) exits 4 or 1 with its message on stderr and nothing on stdout.
+
 `ds doctor --json` has `version`, `checkout`, `compose_file`, `ports` (`var`, `kind`, `default`, `source`, `file`, `service`, `target`), `findings` (`level`, `check`, `file`, `service`, `key`, `message`) and `summary` (`errors`, `warnings`).
 
 ## Tech stack

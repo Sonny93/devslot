@@ -459,3 +459,283 @@ fn should_stop_the_processes_of_the_instance_and_leave_the_other_ones_running() 
             .contains(&format!("processes to stop:    {} (sleep)", owned.id()))
     );
 }
+
+fn json_of(run: &Run) -> serde_json::Value {
+    serde_json::from_str(&run.stdout)
+        .unwrap_or_else(|error| panic!("stdout is not one JSON object ({error}): {:?}", run.stdout))
+}
+
+fn preview_of(sandbox: &Sandbox, name: &str) -> serde_json::Value {
+    let run = sandbox.remove(&[name, "--dry-run", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    json_of(&run)
+}
+
+#[test]
+fn should_preview_a_clean_worktree_as_removable_and_change_nothing() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let name = sandbox.instance_name_of(&path);
+    sandbox.main.machine().clear_docker_log();
+
+    let preview = preview_of(&sandbox, "feature-x");
+
+    assert_eq!(preview["version"], 1);
+    assert_eq!(preview["path"], path.to_str().unwrap());
+    assert_eq!(preview["instance"], name);
+    assert_eq!(
+        preview["branch"],
+        json!({"name": "feature-x", "will_be_deleted": true})
+    );
+    assert_eq!(preview["removable"], true);
+    assert_eq!(preview["blockers"], json!([]));
+    assert_eq!(preview["deletes_ignored_files"], true);
+    assert_eq!(preview["shared_databases"], json!([]));
+    assert_eq!(preview["digest"].as_str().unwrap().len(), 16);
+    assert!(path.exists());
+    assert_eq!(sandbox.main.machine().docker_log(), Vec::<String>::new());
+    assert_eq!(sandbox.main.machine().instance_names().len(), 1);
+}
+
+#[test]
+fn should_preview_uncommitted_changes_and_lost_commits_as_blockers_with_exit_0() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    git_output(&path, &["switch", "-q", "--detach"]);
+    commit_in(&path);
+    std::fs::write(path.join("notes.txt"), "work in progress").unwrap();
+
+    let preview = preview_of(&sandbox, "feature-x");
+
+    assert_eq!(preview["removable"], false);
+    assert_eq!(preview["branch"], serde_json::Value::Null);
+    assert_eq!(
+        preview["blockers"],
+        json!([
+            {"code": "uncommitted_changes", "count": 1},
+            {"code": "unreachable_commits", "count": 1},
+        ])
+    );
+}
+
+#[test]
+fn should_preview_a_program_in_use_as_a_process_blocker() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let mut bystander = spawn_sleeper(&path, None);
+
+    let preview = preview_of(&sandbox, "feature-x");
+
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    assert_eq!(preview["removable"], false);
+    assert_eq!(
+        preview["blockers"],
+        json!([{"code": "process", "pid": bystander.id(), "comm": "sleep"}])
+    );
+}
+
+#[test]
+fn should_preview_a_locked_worktree_and_the_main_checkout_as_blockers() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    sandbox
+        .main
+        .git(&["worktree", "lock", path.to_str().unwrap()]);
+
+    let locked = preview_of(&sandbox, "feature-x");
+    let main_run = sandbox.remove(&[sandbox.main_path().to_str().unwrap(), "--dry-run", "--json"]);
+
+    assert_eq!(locked["blockers"], json!([{"code": "locked"}]));
+    assert_eq!(main_run.status, 0, "{}", main_run.stderr);
+    assert_eq!(
+        json_of(&main_run)["blockers"],
+        json!([{"code": "main_checkout"}])
+    );
+    assert_eq!(json_of(&main_run)["removable"], false);
+}
+
+#[test]
+fn should_preview_a_worktree_git_cannot_examine_as_unexamined_and_not_removable() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let git_folder = git_output(&path, &["rev-parse", "--absolute-git-dir"]);
+    std::fs::write(Path::new(&git_folder).join("index"), "not an index").unwrap();
+
+    let preview = preview_of(&sandbox, "feature-x");
+
+    assert_eq!(preview["removable"], false);
+    assert_eq!(preview["blockers"], json!([{"code": "unexamined"}]));
+}
+
+#[test]
+fn should_refuse_json_without_yes_or_dry_run_with_a_usage_error() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+
+    let run = sandbox.remove(&["feature-x", "--json"]);
+
+    assert_eq!(run.status, 2, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert!(path.exists());
+}
+
+#[test]
+fn should_remove_by_instance_name_and_keep_the_neighbour_of_the_same_project() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let neighbour = sandbox.created("feature-y");
+    let name = sandbox.instance_name_of(&path);
+    let neighbour_name = sandbox.instance_name_of(&neighbour);
+    sandbox.main.machine().clear_docker_log();
+
+    let run = sandbox.remove(&["--instance", &name, "--yes", "--json"]);
+
+    let log = sandbox.main.machine().docker_log().join("\n");
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(json_of(&run)["outcome"], "removed");
+    assert_eq!(json_of(&run)["branch"], "deleted");
+    assert!(!path.exists());
+    assert!(!log.contains(&neighbour_name));
+    assert!(neighbour.exists());
+    assert_eq!(
+        sandbox.main.machine().instance_names(),
+        vec![neighbour_name]
+    );
+    assert!(
+        git_output(&sandbox.main_path(), &["branch", "--list", "feature-y"]).contains("feature-y")
+    );
+}
+
+#[test]
+fn should_exit_4_when_no_instance_has_the_name_and_remove_nothing() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+
+    let run = sandbox.remove(&["--instance", "no-such-instance", "--yes", "--json"]);
+
+    assert_eq!(run.status, 4, "{}", run.stderr);
+    assert!(path.exists());
+}
+
+#[test]
+fn should_never_force_a_removal_by_instance_name_or_with_json() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let name = sandbox.instance_name_of(&path);
+
+    let by_instance = sandbox.remove(&["--instance", &name, "--yes", "--force"]);
+    let with_json = sandbox.remove(&["feature-x", "--yes", "--json", "--force"]);
+    let with_a_name_too = sandbox.remove(&["feature-x", "--instance", &name, "--yes"]);
+
+    assert_eq!(by_instance.status, 2, "{}", by_instance.stderr);
+    assert_eq!(with_json.status, 2, "{}", with_json.stderr);
+    assert_eq!(with_a_name_too.status, 2, "{}", with_a_name_too.stderr);
+    assert!(path.exists());
+}
+
+#[test]
+fn should_refuse_in_json_with_the_first_blocker_and_keep_the_worktree() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    std::fs::write(path.join("notes.txt"), "work in progress").unwrap();
+    sandbox.main.machine().clear_docker_log();
+
+    let run = sandbox.remove(&["feature-x", "--yes", "--json"]);
+
+    let report = json_of(&run);
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(report["outcome"], "refused");
+    assert_eq!(report["code"], "uncommitted_changes");
+    assert_eq!(
+        report["blockers"],
+        json!([{"code": "uncommitted_changes", "count": 1}])
+    );
+    assert!(path.join("notes.txt").exists());
+    assert_eq!(sandbox.main.machine().docker_log(), Vec::<String>::new());
+}
+
+#[test]
+fn should_refuse_in_json_a_worktree_git_cannot_examine() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let git_folder = git_output(&path, &["rev-parse", "--absolute-git-dir"]);
+    std::fs::write(Path::new(&git_folder).join("index"), "not an index").unwrap();
+
+    let run = sandbox.remove(&["feature-x", "--yes", "--json"]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(json_of(&run)["code"], "unexamined");
+    assert!(path.exists());
+}
+
+#[test]
+fn should_remove_when_the_expected_digest_is_still_the_one_of_the_preview() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let digest = preview_of(&sandbox, "feature-x")["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let run = sandbox.remove(&[
+        "feature-x",
+        "--yes",
+        "--json",
+        &format!("--expect={digest}"),
+    ]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(json_of(&run)["outcome"], "removed");
+    assert!(!path.exists());
+}
+
+#[test]
+fn should_refuse_with_changed_when_the_worktree_was_recreated_under_the_same_name() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let digest = preview_of(&sandbox, "feature-x")["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(sandbox.remove(&["feature-x", "--yes"]).status, 0);
+    assert_eq!(sandbox.created("feature-x"), path);
+
+    let run = sandbox.remove(&[
+        "feature-x",
+        "--yes",
+        "--json",
+        &format!("--expect={digest}"),
+    ]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(json_of(&run)["outcome"], "refused");
+    assert_eq!(json_of(&run)["code"], "changed");
+    assert!(path.exists());
+}
+
+#[test]
+fn should_refuse_an_expect_that_is_not_a_digest_and_one_without_json() {
+    let sandbox = sandbox();
+    sandbox.created("feature-x");
+
+    let malformed = sandbox.remove(&["feature-x", "--yes", "--json", "--expect=zz"]);
+    let without_json = sandbox.remove(&["feature-x", "--yes", "--expect=0123456789abcdef"]);
+
+    assert_eq!(malformed.status, 2, "{}", malformed.stderr);
+    assert_eq!(without_json.status, 2, "{}", without_json.stderr);
+}
+
+#[test]
+fn should_only_show_the_preview_with_dry_run_without_json() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    sandbox.main.machine().clear_docker_log();
+
+    let run = sandbox.remove(&["feature-x", "--dry-run"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("branch:               feature-x"));
+    assert!(path.exists());
+    assert_eq!(sandbox.main.machine().docker_log(), Vec::<String>::new());
+}
