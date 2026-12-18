@@ -7,6 +7,8 @@ import type { Instance } from '#instances/types.ts';
 type PanelProps = {
 	instance: Instance;
 	isOpen: boolean;
+	/** Said here when the panel hides the banner that says it. */
+	hiddenFailure: string;
 	/** Where focus goes on close when nothing opened the panel. */
 	returnFocusRef: RefObject<HTMLElement | null> | undefined;
 	/** Beside the list on wide screens, over it below. */
@@ -19,6 +21,7 @@ type PanelProps = {
 export function InstancePanel({
 	instance,
 	isOpen,
+	hiddenFailure,
 	returnFocusRef,
 	isOverlay,
 	takesFocus,
@@ -44,6 +47,7 @@ export function InstancePanel({
 			collapseIcon="ms-icon-close"
 			onClose={onClose}
 		>
+			<output className="panel-failure">{hiddenFailure}</output>
 			<p className="muted-small">
 				{relation} {projectOf(instance)}
 			</p>

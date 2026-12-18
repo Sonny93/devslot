@@ -80,6 +80,32 @@ describe('the focus around the panel', () => {
 	});
 });
 
+describe('the page going under the panel', () => {
+	it('should hand the focus it holds to the panel', async () => {
+		await showApp(1400, '#instance=web-shop');
+		await expect.element(page.getByRole('complementary')).toBeVisible();
+		await searchField().click();
+
+		await page.viewport(1000, 900);
+
+		await expect
+			.element(page.getByRole('button', { name: 'Fermer le panneau' }))
+			.toHaveFocus();
+	});
+
+	it('should say in the panel that the server stopped answering', async () => {
+		await showApp(1000, '#instance=web-shop');
+		await expect.element(page.getByRole('complementary')).toBeVisible();
+
+		vi.mocked(fetchState).mockResolvedValue(LOST_ANSWER);
+		readNow();
+
+		await expect
+			.element(page.getByRole('complementary').getByRole('status'))
+			.toHaveTextContent("L'interface devslot ne répond plus.");
+	});
+});
+
 describe('the focus when the server stops answering', () => {
 	it('should stay on Actualiser, then on the page once the banner goes', async () => {
 		await showApp(1400);
@@ -103,8 +129,13 @@ describe('the search shortcut', () => {
 		await page.getByRole('button', { name: 'Projets' }).click();
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 
+		// The drawer takes the focus once it has opened.
+		const isInDrawer = () =>
+			Boolean(document.activeElement?.closest('[role="dialog"]'));
+		await vi.waitUntil(isInDrawer);
+
 		await userEvent.keyboard('{Control>}k{/Control}');
 
-		expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+		expect(isInDrawer()).toBe(true);
 	});
 });

@@ -1,6 +1,7 @@
 import { type RefObject, useEffect } from 'react';
 
 const COVERED_SELECTOR = ':scope > header, :scope > .shell-body > :not(aside)';
+const PANEL_CONTROL_SELECTOR = 'aside button';
 
 /**
  * Takes the header and the page out of reach while the panel lies over them,
@@ -18,6 +19,14 @@ export function useInertBehind(
 		const covered = [
 			...(shell.current?.querySelectorAll<HTMLElement>(COVERED_SELECTOR) ?? []),
 		];
+		const isAboutToLoseFocus = covered.some((element) =>
+			element.contains(document.activeElement)
+		);
+		if (isAboutToLoseFocus) {
+			shell.current
+				?.querySelector<HTMLElement>(PANEL_CONTROL_SELECTOR)
+				?.focus();
+		}
 		for (const element of covered) element.inert = true;
 		return () => {
 			for (const element of covered) element.inert = false;

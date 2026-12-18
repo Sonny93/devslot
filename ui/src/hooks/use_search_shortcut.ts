@@ -1,6 +1,6 @@
 import { type RefObject, useEffect } from 'react';
 
-const OPEN_MODAL_SELECTOR = '[aria-modal="true"][data-state="open"]';
+const OPEN_MODAL_SELECTOR = '[aria-modal="true"]:not([inert])';
 
 /** Ctrl K (⌘K on a Mac) focuses the search field and selects its text. */
 export function useSearchShortcut(field: RefObject<HTMLInputElement | null>) {

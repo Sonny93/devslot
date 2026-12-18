@@ -18,6 +18,7 @@ import { NotAnsweringBanner } from '#shell/not_answering_banner.tsx';
 import { PageHeading } from '#shell/page_heading.tsx';
 import { Sidebar, type SidebarProps } from '#shell/sidebar.tsx';
 import { headingOf } from '#shell/summary.ts';
+import { bannerMessage } from '#state/reading.ts';
 import { useStateQuery } from '#state/use_state_query.ts';
 
 const BASE_TITLE = 'devslot';
@@ -109,6 +110,11 @@ export function App() {
 					<InstancePanel
 						instance={panel.instance}
 						isOpen={Boolean(selected)}
+						hiddenFailure={
+							!isWide && reading?.failure
+								? bannerMessage(reading.failure, '')
+								: ''
+						}
 						isOverlay={!isWide}
 						takesFocus={!panel.isFromLoad}
 						returnFocusRef={panel.isFromLoad ? mainRef : undefined}

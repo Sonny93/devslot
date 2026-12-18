@@ -450,3 +450,13 @@ ul {
 		transition: none !important;
 	}
 }
+
+.panel-failure {
+	display: block;
+	color: var(--ms-color-danger-ink);
+	font-weight: 600;
+}
+
+.panel-failure:empty {
+	position: absolute;
+}
