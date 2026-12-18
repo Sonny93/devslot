@@ -92,7 +92,7 @@ XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/d
 
 `ds ui start` refuses (exit 1) a state folder that is not the default one when its `[ui] port` is the port of the real server, so a sandbox never takes the user's port.
 
-While it runs, `pnpm dev` (or `just dev`) serves the interface of `ui/` with reload, and sends `/api` to the sandbox on port 29999: never to the real server.
+While it runs, `pnpm dev` (or `just dev`) serves the interface of `ui/` with reload, and sends `/api` to the sandbox on port 29999: never to the real server. The dev server passes requests on as you, so any process of this machine that reaches it acts on the sandbox as you: stop it when you are done.
 
 The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one. It still uses the user's systemd manager and, unless `DEVSLOT_DOCKER` points elsewhere, the real Docker, but its registry is empty.
 
