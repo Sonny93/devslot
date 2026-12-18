@@ -15,6 +15,13 @@ check:
 	cd src/ui_server/assets && node --test
 	pnpm install --frozen-lockfile
 	pnpm checks
+	just visual
+
+# Measure the interface in Chromium and save its screenshots in ui/visual/out/.
+visual:
+	pnpm install --frozen-lockfile
+	pnpm exec playwright install chromium
+	pnpm test:visual
 
 # Install ds and the Claude Code plugin from this clone.
 install:

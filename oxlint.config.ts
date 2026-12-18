@@ -21,6 +21,17 @@ export default minimalstuffPreset({
 			{ property: 'outerHTML' },
 			{ property: 'insertAdjacentHTML' },
 			{ object: 'document', property: 'write' },
+			{ object: 'window', property: 'fetch' },
+			{ object: 'globalThis', property: 'fetch' },
 		],
+		// Every request carries the header the server asks for, and no query
+		// string: one module makes them all.
+		'no-restricted-globals': ['error', 'fetch'],
 	},
+	overrides: [
+		{
+			files: ['ui/src/api.ts'],
+			rules: { 'no-restricted-globals': 'off' },
+		},
+	],
 });

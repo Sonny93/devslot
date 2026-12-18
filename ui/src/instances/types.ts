@@ -1,0 +1,61 @@
+/** The parts of `ds ls --json` and of `GET /api/state` the interface reads. */
+
+type Port = {
+	var: string;
+	port: number;
+	kind: 'web' | 'service';
+	service?: string;
+	url?: string;
+	shared?: { server: string; database?: string; test_database?: string };
+};
+
+export type App = {
+	state: string;
+	since: string | null;
+	memory_bytes?: number;
+	failure?: string;
+	exit_status?: number | null;
+};
+
+export type Instance = {
+	name: string;
+	project: string | null;
+	path: string;
+	worktree: boolean | null;
+	branch: string | null;
+	/** Absent: the instance has no app. `null`: systemd did not answer. */
+	app?: App | null;
+	sessions: { id: string | null; title: string | null }[];
+	other_listeners: { port: number; pid: number | null; comm: string | null }[];
+	ports: Port[];
+	services?: { name: string; running: boolean | null }[];
+	last_activity: string | null;
+	description: string | null;
+	ticket: { url: string; host: string } | null;
+};
+
+type SharedServer = {
+	name: string;
+	state: string | null;
+	memory_bytes: number | null;
+};
+
+export type KeptWorktree = {
+	instance: string | null;
+	date: string;
+	reason: string;
+};
+
+export type Listing = {
+	ui?: { port: number };
+	shared?: SharedServer[];
+	kept_worktrees?: KeptWorktree[];
+	instances?: Instance[];
+};
+
+export type Snapshot = {
+	ui_version: number;
+	machine: string;
+	read_at: string;
+	listing: Listing;
+};

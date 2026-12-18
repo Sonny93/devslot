@@ -1,19 +1,23 @@
-import '@minimalstuff/ui/style.css';
+import '#theme/styles.ts';
 
-import { FRENCH_UI_LABELS, UIProvider } from '@minimalstuff/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { Shell } from '#shell.tsx';
+import { Root } from '#root.tsx';
+import { createQueryClient } from '#state/query_client.ts';
+import { followColorScheme } from '#theme/color_scheme.ts';
+
+followColorScheme(
+	window.matchMedia('(prefers-color-scheme: dark)'),
+	document.documentElement
+);
 
 const rootElement = document.getElementById('root');
 
 if (rootElement) {
 	createRoot(rootElement).render(
 		<StrictMode>
-			<UIProvider labels={FRENCH_UI_LABELS}>
-				<Shell />
-			</UIProvider>
+			<Root client={createQueryClient()} />
 		</StrictMode>
 	);
 }

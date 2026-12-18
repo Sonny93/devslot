@@ -174,11 +174,12 @@ cargo test --locked
 (cd src/ui_server/assets && node --test)
 pnpm install --frozen-lockfile
 pnpm checks
+pnpm exec playwright install chromium && pnpm test:visual
 ```
 
-The web interface of `ds ui` is in `ui/` (React and TypeScript). `cargo` embeds the bundle built in `ui/dist` and never runs Node: build it with `pnpm build` before `cargo build`. Without a bundle, a debug build serves a page that says so and a release build fails. `pnpm dev` serves the interface with reload against the sandbox server of [Commands](docs/commands.md).
+The web interface of `ds ui` is in `ui/` (React and TypeScript). `cargo` embeds the bundle built in `ui/dist` and never runs Node: build it with `pnpm build` before `cargo build`. `pnpm test:visual` measures the interface in Chromium against the mockup (layout, colours, sizes, accessibility) and saves its screenshots in `ui/visual/out/`. Without a bundle, a debug build serves a page that says so and a release build fails. `pnpm dev` serves the interface with reload against the sandbox server of [Commands](docs/commands.md).
 
-With [just](https://github.com/casey/just) installed, `just check`, `just build`, `just install` and `just dev` run these commands.
+With [just](https://github.com/casey/just) installed, `just check`, `just build`, `just install`, `just dev` and `just visual` run these commands.
 
 ## Documentation
 

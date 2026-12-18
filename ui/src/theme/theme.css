@@ -1,0 +1,69 @@
+/* Colours of the mock-up (rules `.ds` and `.ds.light`), written as sources of
+   the library: it picks the light or dark one from the `dark` class. */
+:root {
+	--ms-font-family: ui-sans-serif, system-ui, sans-serif;
+	--ms-radius-control: 8px;
+	--ms-radius-panel: 12px;
+	--ms-control-min-height: 32px;
+
+	--ms-light-color-surface: #ffffff;
+	--ms-light-color-surface-overlay: #ffffff;
+	--ms-light-color-ink: #12141a;
+	--ms-light-color-ink-muted: #3f4553;
+	--ms-light-color-ink-subtle: #5b6272;
+	--ms-light-color-border: #e4e6ec;
+	--ms-light-color-border-strong: #cdd1da;
+	--ms-light-color-neutral-soft: #f0f1f5;
+	--ms-light-color-success-ink: #15803d;
+	--ms-light-color-warning-ink: #a16207;
+	--ms-light-color-warning-soft: #fefbe8;
+	--ms-light-color-danger: #dc2626;
+	--ms-light-color-danger-ink: #b91c1c;
+	--ms-light-color-danger-soft: #fef2f2;
+	--ms-light-color-primary: #4f46e5;
+	--ms-light-color-on-primary: #ffffff;
+	--ms-light-color-primary-hover: #4338ca;
+	--ms-light-color-primary-ink: #4338ca;
+	--ms-light-color-primary-soft: #eef2ff;
+	--ms-light-color-info: #4f46e5;
+	--ms-light-color-selected: #4f46e5;
+	--ms-light-color-focus: #6366f1;
+	--ms-light-shadow-floating: 0 16px 40px -12px rgba(15, 23, 42, 0.25);
+
+	--ms-dark-color-surface: #161a22;
+	--ms-dark-color-surface-overlay: #1b2029;
+	--ms-dark-color-ink: #e8eaf0;
+	--ms-dark-color-ink-muted: #b4bac8;
+	--ms-dark-color-ink-subtle: #8d95a8;
+	--ms-dark-color-border: #252a36;
+	--ms-dark-color-border-strong: #363d4e;
+	--ms-dark-color-neutral-soft: rgba(148, 163, 184, 0.1);
+	--ms-dark-color-success-ink: #4ade80;
+	--ms-dark-color-warning-ink: #fbbf24;
+	--ms-dark-color-warning-soft: rgba(245, 158, 11, 0.12);
+	--ms-dark-color-danger: #dc2626;
+	--ms-dark-color-danger-ink: #f87171;
+	--ms-dark-color-danger-soft: rgba(239, 68, 68, 0.12);
+	--ms-dark-color-primary: #5b5bd6;
+	--ms-dark-color-on-primary: #ffffff;
+	--ms-dark-color-primary-hover: #4c4cc4;
+	--ms-dark-color-primary-ink: #a5b4fc;
+	--ms-dark-color-primary-soft: rgba(99, 102, 241, 0.16);
+	--ms-dark-color-info: #5b5bd6;
+	--ms-dark-color-selected: #5b5bd6;
+	--ms-dark-color-focus: #818cf8;
+	--ms-dark-shadow-floating: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+
+	--app-background: #f4f5f8;
+	/* The green of the mock-up is under 4.5:1 on the selected entry. */
+	--ok-ink-on-selected: #166534;
+	--side-background: #fafbfc;
+	color-scheme: light;
+}
+
+:root.dark {
+	--app-background: #0e1015;
+	--ok-ink-on-selected: #4ade80;
+	--side-background: #12151b;
+	color-scheme: dark;
+}

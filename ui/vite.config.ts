@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 import { servedBundle } from '#ui/vite_plugins/served_bundle.ts';
@@ -36,6 +37,24 @@ export default defineConfig({
 					name: 'unit',
 					environment: 'node',
 					include: ['src/**/*.spec.ts', 'vite_plugins/**/*.spec.ts'],
+				},
+			},
+			{
+				extends: true,
+				// Found at first use otherwise, which reloads the page mid-test.
+				optimizeDeps: { include: ['axe-core', 'react', 'react-dom/client'] },
+				test: {
+					name: 'visual',
+					include: ['visual/**/*.spec.{ts,tsx}'],
+					// One page at a time: every test sets the size of the viewport.
+					fileParallelism: false,
+					browser: {
+						enabled: true,
+						headless: true,
+						provider: playwright(),
+						instances: [{ browser: 'chromium' }],
+						screenshotFailures: false,
+					},
 				},
 			},
 		],

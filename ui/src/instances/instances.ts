@@ -1,0 +1,232 @@
+import {
+	UNKNOWN_TEXT,
+	elapsedMilliseconds,
+	foldText,
+	formatDuration,
+} from '#format.ts';
+import type { App, Instance, KeptWorktree, Listing } from '#instances/types.ts';
+
+const INACTIVITY_THRESHOLD_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LIVE_STATES = ['running', 'starting', 'stopping'];
+const NO_PROJECT_NAME = '(sans projet)';
+const FAILURE_TEXTS: Record<string, string> = {
+	'exit-code': 'code de sortie',
+	signal: 'tué par un signal',
+	'oom-kill': 'mémoire épuisée',
+	timeout: 'délai dépassé',
+	'core-dump': 'plantage (core dump)',
+	other: 'autre cause',
+};
+
+const FILTERS = [
+	{ id: 'all', label: 'Tous' },
+	{ id: 'running', label: 'En marche' },
+	{ id: 'inactive', label: 'Inactifs' },
+] as const;
+
+export type FilterId = (typeof FILTERS)[number]['id'];
+
+export type Selection = {
+	filterId: FilterId;
+	query: string;
+	project: string | null;
+};
+
+export type AppStatus = {
+	kind:
+		| 'pending'
+		| 'none'
+		| 'unknown'
+		| 'foreign'
+		| 'running'
+		| 'starting'
+		| 'stopping'
+		| 'stopped'
+		| 'failed';
+	label: string;
+	detail: string;
+};
+
+export function instancesOf(listing: Listing | undefined): Instance[] {
+	return Array.isArray(listing?.instances) ? listing.instances : [];
+}
+
+export function projectOf(instance: Instance): string {
+	return instance.project ?? NO_PROJECT_NAME;
+}
+
+function foreignListener(instance: Instance) {
+	const webNumbers = instance.ports
+		.filter((port) => port.kind === 'web')
+		.map((port) => port.port);
+	return (
+		instance.other_listeners.find((listener) =>
+			webNumbers.includes(listener.port)
+		) ?? null
+	);
+}
+
+function isRunning(instance: Instance): boolean {
+	const isAppAlive =
+		instance.app != null && LIVE_STATES.includes(instance.app.state);
+	return isAppAlive || foreignListener(instance) !== null;
+}
+
+function inactiveDays(instance: Instance, readAtText: string): number | null {
+	const idle = elapsedMilliseconds(instance.last_activity, readAtText);
+	return idle === null ? null : Math.floor(idle / DAY_MS);
+}
+
+/** A linked worktree with no app, no session and no activity for a week. */
+export function isInactive(instance: Instance, readAtText: string): boolean {
+	if (instance.worktree !== true || isRunning(instance)) {
+		return false;
+	}
+	if (instance.sessions.length > 0) {
+		return false;
+	}
+	const days = inactiveDays(instance, readAtText);
+	return days !== null && days >= INACTIVITY_THRESHOLD_DAYS;
+}
+
+export function matchesFilter(
+	instance: Instance,
+	filterId: FilterId,
+	readAtText: string
+): boolean {
+	if (filterId === 'running') {
+		return isRunning(instance);
+	}
+	if (filterId === 'inactive') {
+		return isInactive(instance, readAtText);
+	}
+	return true;
+}
+
+export function matchesSearch(instance: Instance, query: string): boolean {
+	const needle = foldText(query).trim();
+	if (needle === '') {
+		return true;
+	}
+	const haystack = [
+		projectOf(instance),
+		instance.name,
+		instance.branch,
+		instance.description,
+	];
+	return haystack.some((text) => foldText(text).includes(needle));
+}
+
+export function visibleInstances(
+	instances: readonly Instance[],
+	{ filterId, query, project }: Readonly<Selection>,
+	readAtText: string
+): Instance[] {
+	return instances.filter(
+		(instance) =>
+			(project === null || projectOf(instance) === project) &&
+			matchesFilter(instance, filterId, readAtText) &&
+			matchesSearch(instance, query)
+	);
+}
+
+export function groupByProject(instances: readonly Instance[]) {
+	const groups = new Map<string, Instance[]>();
+	for (const instance of instances) {
+		const name = projectOf(instance);
+		groups.set(name, [...(groups.get(name) ?? []), instance]);
+	}
+	return [...groups]
+		.map(([name, members]) => ({ name, instances: members }))
+		.toSorted((left, right) => left.name.localeCompare(right.name));
+}
+
+export function filterCounts(
+	instances: readonly Instance[],
+	readAtText: string
+): Record<FilterId, number> {
+	const countOf = (filterId: FilterId) =>
+		instances.filter((instance) =>
+			matchesFilter(instance, filterId, readAtText)
+		).length;
+	return {
+		all: countOf('all'),
+		running: countOf('running'),
+		inactive: countOf('inactive'),
+	};
+}
+
+function failureText(app: App): string {
+	const reason = FAILURE_TEXTS[app.failure ?? ''];
+	if (reason === undefined) {
+		return `cause ${UNKNOWN_TEXT}`;
+	}
+	return app.failure === 'exit-code' && app.exit_status != null
+		? `${reason} ${app.exit_status}`
+		: reason;
+}
+
+function knownStatus(app: App, readAtText: string): AppStatus {
+	const duration = formatDuration(elapsedMilliseconds(app.since, readAtText));
+	const since = duration === '' ? '' : `depuis ${duration}`;
+	switch (app.state) {
+		case 'running':
+			return { kind: 'running', label: 'En marche', detail: since };
+		case 'starting':
+			return { kind: 'starting', label: 'Démarrage', detail: since };
+		case 'stopping':
+			return { kind: 'stopping', label: 'Arrêt', detail: since };
+		case 'stopped':
+			return { kind: 'stopped', label: 'Arrêtée', detail: since };
+		case 'failed':
+			return { kind: 'failed', label: 'Échec', detail: failureText(app) };
+		default:
+			return { kind: 'unknown', label: UNKNOWN_TEXT, detail: '' };
+	}
+}
+
+export function appStatus(
+	instance: Instance,
+	readAtText: string,
+	pendingLabel: string | null = null
+): AppStatus {
+	if (pendingLabel !== null) {
+		return { kind: 'pending', label: pendingLabel, detail: '' };
+	}
+	const { app } = instance;
+	if (app === undefined) {
+		return { kind: 'none', label: "Pas d'app", detail: '' };
+	}
+	if (app === null) {
+		return {
+			kind: 'unknown',
+			label: "État inconnu (systemd n'a pas répondu)",
+			detail: '',
+		};
+	}
+	const listener = foreignListener(instance);
+	if (app.state !== 'running' && listener !== null) {
+		return {
+			kind: 'foreign',
+			label: 'Hors devslot',
+			detail: `${listener.comm ?? UNKNOWN_TEXT} (pid ${listener.pid ?? UNKNOWN_TEXT})`,
+		};
+	}
+	return knownStatus(app, readAtText);
+}
+
+export function keptNoteOf(
+	instance: Instance,
+	keptWorktrees: readonly KeptWorktree[] | undefined
+): string | null {
+	const entry = keptWorktrees?.find((kept) => kept.instance === instance.name);
+	return entry ? `Gardé par devslot le ${entry.date} : ${entry.reason}` : null;
+}
+
+export function servicesOf(instance: Instance) {
+	const shared = instance.ports
+		.filter((port) => port.shared)
+		.map((port) => ({ name: port.service ?? port.var, port: port.port }));
+	return { own: instance.services ?? [], shared };
+}

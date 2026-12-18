@@ -34,6 +34,10 @@ jobs:
 
       - run: pnpm checks
 
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - run: pnpm test:visual
+
   # No Node on purpose: cargo builds and tests without the web interface.
   rust:
     name: rust (ubuntu-latest)

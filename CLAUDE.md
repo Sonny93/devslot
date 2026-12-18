@@ -4,7 +4,7 @@ Rust CLI `ds`: per-checkout port slots and compose projects, plus a Claude Code 
 
 ## Verify
 
-- `cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked`, then `node --test` from `src/ui_server/assets/` (the previous page, kept as a porting reference) and `pnpm checks` for the interface in `ui/` (what CI runs, or all of it with `just check`). The toolchain is pinned in `rust-toolchain.toml`; a `RUSTUP_TOOLCHAIN` in the environment overrides the pin, so unset it before checking. Node is the version of `.node-version`.
+- `cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked`, then `node --test` from `src/ui_server/assets/` (the previous page, kept as a porting reference) and `pnpm checks` for the interface in `ui/` and `pnpm test:visual` after `pnpm exec playwright install chromium` (what CI runs, or all of it with `just check`). The toolchain is pinned in `rust-toolchain.toml`; a `RUSTUP_TOOLCHAIN` in the environment overrides the pin, so unset it before checking. Node is the version of `.node-version`.
 - Tests never call the real Docker: they point `DEVSLOT_DOCKER` at `tests/support/fake-docker.sh` and isolate `XDG_CONFIG_HOME`/`XDG_STATE_HOME`.
 - `ds` embeds `ui/dist`, which cargo never builds: run `pnpm build` before `cargo build` to see the interface of your sources.
 - The hooks run the installed `ds`, not `target/`: run `cargo install --path . --locked` before trying a hook change in a real session.
