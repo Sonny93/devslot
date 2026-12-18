@@ -1,6 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
+import { verbatim } from '#i18n/verbatim.tsx';
 import {
 	JournalSection,
 	NoJournalSection,
@@ -37,7 +38,7 @@ export function PanelContent({
 }: Readonly<PanelContentProps>) {
 	const { snapshot } = usePage();
 	const { blockedBy } = useInstanceControls(instance.name);
-	const { machine } = snapshot;
+	const machine = verbatim(snapshot.machine);
 
 	return (
 		<div

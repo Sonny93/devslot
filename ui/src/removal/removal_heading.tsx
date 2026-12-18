@@ -1,5 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 
+import { verbatim } from '#i18n/verbatim.tsx';
 import { projectLabel, projectOf } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 import { Icon } from '#shell/icons.tsx';
@@ -8,11 +9,12 @@ type RemovalHeadingProps = { instance: Instance; machine: string };
 
 export function RemovalHeading({
 	instance,
-	machine,
+	machine: hostName,
 }: Readonly<RemovalHeadingProps>) {
 	const { t } = useLingui();
-	const { name } = instance;
-	const branch = instance.branch ?? t`detached`;
+	const name = verbatim(instance.name);
+	const branch = verbatim(instance.branch ?? t`detached`);
+	const machine = verbatim(hostName);
 	const project = (
 		<span className="removal-project">{projectLabel(projectOf(instance))}</span>
 	);

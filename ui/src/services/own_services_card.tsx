@@ -1,6 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 import { useId } from 'react';
 
+import { verbatim } from '#i18n/verbatim.tsx';
 import { InstanceLink } from '#services/instance_link.tsx';
 import { OpenLink } from '#services/open_link.tsx';
 import type { OwnServicesView } from '#services/own_services.ts';
@@ -29,7 +30,8 @@ function OwnGroup({
 export function OwnServicesCard({ view }: Readonly<{ view: OwnServicesView }>) {
 	const titleId = useId();
 	const { groups, unread } = view;
-	const unreadNames = unread.map(({ name }) => name).join(', ');
+	const unreadList = unread.map(({ name }) => name).join(', ');
+	const unreadNames = verbatim(unreadList);
 
 	return (
 		<section className="card" aria-labelledby={titleId}>
@@ -62,7 +64,7 @@ export function OwnServicesCard({ view }: Readonly<{ view: OwnServicesView }>) {
 					<Trans>No service of its own read.</Trans>
 				</p>
 			)}
-			{unreadNames && (
+			{unreadList && (
 				<p className="card-note muted-small" data-may-break="log">
 					<Trans>
 						Services not read yet (at the next ds up): {unreadNames}.

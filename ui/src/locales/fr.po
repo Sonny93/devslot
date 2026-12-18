@@ -658,8 +658,8 @@ msgid "Open {name}"
 msgstr "Ouvrir {name}"
 
 #: ui/src/services/open_link.tsx
-msgid "Open {name} (new tab)"
-msgstr "Ouvrir {name} (nouvel onglet)"
+msgid "Open {serviceName} (new tab)"
+msgstr "Ouvrir {serviceName} (nouvel onglet)"
 
 #: ui/src/actions/menu_entries.ts
 msgid "Open sessions are not stopped: {titles}."

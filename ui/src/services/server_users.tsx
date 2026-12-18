@@ -1,12 +1,14 @@
 import { Trans } from '@lingui/react/macro';
 
+import { verbatim } from '#i18n/verbatim.tsx';
 import type { SharedServerView } from '#services/shared_servers.ts';
 import { UserRow } from '#services/user_row.tsx';
 
 export function ServerUsers({
 	server,
 }: Readonly<{ server: SharedServerView }>) {
-	const { name, users, usersColumn } = server;
+	const { users, usersColumn } = server;
+	const name = verbatim(server.name);
 
 	if (users.length === 0) {
 		return (
