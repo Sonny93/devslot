@@ -349,7 +349,7 @@ fn shared_candidates_of(
     });
     match failure.take() {
         Some(error @ DockerError::Budget(_)) => Err(error),
-        _ => Ok(candidates),
+        _ => Ok(Some(candidates)),
     }
 }
 

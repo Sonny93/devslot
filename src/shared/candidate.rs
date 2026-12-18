@@ -2,10 +2,11 @@
 //! others cannot. Read from the probed model and the model left uninterpolated:
 //! never from the repository's own code.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::model::{ServiceVariables, SharedFamily, SharedUse};
 use super::names::exact_tag;
@@ -32,6 +33,9 @@ pub enum Verdict {
     NeedsScaleLine(SharedUse),
     /// A rule refuses the service; each reason says which.
     Refused(Vec<String>),
+    /// The uninterpolated model cannot be read, for this reason: nothing says
+    /// whether the service can be shared.
+    Unknown(&'static str),
 }
 
 /// A service whose image a shared server could run.
@@ -53,7 +57,18 @@ impl SharedCandidate {
             _ => None,
         }
     }
+
+    /// Whether nothing could be said about the service.
+    pub fn is_unknown(&self) -> bool {
+        matches!(self.verdict, Verdict::Unknown(_))
+    }
 }
+
+/// Why the uninterpolated model gives nothing. Fixed texts: the output of
+/// Docker may quote the compose file.
+const RAW_MODEL_FAILED: &str = "`docker compose config --no-interpolate` failed";
+const RAW_MODEL_UNEXPECTED: &str =
+    "devslot does not understand the output of `docker compose config --no-interpolate`";
 
 #[derive(Debug, Default, Deserialize)]
 struct RawModel {
@@ -63,10 +78,37 @@ struct RawModel {
 
 #[derive(Debug, Default, Deserialize)]
 struct RawService {
-    #[serde(default)]
-    environment: BTreeMap<String, Option<serde_json::Value>>,
+    #[serde(default, deserialize_with = "environment_of_either_form")]
+    environment: RawEnvironment,
     #[serde(default)]
     scale: Option<serde_json::Value>,
+}
+
+type RawEnvironment = BTreeMap<String, Option<serde_json::Value>>;
+
+/// Left uninterpolated, `environment` keeps the form of the compose file: a
+/// map, or a list of `KEY=value` entries where a bare `KEY` passes the caller's
+/// variable through.
+fn environment_of_either_form<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RawEnvironment, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Form {
+        Map(RawEnvironment),
+        List(Vec<String>),
+    }
+    Ok(match Form::deserialize(deserializer)? {
+        Form::Map(entries) => entries,
+        Form::List(entries) => entries.iter().map(|entry| entry_of(entry)).collect(),
+    })
+}
+
+fn entry_of(entry: &str) -> (String, Option<serde_json::Value>) {
+    match entry.split_once('=') {
+        Some((key, value)) => (key.to_owned(), Some(value.into())),
+        None => (entry.to_owned(), None),
+    }
 }
 
 /// What `find_candidates` reads besides the probed model.
@@ -86,7 +128,7 @@ pub struct CandidateInput<'a> {
 /// Refuses every candidate: without writing, the `.env` blocks that carry the
 /// switch cannot be written.
 pub fn refuse_without_writing(candidates: &mut [SharedCandidate]) {
-    for candidate in candidates {
+    for candidate in candidates.iter_mut().filter(|found| !found.is_unknown()) {
         candidate.verdict = Verdict::Refused(vec![
             "writing is disabled ([write] enabled = false), and the switch is written in .env"
                 .to_owned(),
@@ -96,36 +138,29 @@ pub fn refuse_without_writing(candidates: &mut [SharedCandidate]) {
 
 /// The services of `input.probed` a shared server could replace, with their
 /// verdicts. `raw` gives the uninterpolated model, asked for only when a
-/// service passes every other rule. `None` when that model was needed and
-/// cannot be read: not knowing is no reason to switch sharing off.
+/// service passes every other rule.
 pub fn find_candidates(
     input: &CandidateInput<'_>,
     raw: &dyn Fn() -> Option<String>,
-) -> Option<Vec<SharedCandidate>> {
+) -> Vec<SharedCandidate> {
     let config = &input.probed.config;
-    let mut raw_model: Option<Option<RawModel>> = None;
+    let raw_model = OnceCell::new();
     let mut candidates = Vec::new();
     for (name, service) in &config.services {
         let Some((image, family)) = shareable_image(service) else {
             continue;
         };
-        let mut reasons = structural_reasons(name, family, service, config, input);
-        let mut details = None;
-        if reasons.is_empty() {
-            let model = raw_model.get_or_insert_with(|| {
-                raw().and_then(|text| serde_json::from_str::<RawModel>(&text).ok())
-            });
-            match model.as_ref()?.services.get(name) {
-                Some(raw_service) => match raw_variables(family, raw_service) {
-                    Ok(found) => details = Some(found),
-                    Err(found) => reasons = found,
+        let reasons = structural_reasons(name, family, service, config, input);
+        let verdict = if reasons.is_empty() {
+            match raw_model.get_or_init(|| read_raw_model(raw)) {
+                Ok(model) => match raw_variables_of(name, family, model) {
+                    Ok(found) => verdict_of(name, image, family, service, input, &found),
+                    Err(reasons) => Verdict::Refused(reasons),
                 },
-                None => reasons.push("the uninterpolated model cannot be read".to_owned()),
+                Err(reason) => Verdict::Unknown(reason),
             }
-        }
-        let verdict = match details {
-            Some(found) => verdict_of(name, image, family, service, input, &found),
-            None => Verdict::Refused(reasons),
+        } else {
+            Verdict::Refused(reasons)
         };
         candidates.push(SharedCandidate {
             service: name.clone(),
@@ -133,7 +168,24 @@ pub fn find_candidates(
             verdict,
         });
     }
-    Some(candidates)
+    candidates
+}
+
+fn read_raw_model(raw: &dyn Fn() -> Option<String>) -> Result<RawModel, &'static str> {
+    let text = raw().ok_or(RAW_MODEL_FAILED)?;
+    serde_json::from_str(&text).map_err(|_| RAW_MODEL_UNEXPECTED)
+}
+
+fn raw_variables_of(
+    name: &str,
+    family: SharedFamily,
+    model: &RawModel,
+) -> Result<Variables, Vec<String>> {
+    let service = model
+        .services
+        .get(name)
+        .ok_or_else(|| vec!["the uninterpolated model does not hold the service".to_owned()])?;
+    raw_variables(family, service)
 }
 
 /// What the uninterpolated model says about a service.
@@ -516,7 +568,7 @@ mod tests {
             is_enabled: true,
             test_files: &TestFiles::default(),
         };
-        find_candidates(&input, &|| Some(raw.to_owned())).unwrap()
+        find_candidates(&input, &|| Some(raw.to_owned()))
     }
 
     #[test]
@@ -537,7 +589,7 @@ mod tests {
     }
 
     #[test]
-    fn should_report_nothing_known_when_the_uninterpolated_model_cannot_be_read() {
+    fn should_give_the_reason_when_the_uninterpolated_model_cannot_be_read() {
         let probed = probed(POSTGRES, &VARIABLES);
         let managed = vec!["DB_PORT".to_owned()];
         let input = CandidateInput {
@@ -548,9 +600,45 @@ mod tests {
             test_files: &TestFiles::default(),
         };
 
-        let candidates = find_candidates(&input, &|| None);
+        let verdicts = [None, Some("not json")].map(|raw| {
+            find_candidates(&input, &|| raw.map(str::to_owned))
+                .remove(0)
+                .verdict
+        });
 
-        assert_eq!(candidates, None);
+        assert_eq!(
+            verdicts,
+            [
+                Verdict::Unknown(RAW_MODEL_FAILED),
+                Verdict::Unknown(RAW_MODEL_UNEXPECTED)
+            ]
+        );
+    }
+
+    #[test]
+    fn should_give_the_same_verdict_for_an_environment_written_as_a_list() {
+        let list = RAW.replace(
+            r#"{"POSTGRES_USER":"${DB_USER:-app}","POSTGRES_PASSWORD":"${DB_PASSWORD}","POSTGRES_DB":"${DB_NAME:-app}"}"#,
+            r#"["POSTGRES_USER=${DB_USER:-app}","POSTGRES_PASSWORD=${DB_PASSWORD}","POSTGRES_DB=${DB_NAME:-a=b}","OTHER=a=b","BARE"]"#,
+        );
+
+        let candidates = run(POSTGRES, &list);
+
+        assert_eq!(candidates, run(POSTGRES, RAW));
+        assert!(candidates[0].eligible_use().is_some());
+    }
+
+    #[test]
+    fn should_refuse_an_inherited_password_written_without_a_value_in_a_list() {
+        let list = RAW.replace(
+            r#"{"POSTGRES_USER":"${DB_USER:-app}","POSTGRES_PASSWORD":"${DB_PASSWORD}","POSTGRES_DB":"${DB_NAME:-app}"}"#,
+            r#"["POSTGRES_USER=${DB_USER}","POSTGRES_PASSWORD","POSTGRES_DB=${DB_NAME}"]"#,
+        );
+
+        let candidates = run(POSTGRES, &list);
+
+        assert!(matches!(&candidates[0].verdict, Verdict::Refused(reasons)
+            if reasons.len() == 1 && reasons[0].contains("POSTGRES_PASSWORD")));
     }
 
     #[test]
@@ -676,7 +764,7 @@ mod tests {
             is_enabled: true,
             test_files: &TestFiles::read(&checkout),
         };
-        find_candidates(&input, &|| Some(RAW.to_owned())).unwrap()
+        find_candidates(&input, &|| Some(RAW.to_owned()))
     }
 
     #[test]
@@ -719,7 +807,6 @@ mod tests {
             test_files: &TestFiles::default(),
         };
         find_candidates(&input, &|| Some(raw.to_owned()))
-            .unwrap()
             .remove(0)
             .verdict
     }
@@ -736,6 +823,20 @@ mod tests {
             ["SMTP_PORT", "MAILPIT_SCALE", "MAIL_UI_PORT"]
         );
         assert!(!shared.has_test_database);
+    }
+
+    #[test]
+    fn should_read_the_mailpit_settings_written_as_a_list() {
+        let accepted = MAILPIT_RAW.replace(
+            r#"{"MP_SMTP_AUTH_ACCEPT_ANY":"1"}"#,
+            r#"["MP_SMTP_AUTH_ACCEPT_ANY=1"]"#,
+        );
+        let refused = accepted.replace("MP_SMTP_AUTH_ACCEPT_ANY=1", "MP_MAX_MESSAGES");
+
+        let verdicts = [accepted, refused].map(|raw| run_mailpit(MAILPIT, &raw));
+
+        assert!(matches!(verdicts[0], Verdict::Eligible(_)), "{verdicts:?}");
+        assert!(matches!(verdicts[1], Verdict::Refused(_)), "{verdicts:?}");
     }
 
     #[test]

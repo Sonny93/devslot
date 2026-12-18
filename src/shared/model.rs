@@ -19,6 +19,14 @@ pub enum SharedFamily {
 }
 
 impl SharedFamily {
+    /// The name advised for the variable of the `scale` line.
+    pub const fn advised_scale_variable(self) -> &'static str {
+        match self {
+            Self::Postgres => "POSTGRES_SCALE",
+            Self::Mailpit => "MAILPIT_SCALE",
+        }
+    }
+
     /// The word the registry and the JSON output use.
     pub const fn word(self) -> &'static str {
         match self {

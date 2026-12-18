@@ -29,7 +29,7 @@ pub fn check_shared_port_published(
         .iter()
         .filter_map(|candidate| match &candidate.verdict {
             Verdict::Eligible(shared) => Some(shared),
-            Verdict::NeedsScaleLine(_) | Verdict::Refused(_) => None,
+            Verdict::NeedsScaleLine(_) | Verdict::Refused(_) | Verdict::Unknown(_) => None,
         })
         .flat_map(|shared| published_findings(shared, others))
         .collect()
@@ -106,12 +106,16 @@ fn finding_of(candidate: &SharedCandidate) -> Option<Finding> {
             "{} could run on one {} server shared by every instance of this machine: add `scale: ${{{}:-1}}` to the service",
             candidate.service,
             shared.family.word(),
-            shared.scale_variable
+            shared.family.advised_scale_variable()
         ),
         Verdict::Refused(reasons) => format!(
             "{} stays in its own container: {}",
             candidate.service,
             reasons.join("; ")
+        ),
+        Verdict::Unknown(reason) => format!(
+            "{} could not be checked for sharing ({reason}): what is already shared stays so",
+            candidate.service
         ),
     };
     Some(Finding::new(Level::Info, Check::SharedCandidate, message).in_service(&candidate.service))

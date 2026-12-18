@@ -6,13 +6,15 @@ use super::model::{SharedAssignment, SharedUse};
 /// The uses an entry holds after a registration: each eligible service with
 /// the assignment it already had, and every other use that still holds a
 /// database, kept inactive so the removal of the instance still drops it.
-/// `None` candidates (Docker could not read the compose file) leave the uses
-/// as they are.
+/// `None` candidates (Docker could not read the compose file) and unknown ones
+/// leave the uses as they are: not knowing is no reason to switch sharing off.
 pub fn merge_uses(
     existing: &[SharedUse],
     candidates: Option<&[SharedCandidate]>,
 ) -> Vec<SharedUse> {
-    let Some(candidates) = candidates else {
+    let Some(candidates) =
+        candidates.filter(|found| !found.iter().any(SharedCandidate::is_unknown))
+    else {
         return existing.to_vec();
     };
     let mut merged: Vec<SharedUse> = candidates
@@ -149,6 +151,16 @@ mod tests {
         let existing = [shared("postgres", Some(assignment()))];
 
         assert_eq!(merge_uses(&existing, None), existing);
+    }
+
+    #[test]
+    fn should_leave_the_uses_alone_when_the_uninterpolated_model_cannot_be_read() {
+        let existing = [shared("postgres", Some(assignment()))];
+        let found = [candidate(shared("postgres", None), |_| {
+            Verdict::Unknown("unreadable")
+        })];
+
+        assert_eq!(merge_uses(&existing, Some(&found)), existing);
     }
 
     #[test]

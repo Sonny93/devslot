@@ -489,3 +489,50 @@ fn should_report_no_ui_finding_when_the_ui_port_is_outside_the_slot_range() {
     assert!(ui_finding("[ui]\nport = 29999\n", "ui_port_in_slot_range").is_none());
     assert!(ui_finding("", "ui_port_in_slot_range").is_none());
 }
+
+/// What `docker compose config --no-interpolate --format json` answers for the
+/// template: `environment` stays the list the compose file writes.
+const LIST_MODEL: &str = r#"{"services":{"postgres":{"image":"postgres:18",
+    "ports":["${DB_PORT}:5432"],
+    "environment":["POSTGRES_DB=${DB_DATABASE}","POSTGRES_USER=${DB_USER}","POSTGRES_PASSWORD=${DB_PASSWORD}"]}}}"#;
+
+fn shared_candidate_message(raw_model: &str) -> String {
+    let project = Project::from_scenario("template");
+    let model = project.machine().write_scratch("raw-model.json", raw_model);
+
+    let run = project.run_with(
+        &["doctor", "--json"],
+        &[("DOCKER_FAKE_MODEL", model.to_str().unwrap())],
+    );
+
+    json_of(&run)["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["check"] == "shared_candidate")
+        .map_or_else(String::new, |finding| {
+            finding["message"].as_str().unwrap().to_owned()
+        })
+}
+
+#[test]
+fn should_ask_for_the_scale_line_when_the_environment_is_a_list() {
+    let message = shared_candidate_message(LIST_MODEL);
+
+    assert!(
+        message.contains("add `scale: ${POSTGRES_SCALE:-1}`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn should_give_the_reason_when_the_uninterpolated_model_is_not_understood() {
+    let message = shared_candidate_message(r#"{"services":{"postgres":{"environment":"secret"}}}"#);
+
+    assert!(
+        message
+            .starts_with("postgres could not be checked for sharing (devslot does not understand"),
+        "{message}"
+    );
+    assert!(!message.contains("secret"), "{message}");
+}
