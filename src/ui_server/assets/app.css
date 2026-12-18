@@ -385,6 +385,7 @@ a.side-button {
 }
 
 .action-bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -392,16 +393,13 @@ a.side-button {
   margin: 0.75rem 0;
 }
 
-.menu-wrap {
-  position: relative;
-}
-
 .menu {
   position: absolute;
   z-index: 2;
   left: 0;
-  min-width: 18rem;
+  right: 0;
   max-width: 24rem;
+  overflow-wrap: anywhere;
   margin: 0.25rem 0 0;
   padding: 0.25rem;
   list-style: none;
