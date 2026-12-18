@@ -35,8 +35,11 @@ export function OwnServicesCard({ view }: Readonly<{ view: OwnServicesView }>) {
 			<div className="own-heading">
 				<h2 id={titleId}>Services propres à une instance</h2>
 				<p className="muted-small">
-					Ceux qu'aucun serveur partagé ne remplace : ils suivent l'instance et
-					disparaissent avec son worktree.
+					Image que devslot ne partage pas, ou instance lancée avec{' '}
+					<span className="mono" data-single-line="">
+						--isolated
+					</span>{' '}
+					: ils suivent l'instance et disparaissent avec son worktree.
 				</p>
 			</div>
 			{groups.length > 0 ? (

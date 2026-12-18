@@ -1,5 +1,3 @@
-import { Icon } from '#shell/icons.tsx';
-
 type OpenLinkProps = { name: string; url: string; className: string };
 
 export const OpenLink = ({ name, url, className }: Readonly<OpenLinkProps>) => (
@@ -12,6 +10,5 @@ export const OpenLink = ({ name, url, className }: Readonly<OpenLinkProps>) => (
 		data-single-line=""
 	>
 		Ouvrir {name}
-		<Icon name="external" />
 	</a>
 );

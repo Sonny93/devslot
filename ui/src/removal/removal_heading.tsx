@@ -8,7 +8,7 @@ export const RemovalHeading = ({
 	instance,
 	machine,
 }: Readonly<RemovalHeadingProps>) => (
-	<header className="removal-heading">
+	<div className="removal-heading">
 		<span className="removal-mark">
 			<Icon name="trash" />
 		</span>
@@ -25,5 +25,5 @@ export const RemovalHeading = ({
 				, projet {projectOf(instance)} sur {machine}
 			</p>
 		</div>
-	</header>
+	</div>
 );

@@ -38,6 +38,7 @@
 .removal-title h2 {
 	margin: 0;
 	font-size: 15px;
+	font-weight: 600;
 	line-height: 21px;
 }
 
@@ -49,6 +50,7 @@
 	margin: 0;
 	padding: 0;
 	border: 1px solid var(--ms-color-border);
+	padding-block: 3px;
 	border-radius: var(--ms-radius-control);
 	list-style: none;
 }
@@ -57,11 +59,7 @@
 	display: grid;
 	grid-template-columns: 60px minmax(0, 1fr);
 	gap: 8px;
-	padding: 7px 12px;
-}
-
-.check-list li + li {
-	border-top: 1px solid var(--ms-color-border);
+	padding: 4px 12px;
 }
 
 .check-label {

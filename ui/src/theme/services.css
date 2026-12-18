@@ -7,12 +7,15 @@
 	font-size: 13px;
 }
 
-.services p,
 .services ul,
 .services h2 {
 	margin: 0;
 	padding: 0;
 	list-style: none;
+}
+
+.services p {
+	margin: 0;
 }
 
 .services h2 {
@@ -101,12 +104,26 @@
 	font-weight: 600;
 }
 
+.service-table td:first-of-type,
+.service-table td:last-of-type {
+	padding-top: 9px;
+}
+
+/* The mock-up paints the state as coloured words. */
+.service-table .status-pill .icon {
+	display: none;
+}
+
 .service-table td.mono {
 	font-size: 12px;
 }
 
 .service-table th a,
 .own-row > a {
+	display: inline-block;
+	min-width: 24px;
+	padding: 3px 0;
+	line-height: 18px;
 	color: var(--ms-color-ink);
 	text-decoration: none;
 }
@@ -141,7 +158,55 @@
 .own-open {
 	display: inline-flex;
 	align-items: center;
+	min-height: 24px;
 	gap: 4px;
 	margin-left: 8px;
 	color: var(--ms-color-primary-ink);
+}
+
+.services .card {
+	position: relative;
+	container: service-card / inline-size;
+}
+
+/* Too narrow for three columns: the name takes a line of its own. */
+@container service-card (max-width: 34rem) {
+	.service-table,
+	.service-table tbody {
+		display: block;
+	}
+
+	.service-table thead {
+		position: absolute;
+		clip-path: inset(50%);
+		pointer-events: none;
+	}
+
+	.service-table tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 12px;
+		padding: 4px 12px;
+		border-top: 1px solid var(--ms-color-border);
+	}
+
+	.service-table th,
+	.service-table td {
+		padding: 0;
+		border: 0;
+	}
+
+	.service-table th {
+		flex-basis: 100%;
+	}
+
+	.service-table td:first-of-type,
+	.service-table td:last-of-type {
+		padding-top: 0;
+	}
+}
+
+.own-heading .mono {
+	white-space: nowrap;
 }

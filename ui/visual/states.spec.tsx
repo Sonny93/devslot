@@ -2,7 +2,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 
-import { fetchState, postAction } from '#api.ts';
+import { fetchRemovalPreview, fetchState, postAction } from '#api.ts';
 import {
 	animationsEnd,
 	DONE_ANSWER,
@@ -13,6 +13,7 @@ import {
 	menuButtonOf,
 	menuItem,
 	mountApp,
+	REFUSED_PREVIEW,
 	resetApi,
 	stateAnswer,
 	unmountApp,
@@ -111,6 +112,24 @@ async function openTheLastAction() {
 	);
 }
 
+function refuseTheRemoval() {
+	vi.mocked(fetchRemovalPreview).mockResolvedValue(REFUSED_PREVIEW);
+}
+
+async function openRemoval() {
+	await menuButtonOf('my-links-old-ui-77e0').click();
+	await menuItem(/Supprimer le worktree/).click();
+	await expect
+		.element(page.getByRole('dialog').getByRole('list'))
+		.toBeVisible();
+}
+
+async function scrollToOwnServices() {
+	const heading = page.getByRole('heading', { name: /Services propres/ });
+	await expect.element(heading).toBeVisible();
+	heading.element().scrollIntoView();
+}
+
 type State = {
 	name: string;
 	arrange?: () => void;
@@ -138,6 +157,10 @@ const STATES: readonly State[] = [
 	{ name: 'toast-success', reach: succeed },
 	{ name: 'toast-failure', reach: fail },
 	{ name: 'toast-unknown', reach: loseTheAnswer },
+	{ name: 'removal-accepted', reach: openRemoval },
+	{ name: 'removal-refused', arrange: refuseTheRemoval, reach: openRemoval },
+	{ name: 'services', hash: '#services' },
+	{ name: 'services-own', hash: '#services', reach: scrollToOwnServices },
 ];
 
 /** Any CSS colour as the four channels the browser paints. */
