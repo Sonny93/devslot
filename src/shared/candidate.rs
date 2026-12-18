@@ -284,6 +284,29 @@ const fn port_reason(family: SharedFamily) -> &'static str {
     }
 }
 
+/// Whether `mailpit readyz`, added in v1.15.1, is in the image: a tag without
+/// a patch or minor number follows the latest release of its line.
+fn has_readiness_command(image: Option<&str>) -> bool {
+    let Some(tag) = image.and_then(exact_tag) else {
+        return false;
+    };
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let version = version.split('-').next().unwrap_or(version);
+    let Ok(numbers) = version
+        .split('.')
+        .map(str::parse)
+        .collect::<Result<Vec<u32>, _>>()
+    else {
+        return false;
+    };
+    match numbers[..] {
+        [1, minor, patch, ..] => (minor, patch) >= (15, 1),
+        [1, minor] => minor >= 15,
+        [major, ..] => major >= 1,
+        [] => false,
+    }
+}
+
 fn structural_reasons(
     name: &str,
     family: SharedFamily,
@@ -308,6 +331,10 @@ fn structural_reasons(
     refuse(
         service.build.is_some(),
         "the service is built from the repository",
+    );
+    refuse(
+        family == SharedFamily::Mailpit && !has_readiness_command(service.image.as_deref()),
+        "the mailpit image is older than v1.15.1, or its tag does not give a version: devslot could not tell when the server is ready",
     );
     refuse(
         service
@@ -577,6 +604,29 @@ mod tests {
         assert!(
             matches!(&candidates[0].verdict, Verdict::Refused(reasons) if reasons[0].contains("depends"))
         );
+    }
+
+    #[test]
+    fn should_know_which_mailpit_tags_have_the_readiness_command() {
+        let known = [
+            "v1.15.1",
+            "v1.15",
+            "v1.28",
+            "1.30.0",
+            "v1",
+            "v2.0",
+            "v1.28-arm64",
+        ];
+        let unknown = ["v1.15.0", "v1.14", "v0.9", "edge", "latest"];
+
+        for tag in known {
+            let image = format!("axllent/mailpit:{tag}");
+            assert!(has_readiness_command(Some(&image)), "{tag}");
+        }
+        for tag in unknown {
+            let image = format!("axllent/mailpit:{tag}");
+            assert!(!has_readiness_command(Some(&image)), "{tag}");
+        }
     }
 
     #[test]
