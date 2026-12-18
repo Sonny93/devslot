@@ -300,6 +300,35 @@ fn should_remove_a_worktree_given_by_path() {
 }
 
 #[test]
+fn should_print_only_the_json_object_when_docker_names_the_containers_it_removes() {
+    let sandbox = sandbox();
+    sandbox.created("feature-x");
+    let digest = preview_of(&sandbox, "feature-x")["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let containers = sandbox
+        .main
+        .machine()
+        .write_scratch("containers.txt", "abc123\n");
+
+    let run = sandbox.main.run_with(
+        &[
+            "worktree",
+            "rm",
+            "feature-x",
+            "--yes",
+            "--json",
+            &format!("--expect={digest}"),
+        ],
+        &[("DOCKER_FAKE_CONTAINERS", containers.to_str().unwrap())],
+    );
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(json_of(&run)["outcome"], "removed");
+}
+
+#[test]
 fn should_refuse_a_locked_worktree_and_call_neither_docker_nor_the_registry() {
     let sandbox = sandbox();
     let path = sandbox.created("feature-x");

@@ -25,7 +25,7 @@
 # `volume ls` prints the file $DOCKER_FAKE_VOLUMES when set, else nothing.
 # `docker ps -aq` prints the file $DOCKER_FAKE_CONTAINERS when set, `network ls`
 # prints the file $DOCKER_FAKE_NETWORKS when set; `docker rm` and `network rm`
-# exit 0 after logging. Their names in $DOCKER_FAKE_FAIL_COMMANDS are
+# print each name they removed, like docker, and exit 0 after logging. Their names in $DOCKER_FAKE_FAIL_COMMANDS are
 # `docker_ps`, `docker_rm`, `network_ls`, `network_rm`, `volume_ls`, `volume_rm`.
 # `docker ps --all --no-trunc --format ...` (the
 # machine-wide listing of `ds ls`) prints the file $DOCKER_FAKE_RUNNING_PROJECTS
@@ -114,7 +114,17 @@ for failing_command in ${DOCKER_FAKE_FAIL_COMMANDS:-}; do
 done
 
 case "$subcommand" in
-  up | down | rm | "volume rm" | "docker rm" | "network rm") exit 0 ;;
+  up | down | rm | "volume rm") exit 0 ;;
+  "docker rm" | "network rm")
+    # Like the real docker, which prints what it removed.
+    for removed in "$@"; do
+      case "$removed" in
+        rm | network | -f | -v) ;;
+        *) echo "$removed" ;;
+      esac
+    done
+    exit 0
+    ;;
   "docker ps")
     case " $* " in
       *" --format "*)

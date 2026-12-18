@@ -260,10 +260,18 @@ impl DockerRunner {
     }
 
     fn run_visible(&self, mut command: Command, name: &'static str) -> Result<(), RunnerError> {
-        command
-            .stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit());
+        command.stdout(Stdio::inherit());
+        self.run_with_errors_visible(command, name)
+    }
+
+    /// Like [`Self::run_visible`], with stdout left to the caller. A removal
+    /// discards it: the names docker prints would end up in the `--json` output.
+    fn run_with_errors_visible(
+        &self,
+        mut command: Command,
+        name: &'static str,
+    ) -> Result<(), RunnerError> {
+        command.stdin(Stdio::inherit()).stderr(Stdio::inherit());
         let status = spawn_with_retry(&mut command)
             .and_then(|mut child| child.wait())
             .map_err(|error| RunnerError::Unavailable {
@@ -432,8 +440,8 @@ impl DockerRunner {
             return Ok(());
         }
         let mut command = self.plain_command(&[]);
-        command.args(base).args(names);
-        self.run_visible(command, name)
+        command.args(base).args(names).stdout(Stdio::null());
+        self.run_with_errors_visible(command, name)
     }
 }
 
