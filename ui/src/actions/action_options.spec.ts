@@ -97,6 +97,28 @@ describe('instanceActionOptions', () => {
 		expect(readAtOf(client)).toBe('after');
 	});
 
+	it('should stay pending until a read ends when another action cancels its own', async () => {
+		const client = await watchState();
+		const cancelledRead = deferredAnswer();
+		const nextRead = deferredAnswer();
+		vi.mocked(fetchState)
+			.mockReturnValueOnce(cancelledRead.promise)
+			.mockReturnValueOnce(nextRead.promise);
+		let isDone = false;
+		const done = runStop(client).then(() => (isDone = true));
+		await vi.waitFor(() => expect(fetchState).toHaveBeenCalledTimes(2));
+		vi.mocked(postAction).mockReturnValueOnce(deferredAnswer().promise);
+		const other = instanceActionOptions(client, 'blog', () => {});
+
+		void new MutationObserver(client, other).mutate('stop');
+
+		await vi.waitFor(() => expect(fetchState).toHaveBeenCalledTimes(3));
+		expect(isDone).toBe(false);
+		nextRead.resolve(stateReadAt('after'));
+		await done;
+		expect(readAtOf(client)).toBe('after');
+	});
+
 	it('should keep only the last outcome of the instance', async () => {
 		const client = await watchState();
 		await runStop(client);

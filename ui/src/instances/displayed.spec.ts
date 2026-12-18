@@ -19,7 +19,8 @@ function buildSnapshot(state: string): Snapshot {
 }
 
 describe('showsTransition', () => {
-	it.each<[boolean, string, string, Selection, string | null]>([
+	it.each<[boolean, string, string, Selection | null, string | null]>([
+		[false, 'the page has no list', 'starting', null, null],
 		[true, 'a row starts', 'starting', EVERYTHING, null],
 		[false, 'every row is settled', 'running', EVERYTHING, null],
 		[

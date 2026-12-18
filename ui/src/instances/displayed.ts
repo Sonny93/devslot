@@ -19,18 +19,20 @@ export function shownInstances(
 			);
 }
 
-/** Whether something on screen, row or panel, is starting or stopping. */
+/**
+ * Whether something on screen, row or panel, is starting or stopping. A page
+ * without the list has a `null` selection.
+ */
 export function showsTransition(
 	snapshot: Snapshot | null,
-	selection: Readonly<Selection>,
+	selection: Readonly<Selection> | null,
 	selectedName: string | null
 ): boolean {
 	const selected = instancesOf(snapshot?.listing).filter(
 		(instance) => instance.name === selectedName
 	);
-	return [...shownInstances(snapshot, selection), ...selected].some(
-		isInTransition
-	);
+	const rows = selection === null ? [] : shownInstances(snapshot, selection);
+	return [...rows, ...selected].some(isInTransition);
 }
 
 export function emptyListText(

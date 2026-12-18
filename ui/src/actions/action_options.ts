@@ -22,6 +22,24 @@ function forgetEarlierActions(client: QueryClient, name: string) {
 	}
 }
 
+function countEndedReads(client: QueryClient): number {
+	const read = client.getQueryState(STATE_KEY);
+	return read === undefined ? 0 : read.dataUpdateCount + read.errorUpdateCount;
+}
+
+/** Reads until a read ends: another action cancels the one running. */
+async function readStateAfterAnswer(client: QueryClient) {
+	const filters = { queryKey: STATE_KEY };
+	await client.cancelQueries(filters);
+	const endedBefore = countEndedReads(client);
+	await client.invalidateQueries(filters);
+	while (client.getQueryState(STATE_KEY) !== undefined) {
+		if (countEndedReads(client) > endedBefore) return;
+		// oxlint-disable-next-line no-await-in-loop -- one read at a time, on purpose
+		await client.refetchQueries(filters, { cancelRefetch: false });
+	}
+}
+
 /**
  * An action of an instance. A read started before the action never replaces
  * what it changed, and the instance stays pending until the state is read
@@ -43,8 +61,7 @@ export function instanceActionOptions(
 		onSuccess: report,
 		onSettled: async () => {
 			forgetEarlierActions(client, name);
-			await client.cancelQueries({ queryKey: STATE_KEY });
-			await client.invalidateQueries({ queryKey: STATE_KEY });
+			await readStateAfterAnswer(client);
 		},
 	};
 }

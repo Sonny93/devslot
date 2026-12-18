@@ -50,14 +50,15 @@ export function App() {
 	const { message, announce } = useAnnouncer();
 	const selection = { filterId, query, project };
 	const selectedName = selectionFromHash(hash);
+	const page = pageFromHash(hash);
+	const listSelection = page === 'services' ? null : selection;
 	const { reading, readAgain } = useStateQuery((read) =>
-		showsTransition(read, selection, selectedName)
+		showsTransition(read, listSelection, selectedName)
 	);
 
 	const snapshot = reading?.snapshot ?? null;
 	const listing = snapshot?.listing;
 	const machine = snapshot?.machine;
-	const page = pageFromHash(hash);
 	const pageValue = usePageValue({
 		snapshot,
 		isOffline: Boolean(reading?.failure),
