@@ -24,6 +24,7 @@ import {
 } from '#removal/removal_stage.ts';
 import { useIsShown } from '#removal/use_is_shown.ts';
 import { usePreview } from '#removal/use_preview.ts';
+import { leaveSelection } from '#route/leave_selection.ts';
 
 type RecordedRemoval = RemovalOutcome & RecordedOutcome;
 
@@ -56,6 +57,7 @@ export function useRemoval(name: string, close: () => void): UseRemovalReturn {
 	const pending = usePendingAction(name);
 
 	const report = (outcome: RecordedRemoval) => {
+		if (outcome.isInstanceGone) leaveSelection(name);
 		if (isShown() && !outcome.isInstanceGone) {
 			setAnswer(outcome);
 			if (outcome.removal.kind === 'changed') void preview.refetch();

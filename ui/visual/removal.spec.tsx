@@ -134,6 +134,20 @@ describe('the removal window', () => {
 		expect(postRemoval).toHaveBeenCalledExactlyOnceWith(NAME, DIGEST);
 	});
 
+	it('should leave no address of the removed instance behind its panel', async () => {
+		const end = holdTheRemoval();
+		await page.getByRole('button', { name: NAME, exact: true }).click();
+		await page.getByRole('button', { name: 'Supprimer le worktree…' }).click();
+		await confirmButton().click();
+		reportItGone();
+
+		end(REMOVED_ANSWER);
+
+		await expect.element(toastText(/supprimé, branche/)).toBeVisible();
+		await vi.waitFor(() => expect(window.location.hash).toBe(''));
+		await vi.waitFor(() => expect(document.activeElement).toBe(find('main')));
+	});
+
 	it('should report a removal whose window was closed', async () => {
 		const end = holdTheRemoval();
 		await openFromMenu();
