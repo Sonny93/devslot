@@ -16,6 +16,7 @@ use crate::shared::docker::DockerCli;
 use crate::shared::environment::{test_settings_of, with_shared};
 use crate::shared::error::SharedError;
 use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT};
+use crate::shared::model::SharedFamily;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const FIRST_ACTIVATION_NOTICE: &str = "ds: the database of this instance now lives on a shared server and starts empty; the data of the compose volume stays untouched until ds reset or the removal of the instance";
@@ -141,6 +142,19 @@ pub fn reset_shared(
         lock_timeout: SERVER_LOCK_TIMEOUT,
     };
     lifecycle.reset_instance(&selected)
+}
+
+/// The shared mailboxes among the uses that `service` names, or among all of
+/// them when `service` is `None`: a reset of the instance keeps their mails.
+pub fn kept_mailboxes<'a>(instance: &'a InstanceRecord, service: Option<&str>) -> Vec<&'a str> {
+    instance
+        .shared
+        .iter()
+        .filter(|shared| service.is_none_or(|name| shared.service == name))
+        .filter(|shared| shared.is_switched() && shared.family == SharedFamily::Mailpit)
+        .filter_map(|shared| shared.assignment.as_ref())
+        .map(|assignment| assignment.server.as_str())
+        .collect()
 }
 
 /// Whether `service` of `instance` runs on a shared server.

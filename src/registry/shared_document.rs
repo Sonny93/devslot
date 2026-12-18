@@ -6,8 +6,8 @@ use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike,
 use super::RegistryError;
 use crate::service_images::is_storable_image;
 use crate::shared::model::{
-    SharedAssignment, SharedFamily, SharedServerRecord, SharedUse, TestDatabase,
-    has_valid_variables, is_valid_identifier, is_valid_server_name,
+    Access, DatabaseAccess, ServiceVariables, SharedAssignment, SharedFamily, SharedServerRecord,
+    SharedUse, TestDatabase, has_valid_variables, is_valid_identifier, is_valid_server_name,
 };
 
 const SERVER_KEY: &str = "shared_server";
@@ -26,12 +26,20 @@ pub fn read_servers(document: &DocumentMut) -> Vec<SharedServerRecord> {
         };
         if servers
             .iter()
-            .all(|known| known.name != server.name && known.port != server.port)
+            .all(|known| known.name != server.name && !shares_a_port(known, &server))
         {
             servers.push(server);
         }
     }
     servers
+}
+
+fn shares_a_port(first: &SharedServerRecord, second: &SharedServerRecord) -> bool {
+    let ports = |server: &SharedServerRecord| [Some(server.port), server.web_port];
+    ports(first)
+        .into_iter()
+        .flatten()
+        .any(|port| ports(second).contains(&Some(port)))
 }
 
 fn read_server(table: &Table) -> Option<SharedServerRecord> {
@@ -48,12 +56,17 @@ fn read_server(table: &Table) -> Option<SharedServerRecord> {
         .get("volume")?
         .as_str()
         .filter(|volume| is_valid_server_name(volume))?;
+    let web_port = match family.web_container_port() {
+        Some(_) => Some(read_port(table.get("web_port")?)?),
+        None => None,
+    };
     Some(SharedServerRecord {
         name: name.to_owned(),
         image: image.to_owned(),
         family,
         port: read_port(table.get("port")?)?,
         target: read_port(table.get("target")?)?,
+        web_port,
         volume: volume.to_owned(),
     })
 }
@@ -78,15 +91,24 @@ pub fn read_uses(table: &Table) -> Vec<SharedUse> {
 
 fn read_use(service: &str, fields: &dyn TableLike) -> Option<SharedUse> {
     let text = |key: &str| fields.get(key).and_then(Item::as_str).map(str::to_owned);
+    let family = SharedFamily::from_word(&text("family")?)?;
+    let service_variables = match family {
+        SharedFamily::Postgres => ServiceVariables::Postgres {
+            user: text("user_var")?,
+            password: text("password_var")?,
+            database: text("database_var")?,
+        },
+        SharedFamily::Mailpit => ServiceVariables::Mailpit {
+            web_port: text("web_var")?,
+        },
+    };
     let shared = SharedUse {
         service: service.to_owned(),
         image: text("image").filter(|image| is_storable_image(image))?,
-        family: SharedFamily::from_word(&text("family")?)?,
+        family,
         port_variable: text("port_var")?,
         scale_variable: text("scale_var")?,
-        user_variable: text("user_var")?,
-        password_variable: text("password_var")?,
-        database_variable: text("database_var")?,
+        service_variables,
         has_test_database: fields
             .get("has_test")
             .and_then(Item::as_bool)
@@ -95,25 +117,44 @@ fn read_use(service: &str, fields: &dyn TableLike) -> Option<SharedUse> {
             .get("active")
             .and_then(Item::as_bool)
             .unwrap_or(false),
-        assignment: read_assignment(fields),
+        assignment: read_assignment(family, fields),
     };
     has_valid_variables(&shared).then_some(shared)
 }
 
-fn read_assignment(fields: &dyn TableLike) -> Option<SharedAssignment> {
-    let text = |key: &str| fields.get(key).and_then(Item::as_str);
-    let server = text("server").filter(|server| is_valid_server_name(server))?;
-    let database = text("database").filter(|name| is_valid_identifier(name))?;
-    let role = text("role").filter(|name| is_valid_identifier(name))?;
+fn read_assignment(family: SharedFamily, fields: &dyn TableLike) -> Option<SharedAssignment> {
+    let server = fields
+        .get("server")
+        .and_then(Item::as_str)
+        .filter(|server| is_valid_server_name(server))?;
+    let access = match family {
+        SharedFamily::Postgres => Access::Database(read_database_access(fields)?),
+        SharedFamily::Mailpit => Access::Mailbox {
+            web_port: fields.get("server_web_port").and_then(read_port)?,
+        },
+    };
     Some(SharedAssignment {
         server: server.to_owned(),
         port: fields.get("server_port").and_then(read_port)?,
-        database: database.to_owned(),
-        role: role.to_owned(),
         is_created: fields
             .get("created")
             .and_then(Item::as_bool)
             .unwrap_or(false),
+        access,
+    })
+}
+
+fn read_database_access(fields: &dyn TableLike) -> Option<DatabaseAccess> {
+    let name_of = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Item::as_str)
+            .filter(|name| is_valid_identifier(name))
+            .map(str::to_owned)
+    };
+    Some(DatabaseAccess {
+        database: name_of("database")?,
+        role: name_of("role")?,
         test: read_test_database(fields),
     })
 }
@@ -150,23 +191,45 @@ fn use_fields(shared: &SharedUse) -> InlineTable {
     fields.insert("family", shared.family.word().into());
     fields.insert("port_var", shared.port_variable.as_str().into());
     fields.insert("scale_var", shared.scale_variable.as_str().into());
-    fields.insert("user_var", shared.user_variable.as_str().into());
-    fields.insert("password_var", shared.password_variable.as_str().into());
-    fields.insert("database_var", shared.database_variable.as_str().into());
+    match &shared.service_variables {
+        ServiceVariables::Postgres {
+            user,
+            password,
+            database,
+        } => {
+            fields.insert("user_var", user.as_str().into());
+            fields.insert("password_var", password.as_str().into());
+            fields.insert("database_var", database.as_str().into());
+        }
+        ServiceVariables::Mailpit { web_port } => {
+            fields.insert("web_var", web_port.as_str().into());
+        }
+    }
     fields.insert("active", shared.is_active.into());
     fields.insert("has_test", shared.has_test_database.into());
     if let Some(assignment) = &shared.assignment {
         fields.insert("server", assignment.server.as_str().into());
         fields.insert("server_port", i64::from(assignment.port).into());
-        fields.insert("database", assignment.database.as_str().into());
-        fields.insert("role", assignment.role.as_str().into());
         fields.insert("created", assignment.is_created.into());
-        if let Some(test) = &assignment.test {
-            fields.insert("test_database", test.name.as_str().into());
-            fields.insert("test_created", test.is_created.into());
-        }
+        insert_access(&mut fields, &assignment.access);
     }
     fields
+}
+
+fn insert_access(fields: &mut InlineTable, access: &Access) {
+    match access {
+        Access::Database(database) => {
+            fields.insert("database", database.database.as_str().into());
+            fields.insert("role", database.role.as_str().into());
+            if let Some(test) = &database.test {
+                fields.insert("test_database", test.name.as_str().into());
+                fields.insert("test_created", test.is_created.into());
+            }
+        }
+        Access::Mailbox { web_port } => {
+            fields.insert("server_web_port", i64::from(*web_port).into());
+        }
+    }
 }
 
 /// Writes the uses into an instance table, only when they differ.
@@ -236,6 +299,9 @@ fn server_table(record: &SharedServerRecord) -> Table {
     table.insert("port", value(i64::from(record.port)));
     table.insert("target", value(i64::from(record.target)));
     table.insert("volume", value(record.volume.as_str()));
+    if let Some(web_port) = record.web_port {
+        table.insert("web_port", value(i64::from(web_port)));
+    }
     table
 }
 
@@ -252,4 +318,61 @@ fn server_tables<'a>(
             entry: SERVER_KEY.to_owned(),
             reason: "must be a list of [[shared_server]] tables".to_owned(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn mailbox_server(port: u16, web_port: u16) -> SharedServerRecord {
+        SharedServerRecord {
+            name: "devslot-mailpit-v1-28".to_owned(),
+            image: "axllent/mailpit:v1.28".to_owned(),
+            family: SharedFamily::Mailpit,
+            port,
+            target: 1025,
+            web_port: Some(web_port),
+            volume: "devslot-mailpit-v1-28-data".to_owned(),
+        }
+    }
+
+    fn mailbox_use() -> SharedUse {
+        SharedUse {
+            service: "mailpit".to_owned(),
+            image: "axllent/mailpit:v1.28".to_owned(),
+            family: SharedFamily::Mailpit,
+            port_variable: "SMTP_PORT".to_owned(),
+            scale_variable: "MAILPIT_SCALE".to_owned(),
+            service_variables: ServiceVariables::Mailpit {
+                web_port: "MAILPIT_UI_PORT".to_owned(),
+            },
+            is_active: true,
+            has_test_database: false,
+            assignment: Some(SharedAssignment {
+                server: "devslot-mailpit-v1-28".to_owned(),
+                port: 20001,
+                is_created: true,
+                access: Access::Mailbox { web_port: 20002 },
+            }),
+        }
+    }
+
+    #[test]
+    fn should_read_back_a_mailpit_server_and_its_use_as_written() {
+        let mut document = DocumentMut::new();
+        save_server(
+            &mut document,
+            &mailbox_server(20001, 20002),
+            "registry.toml".as_ref(),
+        )
+        .unwrap();
+        let mut instance = Table::new();
+        set_uses(&mut instance, &[mailbox_use()]);
+        let reread: DocumentMut = document.to_string().parse().unwrap();
+
+        assert_eq!(read_servers(&reread), [mailbox_server(20001, 20002)]);
+        assert_eq!(read_uses(&instance), [mailbox_use()]);
+    }
 }

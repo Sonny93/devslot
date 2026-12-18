@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::model::{SharedFamily, SharedUse};
+use super::model::{ServiceVariables, SharedFamily, SharedUse};
 use super::names::exact_tag;
 use super::test_database::{TestFiles, init_refusal, is_init_target};
 use crate::compose::model::{ComposeConfig, Service};
@@ -19,6 +19,9 @@ const USER_KEY: &str = "POSTGRES_USER";
 const PASSWORD_KEY: &str = "POSTGRES_PASSWORD";
 const DATABASE_KEY: &str = "POSTGRES_DB";
 const SERVER_KEY_PREFIX: &str = "POSTGRES_";
+const MAILBOX_KEY_PREFIX: &str = "MP_";
+/// The settings the shared mailpit server always sets itself.
+const MAILBOX_SERVER_KEYS: [&str; 2] = ["MP_SMTP_AUTH_ACCEPT_ANY", "MP_SMTP_AUTH_ALLOW_INSECURE"];
 
 /// What a service needs to be shared, or the reasons it cannot be.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,13 +83,12 @@ pub struct CandidateInput<'a> {
     pub test_files: &'a TestFiles,
 }
 
-/// Refuses every candidate: without writing, `.env.test` cannot be written
-/// and the database name, which only goes through the `.env` blocks, would
-/// reach nothing.
+/// Refuses every candidate: without writing, the `.env` blocks that carry the
+/// switch cannot be written.
 pub fn refuse_without_writing(candidates: &mut [SharedCandidate]) {
     for candidate in candidates {
         candidate.verdict = Verdict::Refused(vec![
-            "writing is disabled ([write] enabled = false), and the database name only goes through .env"
+            "writing is disabled ([write] enabled = false), and the switch is written in .env"
                 .to_owned(),
         ]);
     }
@@ -107,14 +109,14 @@ pub fn find_candidates(
         let Some((image, family)) = shareable_image(service) else {
             continue;
         };
-        let mut reasons = structural_reasons(name, service, config, input);
+        let mut reasons = structural_reasons(name, family, service, config, input);
         let mut details = None;
         if reasons.is_empty() {
             let model = raw_model.get_or_insert_with(|| {
                 raw().and_then(|text| serde_json::from_str::<RawModel>(&text).ok())
             });
             match model.as_ref()?.services.get(name) {
-                Some(raw_service) => match identifier_variables(raw_service) {
+                Some(raw_service) => match raw_variables(family, raw_service) {
                     Ok(found) => details = Some(found),
                     Err(found) => reasons = found,
                 },
@@ -134,11 +136,17 @@ pub fn find_candidates(
     Some(candidates)
 }
 
+/// What the uninterpolated model says about a service.
 struct Variables {
-    user: String,
-    password: String,
-    database: String,
+    /// The user, password and database variables of a Postgres service.
+    credentials: Option<[String; 3]>,
     scale: Option<String>,
+}
+
+/// The port variables a service publishes its server through.
+struct PortVariables {
+    main: String,
+    web: Option<String>,
 }
 
 fn verdict_of(
@@ -149,12 +157,22 @@ fn verdict_of(
     input: &CandidateInput<'_>,
     found: &Variables,
 ) -> Verdict {
-    let Some(port_variable) = published_variable(service, family, input) else {
-        return Verdict::Refused(vec![
-            "the port is not one of the port variables devslot manages".to_owned(),
-        ]);
+    let Some(ports) = published_variables(service, family, input) else {
+        return Verdict::Refused(vec![port_reason(family).to_owned()]);
     };
-    let test_database = input.test_files.database_of(&found.database);
+    let service_variables = match (&found.credentials, ports.web) {
+        (Some([user, password, database]), None) => ServiceVariables::Postgres {
+            user: user.clone(),
+            password: password.clone(),
+            database: database.clone(),
+        },
+        (None, Some(web_port)) => ServiceVariables::Mailpit { web_port },
+        _ => return Verdict::Refused(vec![port_reason(family).to_owned()]),
+    };
+    let test_database = found
+        .credentials
+        .as_ref()
+        .and_then(|[_, _, database]| input.test_files.database_of(database));
     let refusal = test_database
         .and_then(|_| input.test_files.write_refusal())
         .map(str::to_owned)
@@ -172,11 +190,9 @@ fn verdict_of(
         service: name.to_owned(),
         image: image.to_owned(),
         family,
-        port_variable: port_variable.clone(),
+        port_variable: ports.main.clone(),
         scale_variable,
-        user_variable: found.user.clone(),
-        password_variable: found.password.clone(),
-        database_variable: found.database.clone(),
+        service_variables: service_variables.clone(),
         is_active: true,
         has_test_database: test_database.is_some(),
         assignment: None,
@@ -191,24 +207,18 @@ fn verdict_of(
 fn with_distinct_variables(shared: SharedUse) -> Verdict {
     if has_duplicates(&shared.variables()) {
         return Verdict::Refused(vec![
-            "the port, scale, user, password and database variables must be five different variables"
-                .to_owned(),
+            "the port, scale and other variables of the service must all be different".to_owned(),
         ]);
     }
     Verdict::Eligible(shared)
 }
 
 fn with_distinct_variables_needing_scale(shared: SharedUse) -> Verdict {
-    let others = [
-        shared.port_variable.as_str(),
-        shared.user_variable.as_str(),
-        shared.password_variable.as_str(),
-        shared.database_variable.as_str(),
-    ];
+    let mut others = shared.variables();
+    others.retain(|name| !name.is_empty());
     if has_duplicates(&others) {
         return Verdict::Refused(vec![
-            "the port, user, password and database variables must be four different variables"
-                .to_owned(),
+            "the port and other variables of the service must all be different".to_owned(),
         ]);
     }
     Verdict::NeedsScaleLine(shared)
@@ -227,17 +237,36 @@ fn shareable_image(service: &Service) -> Option<(&str, SharedFamily)> {
     Some((image, family))
 }
 
-fn published_variable(
+fn published_variables(
     service: &Service,
     family: SharedFamily,
     input: &CandidateInput<'_>,
-) -> Option<String> {
-    let [mapping] = service.ports.as_slice() else {
-        return None;
-    };
-    if input.probed.container_port(mapping) != Some(family.container_port()) {
+) -> Option<PortVariables> {
+    let web_target = family.web_container_port();
+    if service.ports.len() != 1 + usize::from(web_target.is_some()) {
         return None;
     }
+    let variable_of = |target: u16| managed_variable_of(service, target, input);
+    let web = match web_target {
+        Some(target) => Some(variable_of(target)?),
+        None => None,
+    };
+    Some(PortVariables {
+        main: variable_of(family.container_port())?,
+        web,
+    })
+}
+
+/// The managed port variable that publishes the container port `target`.
+fn managed_variable_of(
+    service: &Service,
+    target: u16,
+    input: &CandidateInput<'_>,
+) -> Option<String> {
+    let mapping = service
+        .ports
+        .iter()
+        .find(|mapping| input.probed.container_port(mapping) == Some(target))?;
     let variable = input.probed.variable_published_by(mapping)?;
     input
         .managed_variables
@@ -246,8 +275,18 @@ fn published_variable(
         .then(|| variable.to_owned())
 }
 
+const fn port_reason(family: SharedFamily) -> &'static str {
+    match family {
+        SharedFamily::Postgres => "the port is not one of the port variables devslot manages",
+        SharedFamily::Mailpit => {
+            "the SMTP (1025) and web (8025) ports must be the only ones, each published by a port variable devslot manages"
+        }
+    }
+}
+
 fn structural_reasons(
     name: &str,
+    family: SharedFamily,
     service: &Service,
     config: &ComposeConfig,
     input: &CandidateInput<'_>,
@@ -285,7 +324,7 @@ fn structural_reasons(
         "the service sets an entrypoint",
     );
     refuse(
-        mounts_repository_files(service, input.root),
+        mounts_repository_files(service, family, input.root),
         "the service mounts files of the repository",
     );
     refuse(
@@ -293,16 +332,17 @@ fn structural_reasons(
         "another service depends on it",
     );
     refuse(
-        published_variable(service, SharedFamily::Postgres, input).is_none(),
-        "the port is not one of the port variables devslot manages",
+        published_variables(service, family, input).is_none(),
+        port_reason(family),
     );
     reasons
 }
 
-fn mounts_repository_files(service: &Service, root: &Path) -> bool {
+fn mounts_repository_files(service: &Service, family: SharedFamily, root: &Path) -> bool {
+    let has_init_scripts = family == SharedFamily::Postgres;
     service.volumes.iter().any(|mount| {
         mount.kind == "bind"
-            && !mount.target.as_deref().is_some_and(is_init_target)
+            && !(has_init_scripts && mount.target.as_deref().is_some_and(is_init_target))
             && mount
                 .source
                 .as_deref()
@@ -316,7 +356,48 @@ fn has_dependants(name: &str, config: &ComposeConfig) -> bool {
     })
 }
 
-fn identifier_variables(service: &RawService) -> Result<Variables, Vec<String>> {
+fn raw_variables(family: SharedFamily, service: &RawService) -> Result<Variables, Vec<String>> {
+    let credentials = match family {
+        SharedFamily::Postgres => Some(identifier_variables(service)?),
+        SharedFamily::Mailpit => {
+            refuse_other_mailbox_settings(service)?;
+            None
+        }
+    };
+    let scale = service
+        .scale
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .and_then(whole_reference)
+        .map(str::to_owned);
+    refuse_reserved(credentials.iter().flatten().chain(scale.as_ref()))?;
+    Ok(Variables { credentials, scale })
+}
+
+/// The shared server is made by devslot: a setting it does not make would be
+/// lost without a word.
+fn refuse_other_mailbox_settings(service: &RawService) -> Result<(), Vec<String>> {
+    let has_others = service.environment.keys().any(|key| {
+        key.starts_with(MAILBOX_KEY_PREFIX) && !MAILBOX_SERVER_KEYS.contains(&key.as_str())
+    });
+    if has_others {
+        return Err(vec!["the service sets another MP_ variable".to_owned()]);
+    }
+    Ok(())
+}
+
+fn refuse_reserved<'a>(names: impl Iterator<Item = &'a String>) -> Result<(), Vec<String>> {
+    let reasons: Vec<String> = names
+        .filter(|name| is_reserved(name))
+        .map(|name| format!("{name} is a reserved variable name"))
+        .collect();
+    if reasons.is_empty() {
+        return Ok(());
+    }
+    Err(reasons)
+}
+
+fn identifier_variables(service: &RawService) -> Result<[String; 3], Vec<String>> {
     let mut reasons = Vec::new();
     let mut variable_of = |key: &str| {
         let found = service
@@ -345,27 +426,7 @@ fn identifier_variables(service: &RawService) -> Result<Variables, Vec<String>> 
     if !reasons.is_empty() {
         return Err(reasons);
     }
-    let scale = service
-        .scale
-        .as_ref()
-        .and_then(serde_json::Value::as_str)
-        .and_then(whole_reference)
-        .map(str::to_owned);
-    let reserved: Vec<String> = [&user, &password, &database]
-        .into_iter()
-        .chain(scale.as_ref())
-        .filter(|name| is_reserved(name))
-        .map(|name| format!("{name} is a reserved variable name"))
-        .collect();
-    if !reserved.is_empty() {
-        return Err(reserved);
-    }
-    Ok(Variables {
-        user,
-        password,
-        database,
-        scale,
-    })
+    Ok([user, password, database])
 }
 
 /// The variable a value is made of when it is nothing else than `${NAME}`,
@@ -581,6 +642,69 @@ mod tests {
 
         assert!(
             matches!(&candidates[0].verdict, Verdict::Refused(reasons) if reasons[0].contains("init.sql"))
+        );
+    }
+
+    const MAILPIT: &str = r#"{"services":{"mailpit":{"image":"axllent/mailpit:v1.28","scale":@MAILPIT_SCALE@,
+        "ports":[{"target":1025,"published":"@SMTP_PORT@"},{"target":8025,"published":"@MAIL_UI_PORT@"}]}}}"#;
+
+    const MAILPIT_RAW: &str = r#"{"services":{"mailpit":{"scale":"${MAILPIT_SCALE:-1}",
+        "environment":{"MP_SMTP_AUTH_ACCEPT_ANY":"1"}}}}"#;
+
+    fn run_mailpit(config_json: &str, raw: &str) -> Verdict {
+        let probed = probed(
+            config_json,
+            &[
+                ("SMTP_PORT", "1025"),
+                ("MAIL_UI_PORT", "8025"),
+                ("MAILPIT_SCALE", "1"),
+            ],
+        );
+        let managed = vec!["SMTP_PORT".to_owned(), "MAIL_UI_PORT".to_owned()];
+        let input = CandidateInput {
+            probed: &probed,
+            root: Path::new("/work/app"),
+            managed_variables: &managed,
+            is_enabled: true,
+            test_files: &TestFiles::default(),
+        };
+        find_candidates(&input, &|| Some(raw.to_owned()))
+            .unwrap()
+            .remove(0)
+            .verdict
+    }
+
+    #[test]
+    fn should_share_a_mailpit_service_through_its_two_ports_and_its_scale() {
+        let verdict = run_mailpit(MAILPIT, MAILPIT_RAW);
+
+        let Verdict::Eligible(shared) = verdict else {
+            panic!("expected an eligible service, got {verdict:?}");
+        };
+        assert_eq!(
+            shared.variables(),
+            ["SMTP_PORT", "MAILPIT_SCALE", "MAIL_UI_PORT"]
+        );
+        assert!(!shared.has_test_database);
+    }
+
+    #[test]
+    fn should_refuse_a_mailpit_service_that_the_shared_server_would_not_match() {
+        let one_port = MAILPIT.replace(r#",{"target":8025,"published":"@MAIL_UI_PORT@"}"#, "");
+        let literal_port = MAILPIT.replace("\"@MAIL_UI_PORT@\"", "\"8025\"");
+        let other_setting = MAILPIT_RAW.replace("MP_SMTP_AUTH_ACCEPT_ANY", "MP_MAX_MESSAGES");
+
+        let verdicts = [
+            run_mailpit(&one_port, MAILPIT_RAW),
+            run_mailpit(&literal_port, MAILPIT_RAW),
+            run_mailpit(MAILPIT, &other_setting),
+        ];
+
+        assert!(
+            verdicts
+                .iter()
+                .all(|verdict| matches!(verdict, Verdict::Refused(_))),
+            "{verdicts:?}"
         );
     }
 

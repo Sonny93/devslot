@@ -10,7 +10,8 @@ use crate::error::ToolError;
 use crate::global_config::SlotGeometry;
 use crate::port_probe::SystemPortProbe;
 use crate::shared::docker::DockerCli;
-use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT};
+use crate::shared::lifecycle::{Lifecycle, SERVER_LOCK_TIMEOUT, ServerReset};
+use crate::shared::model::SharedFamily;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered";
@@ -54,7 +55,8 @@ pub fn run_shared_restart(name: &str) -> Result<u8, ToolError> {
     Ok(exit_code::SUCCESS)
 }
 
-/// Recreates the empty database of every instance that uses the server.
+/// Empties the server: the databases of every instance that uses it, or its
+/// common inbox.
 pub fn run_shared_reset(name: &str, policy: ConfirmationPolicy) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
     let registry = machine.store.read()?;
@@ -62,18 +64,27 @@ pub fn run_shared_reset(name: &str, policy: ConfirmationPolicy) -> Result<u8, To
         .users_of_server(name)
         .map(|user| user.name.clone())
         .collect();
-    let prompt = format!(
-        "Empty the databases of {} on the shared server {name}? [y/N] ",
-        if users.is_empty() {
-            "no instance".to_owned()
-        } else {
-            users.join(", ")
-        }
-    );
+    let is_mailbox = registry
+        .shared_server(name)
+        .is_some_and(|server| server.family == SharedFamily::Mailpit);
+    let users = if users.is_empty() {
+        "no instance".to_owned()
+    } else {
+        users.join(", ")
+    };
+    let prompt = if is_mailbox {
+        format!("Empty the common inbox of the shared server {name}, used by {users}? [y/N] ")
+    } else {
+        format!("Empty the databases of {users} on the shared server {name}? [y/N] ")
+    };
     if let Some(code) = exit_code_unless_confirmed(RESET_COMMAND_NAME, policy, &prompt) {
         return Ok(code);
     }
-    let count = with_lifecycle(&machine, |lifecycle| Ok(lifecycle.reset_server(name)?))?;
-    eprintln!("ds: {count} database(s) on {name} are empty again");
+    match with_lifecycle(&machine, |lifecycle| Ok(lifecycle.reset_server(name)?))? {
+        ServerReset::Databases(count) => {
+            eprintln!("ds: {count} database(s) on {name} are empty again");
+        }
+        ServerReset::Mailbox => eprintln!("ds: the inbox of {name} is empty again"),
+    }
     Ok(exit_code::SUCCESS)
 }

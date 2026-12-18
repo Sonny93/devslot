@@ -95,12 +95,12 @@ The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one.
 
 ## Shared servers
 
-A Postgres service that qualifies (see [Shared services](rules.md#shared-services)) runs on one server per image and per machine, with a database and a role for each instance. `ds up` and `ds run` create them, and say so once on the first activation: the app sees an empty database, and the volume of the compose service stays until you reset or remove the instance. Afterwards both commands start the server again when it is stopped or gone. A command waits up to seven minutes for another one working on the same server.
+A Postgres or mailpit service that qualifies (see [Shared services](rules.md#shared-services)) runs on one server per image and per machine: a Postgres has a database and a role for each instance, a mailpit is one inbox common to all of them. `ds up` and `ds run` create them, and say so once on the first activation: the app sees an empty database, and the volume of the compose service stays until you reset or remove the instance. Afterwards both commands start the server again when it is stopped or gone. A command waits up to seven minutes for another one working on the same server.
 
 **`ds psql [<service>]`.** Opens `psql` on the database of the instance, as its own role, in a throwaway container that shares only the network of the server: files (`\i`, `\copy`) are those of that container, so pipe SQL in instead. The service is optional when the instance has one database on a shared server. It exits 1 when the checkout is not registered or has no such database.
 
-**`ds shared restart <server>`.** Restarts the container of the server (the name is the one `ds ls` lists) and waits until it accepts connections. For the user: the `PreToolUse` hook refuses `ds shared` to agents.
+**`ds shared restart <server>`.** Restarts the container of the server (the name is the one `ds ls` lists) and waits until it accepts connections (for a mailpit, until it answers its readiness check). For the user: the `PreToolUse` hook refuses `ds shared` to agents.
 
-**`ds shared reset <server> [--yes]`.** Names the instances that use the server, asks for confirmation (a terminal, or `--yes`), then recreates the empty database of each. Other servers and the databases of other projects are not touched.
+**`ds shared reset <server> [--yes]`.** Names the instances that use the server, asks for confirmation (a terminal, or `--yes`), then recreates the empty database of each; for a mailpit server it empties the common inbox, the mails of every instance. `ds reset` of an instance never does: it keeps the mails and says so. Other servers and the databases of other projects are not touched.
 
 `ds info` and `ds ls` give the server port and the database names (the test database too when the project has one), `ds env` the server port only; the role and the passwords are never printed. They live in files of mode 0600 under the state folder of devslot.

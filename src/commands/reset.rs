@@ -7,7 +7,7 @@ use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::isolation_gate::is_model_isolated;
 use crate::commands::machine::{Machine, load_instance_context, locate_checkout};
-use crate::commands::shared_step::{is_switched_service, reset_shared};
+use crate::commands::shared_step::{is_switched_service, kept_mailboxes, reset_shared};
 use crate::compose::model::ComposeConfig;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner, delete_project_data};
 use crate::docker::DockerCompose;
@@ -59,6 +59,11 @@ fn reset_shared_databases(
         Ok(count) => {
             if count > 0 {
                 eprintln!("ds: the database on the shared server is empty again");
+            }
+            for server in kept_mailboxes(instance, service) {
+                eprintln!(
+                    "ds: the mails on {server} are kept, every instance reads that mailbox; `ds shared reset {server}` empties it"
+                );
             }
             exit_code::SUCCESS
         }

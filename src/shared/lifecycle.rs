@@ -17,7 +17,10 @@ use crate::registry::store::RegistryStore;
 
 use super::docker::{SharedDocker, SqlTarget};
 use super::error::SharedError;
-use super::model::{SharedAssignment, SharedServerRecord, SharedUse, TestDatabase};
+use super::model::{
+    Access, DatabaseAccess, SharedAssignment, SharedFamily, SharedServerRecord, SharedUse,
+    TestDatabase,
+};
 use super::names;
 use super::secrets::{Login, SecretStore};
 use super::server::{self, ServerContext};
@@ -27,7 +30,6 @@ const REGISTRY_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SERVER_LOCK_TIMEOUT: Duration = Duration::from_secs(420);
 const QUIET_LOCK_WAIT: Duration = Duration::from_secs(2);
 const SERVER_PORT_SLOT: u32 = 0;
-const SERVER_ENDPOINT_PORT: u16 = 5432;
 
 /// What the lifecycle needs from the machine.
 pub struct Lifecycle<'a> {
@@ -58,6 +60,15 @@ pub struct Prepared {
 }
 
 type Pending = Vec<(SharedServerRecord, SharedAssignment)>;
+
+/// What `ds shared reset` emptied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerReset {
+    /// This many databases were made again.
+    Databases(usize),
+    /// The common inbox of a mailpit server.
+    Mailbox,
+}
 
 impl Lifecycle<'_> {
     fn state_directory(&self) -> &Path {
@@ -111,12 +122,15 @@ impl Lifecycle<'_> {
         };
         let mut activated = Vec::new();
         for (server_record, assignment) in pending {
-            if let Some(port) = self.activate(path, &server_record, &assignment)? {
-                activated.push((server_record, SharedAssignment { port, ..assignment }));
+            if let Some(current) = self.activate(path, &server_record, &assignment)? {
+                let assignment = pointed_at(assignment, &current);
+                activated.push((server_record, assignment));
             }
         }
         let pending = activated;
-        let is_first_activation = pending.iter().any(|(_, assignment)| !assignment.is_created);
+        let is_first_activation = pending.iter().any(|(_, assignment)| {
+            !assignment.is_created && assignment.database_access().is_some()
+        });
         let instance = self.mark_created(path, &pending)?;
         Ok(instance.map(|instance| Prepared {
             instance,
@@ -146,31 +160,31 @@ impl Lifecycle<'_> {
         })
     }
 
-    /// The port of the server once the database is there, `None` when the
-    /// instance gave the database up while this waited for the server.
+    /// The server once it holds what the instance needs, `None` when the
+    /// instance gave it up while this waited for the server.
     fn activate(
         &self,
         path: &Path,
         server_record: &SharedServerRecord,
         assignment: &SharedAssignment,
-    ) -> Result<Option<u16>, SharedError> {
+    ) -> Result<Option<SharedServerRecord>, SharedError> {
         self.with_server(&server_record.name, |context| {
             if !is_held(&self.store.read()?, path, assignment) {
                 return Ok(None);
             }
             let current = self.registered_server(server_record)?;
             server::ensure_running(context, &current)
-                .and_then(|_| server::provision(context, &current, assignment))
+                .and_then(|()| server::provision(context, &current, assignment))
                 .inspect_err(|_| {
                     let _ = self.forget_unstarted_server(context, &current);
                 })?;
-            Ok(Some(current.port))
+            Ok(Some(current))
         })
     }
 
     /// The record of the server as the registry holds it now, saved again when
-    /// the failure of another instance forgot it in the meantime, on another
-    /// port when a new server took its own since.
+    /// the failure of another instance forgot it in the meantime, on other
+    /// ports when a new server took its own since.
     fn registered_server(
         &self,
         server_record: &SharedServerRecord,
@@ -179,18 +193,18 @@ impl Lifecycle<'_> {
             if let Some(current) = locked.registry().shared_server(&server_record.name) {
                 return Ok(current.clone());
             }
-            let is_port_taken = locked
-                .registry()
-                .shared_servers
-                .iter()
-                .any(|server| server.port == server_record.port);
-            let restored = SharedServerRecord {
-                port: if is_port_taken {
-                    self.free_server_port(locked.registry())?
-                } else {
-                    server_record.port
-                },
-                ..server_record.clone()
+            let is_port_taken = published_ports(locked.registry())
+                .any(|port| port == server_record.port || Some(port) == server_record.web_port);
+            let restored = if is_port_taken {
+                let (port, web_port) =
+                    self.free_server_ports(locked.registry(), shared_web(server_record))?;
+                SharedServerRecord {
+                    port,
+                    web_port,
+                    ..server_record.clone()
+                }
+            } else {
+                server_record.clone()
             };
             locked.apply(&[RegistryChange::SaveSharedServer(restored.clone())])?;
             Ok(restored)
@@ -247,10 +261,7 @@ impl Lifecycle<'_> {
             .clone()
             .filter(|assignment| assignment.server == server_record.name);
         let assignment = match known {
-            Some(assignment) => SharedAssignment {
-                port: server_record.port,
-                ..assignment
-            },
+            Some(assignment) => pointed_at(assignment, &server_record),
             None => new_assignment(registry, instance, shared, &server_record),
         };
         let assignment = with_test_name(registry, instance, shared, assignment);
@@ -279,26 +290,44 @@ impl Lifecycle<'_> {
             }
             return Ok(existing.clone());
         }
+        let has_web_page = shared.family.web_container_port().is_some();
+        let (port, web_port) = self.free_server_ports(registry, has_web_page)?;
         Ok(SharedServerRecord {
             volume: names::volume_name(&name),
-            port: self.free_server_port(registry)?,
-            target: SERVER_ENDPOINT_PORT,
+            port,
+            web_port,
+            target: shared.family.container_port(),
             image: shared.image.clone(),
             family: shared.family,
             name,
         })
     }
 
-    fn free_server_port(&self, registry: &Registry) -> Result<u16, SharedError> {
+    /// The port of a new server, and a second one for its web page.
+    fn free_server_ports(
+        &self,
+        registry: &Registry,
+        has_web_page: bool,
+    ) -> Result<(u16, Option<u16>), SharedError> {
+        let port = self.free_server_port(registry, None)?;
+        let web_port = has_web_page
+            .then(|| self.free_server_port(registry, Some(port)))
+            .transpose()?;
+        Ok((port, web_port))
+    }
+
+    fn free_server_port(
+        &self,
+        registry: &Registry,
+        excluded: Option<u16>,
+    ) -> Result<u16, SharedError> {
         let range = self
             .slots
             .range_of(SERVER_PORT_SLOT)
             .ok_or(SharedError::NoServerPort)?;
-        let taken: Vec<u16> = registry
-            .shared_servers
-            .iter()
-            .map(|server| server.port)
+        let taken: Vec<u16> = published_ports(registry)
             .chain(registry.held_ports())
+            .chain(excluded)
             .collect();
         range
             .ports()
@@ -334,7 +363,10 @@ impl Lifecycle<'_> {
     /// count of databases recreated.
     pub fn reset_instance(&self, instance: &InstanceRecord) -> Result<usize, SharedError> {
         let mut count = 0;
-        for assignment in switched_assignments(instance) {
+        for assignment in switched_assignments(instance)
+            .into_iter()
+            .filter(|assignment| assignment.database_access().is_some())
+        {
             let is_reset = self.with_server(&assignment.server, |context| {
                 let Some(server_record) = self.held_server(&instance.path, &assignment)? else {
                     return Ok(false);
@@ -356,14 +388,19 @@ impl Lifecycle<'_> {
             let server_record = self.known_server(name)?;
             server::ensure_running(context, &server_record)?;
             context.docker.restart(name)?;
-            server::ensure_running(context, &server_record).map(|_| ())
+            server::ensure_running(context, &server_record)
         })
     }
 
-    /// Recreates the empty database of every instance that uses the server
-    /// called `name`; the count of databases recreated.
-    pub fn reset_server(&self, name: &str) -> Result<usize, SharedError> {
-        self.known_server(name)?;
+    /// Empties the server called `name`: the empty database of every instance
+    /// that uses it is made again, or its common inbox is emptied.
+    pub fn reset_server(&self, name: &str) -> Result<ServerReset, SharedError> {
+        if self.known_server(name)?.family == SharedFamily::Mailpit {
+            self.with_server(name, |context| {
+                server::empty_mailbox(context, &self.known_server(name)?)
+            })?;
+            return Ok(ServerReset::Mailbox);
+        }
         let registry = self.store.read()?;
         let mut count = 0;
         for user in registry.users_of_server(name) {
@@ -383,7 +420,7 @@ impl Lifecycle<'_> {
             };
             count += self.reset_instance(&on_server)?;
         }
-        Ok(count)
+        Ok(ServerReset::Databases(count))
     }
 
     /// Opens `psql` on the database of the shared use of `instance` that
@@ -396,7 +433,7 @@ impl Lifecycle<'_> {
         let mut switched = instance
             .shared
             .iter()
-            .filter(|shared| shared.is_switched())
+            .filter(|shared| shared.is_switched() && holds_database(shared))
             .filter(|shared| service.is_none_or(|name| shared.service == name));
         let (Some(shared), None) = (switched.next(), switched.next()) else {
             return Err(SharedError::Refused(
@@ -404,15 +441,19 @@ impl Lifecycle<'_> {
                     .to_owned(),
             ));
         };
-        let Some(assignment) = shared.assignment.as_ref() else {
+        let Some((assignment, database)) = shared
+            .assignment
+            .as_ref()
+            .and_then(|assignment| Some((assignment, assignment.database_access()?)))
+        else {
             return Err(SharedError::Refused("no database was created".to_owned()));
         };
         let secrets = SecretStore::in_state(self.state_directory());
-        let password = secrets.role_password(&assignment.role)?.ok_or_else(|| {
+        let password = secrets.role_password(&database.role)?.ok_or_else(|| {
             SharedError::Refused("the password of this database is missing; run ds up".to_owned())
         })?;
         let login = Login {
-            user: assignment.role.clone(),
+            user: database.role.clone(),
             password,
         };
         self.known_server(&assignment.server)?;
@@ -430,7 +471,7 @@ impl Lifecycle<'_> {
         let target = SqlTarget {
             server: &assignment.server,
             login: &login,
-            database: &assignment.database,
+            database: &database.database,
         };
         self.docker.open_shell(&target, &server_record.image)
     }
@@ -495,7 +536,9 @@ impl Lifecycle<'_> {
                 .filter(|assignment| &assignment.server == name)
             {
                 server::drop_assignment(context, server_record, assignment)?;
-                context.secrets.forget_role_password(&assignment.role)?;
+                if let Some(database) = assignment.database_access() {
+                    context.secrets.forget_role_password(&database.role)?;
+                }
             }
             let is_removed = !is_used_by_other(&self.store.read()?, name, &instance.path)
                 && remove_when_empty(context, server_record)?;
@@ -548,7 +591,9 @@ fn is_held(registry: &Registry, path: &Path, assignment: &SharedAssignment) -> b
             .shared
             .iter()
             .filter_map(|shared| shared.assignment.as_ref())
-            .any(|held| held.server == assignment.server && held.database == assignment.database)
+            .any(|held| {
+                held.server == assignment.server && database_of(held) == database_of(assignment)
+            })
     })
 }
 
@@ -574,11 +619,56 @@ fn switched_assignments(instance: &InstanceRecord) -> Vec<SharedAssignment> {
         .iter()
         .filter(|shared| shared.is_switched())
         .filter_map(|shared| shared.assignment.clone())
-        .map(|assignment| SharedAssignment {
-            test: assignment.test.filter(|test| test.is_created),
-            ..assignment
-        })
+        .map(without_missing_test_database)
         .collect()
+}
+
+fn without_missing_test_database(mut assignment: SharedAssignment) -> SharedAssignment {
+    if let Access::Database(database) = &mut assignment.access {
+        database.test.take_if(|test| !test.is_created);
+    }
+    assignment
+}
+
+fn database_of(assignment: &SharedAssignment) -> Option<&str> {
+    assignment
+        .database_access()
+        .map(|database| database.database.as_str())
+}
+
+fn holds_database(shared: &SharedUse) -> bool {
+    shared
+        .assignment
+        .as_ref()
+        .is_some_and(|assignment| assignment.database_access().is_some())
+}
+
+/// Every port a shared server publishes.
+fn published_ports(registry: &Registry) -> impl Iterator<Item = u16> {
+    registry
+        .shared_servers
+        .iter()
+        .flat_map(|server| std::iter::once(server.port).chain(server.web_port))
+}
+
+const fn shared_web(server_record: &SharedServerRecord) -> bool {
+    server_record.web_port.is_some()
+}
+
+/// `assignment` with the ports `server_record` publishes.
+fn pointed_at(
+    assignment: SharedAssignment,
+    server_record: &SharedServerRecord,
+) -> SharedAssignment {
+    let access = match (assignment.access, server_record.web_port) {
+        (Access::Mailbox { .. }, Some(web_port)) => Access::Mailbox { web_port },
+        (access, _) => access,
+    };
+    SharedAssignment {
+        port: server_record.port,
+        access,
+        ..assignment
+    }
 }
 
 /// The databases and roles held on any server, those of `instance` included.
@@ -590,7 +680,8 @@ fn taken_names<'a>(registry: &'a Registry, instance: &'a InstanceRecord) -> Vec<
         .chain([instance])
         .flat_map(|user| user.shared.iter())
         .filter_map(|known| known.assignment.as_ref())
-        .flat_map(|assignment| assignment.databases().chain([assignment.role.as_str()]))
+        .filter_map(SharedAssignment::database_access)
+        .flat_map(|database| database.databases().chain([database.role.as_str()]))
         .collect()
 }
 
@@ -607,14 +698,28 @@ fn new_assignment(
     shared: &SharedUse,
     server_record: &SharedServerRecord,
 ) -> SharedAssignment {
-    let taken = taken_names(registry, instance);
-    let owner = owners_of(instance, shared);
+    let access = match server_record.web_port {
+        Some(web_port) => Access::Mailbox { web_port },
+        None => Access::Database(new_database_access(registry, instance, shared)),
+    };
     SharedAssignment {
         server: server_record.name.clone(),
         port: server_record.port,
+        is_created: false,
+        access,
+    }
+}
+
+fn new_database_access(
+    registry: &Registry,
+    instance: &InstanceRecord,
+    shared: &SharedUse,
+) -> DatabaseAccess {
+    let taken = taken_names(registry, instance);
+    let owner = owners_of(instance, shared);
+    DatabaseAccess {
         database: unique(names::database_name(&instance.name), &owner, &taken),
         role: unique(names::role_name(&instance.name), &owner, &taken),
-        is_created: false,
         test: None,
     }
 }
@@ -625,28 +730,37 @@ fn with_test_name(
     registry: &Registry,
     instance: &InstanceRecord,
     shared: &SharedUse,
-    assignment: SharedAssignment,
+    mut assignment: SharedAssignment,
 ) -> SharedAssignment {
-    if !shared.has_test_database || assignment.test.is_some() {
-        return assignment;
+    if let Access::Database(database) = &mut assignment.access
+        && shared.has_test_database
+        && database.test.is_none()
+    {
+        database.test = Some(new_test_database(registry, instance, shared, database));
     }
+    assignment
+}
+
+fn new_test_database(
+    registry: &Registry,
+    instance: &InstanceRecord,
+    shared: &SharedUse,
+    access: &DatabaseAccess,
+) -> TestDatabase {
     let mut taken = taken_names(registry, instance);
-    taken.extend([assignment.database.as_str(), assignment.role.as_str()]);
-    let plain = names::test_database_name(&assignment.database);
+    taken.extend([access.database.as_str(), access.role.as_str()]);
+    let plain = names::test_database_name(&access.database);
     let name = std::iter::once(plain.clone())
         .chain(
             owners_of(instance, shared)
                 .iter()
-                .map(|owner| names::hashed_test_database_name(&assignment.database, owner)),
+                .map(|owner| names::hashed_test_database_name(&access.database, owner)),
         )
         .find(|name| !taken.contains(&name.as_str()))
         .unwrap_or(plain);
-    SharedAssignment {
-        test: Some(TestDatabase {
-            name,
-            is_created: false,
-        }),
-        ..assignment
+    TestDatabase {
+        name,
+        is_created: false,
     }
 }
 
@@ -666,8 +780,8 @@ fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
     };
     let done = pending.iter().find(|(_, done)| {
         done.server == assignment.server
-            && done.database == assignment.database
-            && done.role == assignment.role
+            && database_of(done) == database_of(&assignment)
+            && role_of(done) == role_of(&assignment)
     });
     let Some((_, done)) = done else {
         return shared;
@@ -676,18 +790,35 @@ fn mark_if_pending(shared: SharedUse, pending: &Pending) -> SharedUse {
         assignment: Some(SharedAssignment {
             port: done.port,
             is_created: true,
-            test: assignment.test.map(|test| TestDatabase {
-                is_created: test.is_created
-                    || done
-                        .test
-                        .as_ref()
-                        .is_some_and(|made| made.name == test.name),
-                ..test
-            }),
+            access: created_access(assignment.access, &done.access),
             ..assignment
         }),
         ..shared
     }
+}
+
+fn role_of(assignment: &SharedAssignment) -> Option<&str> {
+    assignment
+        .database_access()
+        .map(|database| database.role.as_str())
+}
+
+/// `known` once `done` was made on the server.
+fn created_access(known: Access, done: &Access) -> Access {
+    let Access::Database(database) = known else {
+        return done.clone();
+    };
+    let made_test = match done {
+        Access::Database(made) => made.test.as_ref(),
+        Access::Mailbox { .. } => None,
+    };
+    Access::Database(DatabaseAccess {
+        test: database.test.map(|test| TestDatabase {
+            is_created: test.is_created || made_test.is_some_and(|made| made.name == test.name),
+            ..test
+        }),
+        ..database
+    })
 }
 
 #[cfg(test)]
@@ -696,7 +827,6 @@ mod tests {
 
     use super::*;
     use crate::shared::fake::FakeDocker;
-    use crate::shared::model::SharedFamily;
     use crate::worktree_note::WorktreeNote;
 
     struct AllFree;
@@ -807,6 +937,10 @@ mod tests {
         }
     }
 
+    fn database_in(assignment: &SharedAssignment) -> &DatabaseAccess {
+        assignment.database_access().unwrap()
+    }
+
     fn instance(name: &str, path: &Path, image: &str, slot: u32) -> InstanceRecord {
         let first = SlotGeometry::default().range_of(slot).unwrap();
         InstanceRecord {
@@ -825,9 +959,11 @@ mod tests {
                 family: SharedFamily::Postgres,
                 port_variable: "DB_PORT".to_owned(),
                 scale_variable: "POSTGRES_SCALE".to_owned(),
-                user_variable: "DB_USER".to_owned(),
-                password_variable: "DB_PASSWORD".to_owned(),
-                database_variable: "DB_NAME".to_owned(),
+                service_variables: crate::shared::model::ServiceVariables::Postgres {
+                    user: "DB_USER".to_owned(),
+                    password: "DB_PASSWORD".to_owned(),
+                    database: "DB_NAME".to_owned(),
+                },
                 is_active: true,
                 has_test_database: false,
                 assignment: None,
@@ -866,7 +1002,7 @@ mod tests {
         }
 
         fn databases_of(&self, path: &Path) -> Vec<String> {
-            assignment_of(&self.instance(path))
+            database_in(&assignment_of(&self.instance(path)))
                 .databases()
                 .map(str::to_owned)
                 .collect()
@@ -989,7 +1125,11 @@ mod tests {
         let assignment = assignment_of(&prepared.instance);
         assert!(prepared.is_first_activation);
         assert!(assignment.is_created);
-        assert!(machine.docker.has_database(&assignment.database));
+        assert!(
+            machine
+                .docker
+                .has_database(&database_in(&assignment).database)
+        );
         assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
     }
 
@@ -1020,7 +1160,10 @@ mod tests {
         let first_assignment = assignment_of(&machine.instance(&first));
         let second_assignment = assignment_of(&machine.instance(&second));
         assert_eq!(first_assignment.server, second_assignment.server);
-        assert_ne!(first_assignment.database, second_assignment.database);
+        assert_ne!(
+            database_in(&first_assignment).database,
+            database_in(&second_assignment).database
+        );
         assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
     }
 
@@ -1106,10 +1249,18 @@ mod tests {
         assert!(
             !machine
                 .docker
-                .has_database(&assignment_of(&leaving_record).database)
+                .has_database(&database_in(&assignment_of(&leaving_record)).database)
         );
-        assert!(machine.docker.has_database(&staying_assignment.database));
-        assert!(machine.docker.has_role(&staying_assignment.role));
+        assert!(
+            machine
+                .docker
+                .has_database(&database_in(&staying_assignment).database)
+        );
+        assert!(
+            machine
+                .docker
+                .has_role(&database_in(&staying_assignment).role)
+        );
         assert_eq!(machine.store.read().unwrap().shared_servers.len(), 1);
     }
 
@@ -1171,13 +1322,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(count, 1);
-        assert!(machine.docker.has_database(&neighbour_assignment.database));
+        assert!(
+            machine
+                .docker
+                .has_database(&database_in(&neighbour_assignment).database)
+        );
         assert!(
             machine
                 .docker
                 .calls()
                 .iter()
-                .all(|call| !call.contains(&neighbour_assignment.database))
+                .all(|call| !call.contains(&database_in(&neighbour_assignment).database))
         );
     }
 
@@ -1195,7 +1350,7 @@ mod tests {
 
         let count = lifecycle.reset_server(&server_name).unwrap();
 
-        assert_eq!(count, 2);
+        assert_eq!(count, ServerReset::Databases(2));
     }
 
     #[test]
@@ -1239,10 +1394,10 @@ mod tests {
         let instance = machine.instance(&path);
         let first = instance.shared[0].assignment.clone().unwrap();
         let second = instance.shared[1].assignment.clone().unwrap();
-        assert_ne!(first.database, second.database);
-        assert_ne!(first.role, second.role);
-        assert!(machine.docker.has_database(&first.database));
-        assert!(machine.docker.has_database(&second.database));
+        assert_ne!(database_in(&first).database, database_in(&second).database);
+        assert_ne!(database_in(&first).role, database_in(&second).role);
+        assert!(machine.docker.has_database(&database_in(&first).database));
+        assert!(machine.docker.has_database(&database_in(&second).database));
     }
 
     #[test]
@@ -1304,7 +1459,9 @@ mod tests {
 
         lifecycle.ensure_servers(&machine.instance(&path)).unwrap();
 
-        let database = assignment_of(&machine.instance(&path)).database;
+        let database = database_in(&assignment_of(&machine.instance(&path)))
+            .database
+            .clone();
         assert!(machine.docker.has_database(&database));
     }
 
@@ -1387,7 +1544,9 @@ mod tests {
 
         lifecycle.ensure_servers(&machine.instance(&path)).unwrap();
 
-        let database = assignment_of(&machine.instance(&path)).database;
+        let database = database_in(&assignment_of(&machine.instance(&path)))
+            .database
+            .clone();
         assert!(machine.docker.has_database(&database));
     }
 
@@ -1413,7 +1572,7 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        assert_ne!(port, server_record.port);
+        assert_ne!(port.port, server_record.port);
         assert_eq!(machine.store.read().unwrap().shared_servers.len(), 2);
     }
 
@@ -1456,7 +1615,7 @@ mod tests {
 
         machine.lifecycle(&AllFree).ensure_servers(&stale).unwrap();
 
-        let database = assignment_of(&stale).database;
+        let database = database_in(&assignment_of(&stale)).database.clone();
         assert!(!machine.docker.has_database(&database));
     }
 
@@ -1468,7 +1627,11 @@ mod tests {
         let count = machine.lifecycle(&AllFree).reset_instance(&stale).unwrap();
 
         assert_eq!(count, 0);
-        assert!(!machine.docker.has_database(&assignment_of(&stale).database));
+        assert!(
+            !machine
+                .docker
+                .has_database(&database_in(&assignment_of(&stale)).database)
+        );
     }
 
     #[test]
@@ -1532,5 +1695,139 @@ mod tests {
         assert!(prepared.is_none());
         assert!(machine.docker.state.borrow().containers.is_empty());
         assert!(machine.docker.state.borrow().databases.is_empty());
+    }
+
+    const MAILPIT_IMAGE: &str = "axllent/mailpit:v1.28";
+
+    fn mailbox_use() -> SharedUse {
+        SharedUse {
+            service: "mailpit".to_owned(),
+            image: MAILPIT_IMAGE.to_owned(),
+            family: SharedFamily::Mailpit,
+            port_variable: "SMTP_PORT".to_owned(),
+            scale_variable: "MAILPIT_SCALE".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Mailpit {
+                web_port: "MAILPIT_UI_PORT".to_owned(),
+            },
+            is_active: true,
+            has_test_database: false,
+            assignment: None,
+        }
+    }
+
+    impl Machine {
+        fn register_mailbox(&self, name: &str) -> PathBuf {
+            let path = self.register(name, MAILPIT_IMAGE);
+            let mut record = self.instance(&path);
+            record.shared = vec![mailbox_use()];
+            self.store
+                .locked(Duration::from_secs(5), |locked| {
+                    locked.apply(&[RegistryChange::SaveInstance(record)])
+                })
+                .unwrap();
+            path
+        }
+    }
+
+    #[test]
+    fn should_give_two_instances_one_mailbox_server_on_two_ports() {
+        let machine = Machine::new();
+        let first = machine.register_mailbox("app-main");
+        let second = machine.register_mailbox("app-feature");
+
+        machine.prepare(&first);
+        machine.prepare(&second);
+
+        let servers = machine.store.read().unwrap().shared_servers;
+        assert_eq!(servers.len(), 1);
+        assert_ne!(Some(servers[0].port), servers[0].web_port);
+        let creations: Vec<String> = machine
+            .docker
+            .calls()
+            .into_iter()
+            .filter(|call| !call.starts_with("start "))
+            .collect();
+        assert_eq!(
+            creations,
+            [format!(
+                "create {} on {} and {}",
+                servers[0].name,
+                servers[0].port,
+                servers[0].web_port.unwrap()
+            )]
+        );
+        let assignment = assignment_of(&machine.instance(&second));
+        assert_eq!(assignment.port, servers[0].port);
+        assert_eq!(assignment.web_port(), servers[0].web_port);
+    }
+
+    #[test]
+    fn should_leave_the_mailbox_alone_when_an_instance_resets() {
+        let machine = Machine::new();
+        let path = machine.register_mailbox("app-main");
+        machine.prepare(&path);
+        let calls_before = machine.docker.calls();
+
+        let count = machine
+            .lifecycle(&AllFree)
+            .reset_instance(&machine.instance(&path))
+            .unwrap();
+
+        assert_eq!(count, 0);
+        assert_eq!(machine.docker.calls(), calls_before);
+    }
+
+    #[test]
+    fn should_empty_the_mailbox_when_its_server_is_reset() {
+        let machine = Machine::new();
+        let path = machine.register_mailbox("app-main");
+        machine.prepare(&path);
+        let server = assignment_of(&machine.instance(&path)).server;
+        let calls_before = machine.docker.calls().len();
+
+        let reset = machine.lifecycle(&AllFree).reset_server(&server).unwrap();
+
+        assert_eq!(reset, ServerReset::Mailbox);
+        let calls = machine.docker.calls().split_off(calls_before);
+        assert_eq!(calls[0], format!("rm {server}"));
+        assert_eq!(calls[1], format!("volume rm {server}-data"));
+        assert!(calls[2].starts_with(&format!("create {server} on ")));
+    }
+
+    #[test]
+    fn should_remove_the_mailbox_server_only_when_its_last_instance_leaves() {
+        let machine = Machine::new();
+        let first = machine.register_mailbox("app-main");
+        let second = machine.register_mailbox("app-feature");
+        machine.prepare(&first);
+        machine.prepare(&second);
+        let server = assignment_of(&machine.instance(&first)).server;
+        let lifecycle = machine.lifecycle(&AllFree);
+
+        lifecycle
+            .release_instance(&machine.instance(&first))
+            .unwrap();
+        assert!(
+            machine
+                .docker
+                .state
+                .borrow()
+                .containers
+                .contains_key(&server)
+        );
+
+        lifecycle
+            .release_instance(&machine.instance(&second))
+            .unwrap();
+        assert!(
+            !machine
+                .docker
+                .state
+                .borrow()
+                .containers
+                .contains_key(&server)
+        );
+        assert!(machine.docker.state.borrow().volumes.is_empty());
+        assert_eq!(machine.store.read().unwrap().shared_servers, Vec::new());
     }
 }

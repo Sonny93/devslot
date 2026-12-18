@@ -30,6 +30,13 @@ const SERVER_DATABASE_VARIABLE: &str = "POSTGRES_DB";
 /// Without it the image makes a database named after the superuser, and the
 /// server would never count as empty.
 const SERVER_DATABASE: &str = "postgres";
+/// Mailpit keeps its inbox in a temporary file deleted when it stops unless it
+/// is told where to; any SMTP login is accepted, whatever a project sends.
+const MAILBOX_SETTINGS: [&str; 3] = [
+    "MP_DATABASE=/data/mailpit.db",
+    "MP_SMTP_AUTH_ACCEPT_ANY=1",
+    "MP_SMTP_AUTH_ALLOW_INSECURE=1",
+];
 const INITDB_ARGUMENTS: &str =
     "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256";
 
@@ -74,8 +81,8 @@ pub struct ServerSpec {
     pub image: String,
     /// What the server is.
     pub family: SharedFamily,
-    /// The port on 127.0.0.1.
-    pub port: u16,
+    /// Each port on 127.0.0.1 with the container port behind it.
+    pub ports: Vec<(u16, u16)>,
     /// The volume name.
     pub volume: String,
     /// The folder of the image that holds the data.
@@ -95,20 +102,30 @@ pub struct SqlTarget<'a> {
     pub database: &'a str,
 }
 
+/// How to ask a server whether it is ready.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness<'a> {
+    /// `pg_isready`, as the superuser.
+    Postgres(&'a Login),
+    /// The health command of mailpit.
+    Mailpit,
+}
+
 /// The Docker calls of a shared server.
 pub trait SharedDocker {
     /// The state of the container `name`.
     fn status(&self, name: &str) -> Result<ContainerStatus, SharedError>;
     /// The folder of `image` that holds its data, pulling the image when needed.
     fn volume_path(&self, image: &str) -> Result<String, SharedError>;
-    /// Creates and starts the container with `superuser` as its first role.
-    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError>;
+    /// Creates and starts the container, with `superuser` as its first role on
+    /// a server that has roles.
+    fn create(&self, spec: &ServerSpec, superuser: Option<&Login>) -> Result<(), SharedError>;
     /// Starts a stopped container.
     fn start(&self, name: &str) -> Result<(), SharedError>;
     /// Restarts the container.
     fn restart(&self, name: &str) -> Result<(), SharedError>;
-    /// Whether the server accepts connections on its TCP port.
-    fn is_ready(&self, name: &str, superuser: &Login) -> bool;
+    /// Whether the server accepts connections.
+    fn is_ready(&self, name: &str, readiness: Readiness<'_>) -> bool;
     /// Runs `sql` read from stdin and returns what it printed, unaligned and
     /// without headers.
     fn run_sql(&self, target: &SqlTarget<'_>, sql: &str) -> Result<String, SharedError>;
@@ -335,33 +352,11 @@ impl SharedDocker for DockerCli {
             })
     }
 
-    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError> {
-        let arguments = [
-            "run".to_owned(),
-            "-d".to_owned(),
-            "--name".to_owned(),
-            spec.name.clone(),
-            "--restart".to_owned(),
-            "unless-stopped".to_owned(),
-            "-p".to_owned(),
-            format!("127.0.0.1:{}:{}", spec.port, spec.family.container_port()),
-            "-v".to_owned(),
-            format!("{}:{}", spec.volume, spec.volume_path),
-            "--label".to_owned(),
-            format!("{IDENTITY_LABEL}={}", spec.identity),
-            "--label".to_owned(),
-            format!("{KIND_LABEL}=server"),
-            "-e".to_owned(),
-            INITDB_ARGUMENTS.to_owned(),
-        ];
-        let environment = server_environment(superuser);
+    fn create(&self, spec: &ServerSpec, superuser: Option<&Login>) -> Result<(), SharedError> {
+        let environment = superuser.map_or_default(server_environment);
         let call = Call {
             step: "run",
-            arguments: arguments
-                .into_iter()
-                .chain(passed_by_name(&environment))
-                .chain([spec.image.clone()])
-                .collect(),
+            arguments: creation_arguments(spec, &environment),
             variables: environment,
             input: None,
             timeout: SLOW_TIMEOUT,
@@ -379,21 +374,10 @@ impl SharedDocker for DockerCli {
             .map(|_| ())
     }
 
-    fn is_ready(&self, name: &str, superuser: &Login) -> bool {
+    fn is_ready(&self, name: &str, readiness: Readiness<'_>) -> bool {
         let call = Self::simple(
-            "pg_isready",
-            &[
-                "exec",
-                name,
-                "pg_isready",
-                "-q",
-                "-h",
-                "127.0.0.1",
-                "-U",
-                &superuser.user,
-                "-d",
-                "postgres",
-            ],
+            "readiness",
+            &readiness_arguments(name, readiness),
             FAST_TIMEOUT,
         );
         self.run(&call).is_ok_and(|finished| finished.is_success)
@@ -477,6 +461,61 @@ impl SharedDocker for DockerCli {
             FAST_TIMEOUT,
         ))
         .map(|_| ())
+    }
+}
+
+fn creation_arguments(spec: &ServerSpec, environment: &[(&str, &str)]) -> Vec<String> {
+    let mut arguments = [
+        "run",
+        "-d",
+        "--name",
+        &spec.name,
+        "--restart",
+        "unless-stopped",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for (host_port, container_port) in &spec.ports {
+        arguments.extend([
+            "-p".to_owned(),
+            format!("127.0.0.1:{host_port}:{container_port}"),
+        ]);
+    }
+    arguments.extend([
+        "-v".to_owned(),
+        format!("{}:{}", spec.volume, spec.volume_path),
+        "--label".to_owned(),
+        format!("{IDENTITY_LABEL}={}", spec.identity),
+        "--label".to_owned(),
+        format!("{KIND_LABEL}=server"),
+    ]);
+    let settings: &[&str] = match spec.family {
+        SharedFamily::Postgres => &[INITDB_ARGUMENTS],
+        SharedFamily::Mailpit => &MAILBOX_SETTINGS,
+    };
+    for setting in settings {
+        arguments.extend(["-e".to_owned(), (*setting).to_owned()]);
+    }
+    arguments.extend(passed_by_name(environment));
+    arguments.push(spec.image.clone());
+    arguments
+}
+
+fn readiness_arguments<'a>(name: &'a str, readiness: Readiness<'a>) -> Vec<&'a str> {
+    match readiness {
+        Readiness::Postgres(superuser) => vec![
+            "exec",
+            name,
+            "pg_isready",
+            "-q",
+            "-h",
+            "127.0.0.1",
+            "-U",
+            &superuser.user,
+            "-d",
+            "postgres",
+        ],
+        Readiness::Mailpit => vec!["exec", name, "/mailpit", "readyz"],
     }
 }
 
@@ -590,6 +629,27 @@ mod tests {
                 .any(|pair| pair == ["-e", "PGPASSWORD"])
         );
         assert_eq!(arguments.last().map(String::as_str), Some("-"));
+    }
+
+    #[test]
+    fn should_publish_both_mailbox_ports_on_the_loopback_and_keep_the_mails_in_the_volume() {
+        let spec = ServerSpec {
+            name: "devslot-mailpit-v1-28".to_owned(),
+            image: "axllent/mailpit:v1.28".to_owned(),
+            family: SharedFamily::Mailpit,
+            ports: vec![(20001, 1025), (20002, 8025)],
+            volume: "devslot-mailpit-v1-28-data".to_owned(),
+            volume_path: "/data".to_owned(),
+            identity: "abc".to_owned(),
+        };
+
+        let arguments = creation_arguments(&spec, &[]);
+
+        let line = arguments.join(" ");
+        assert!(line.contains("-p 127.0.0.1:20001:1025 -p 127.0.0.1:20002:8025"));
+        assert!(line.contains("-v devslot-mailpit-v1-28-data:/data"));
+        assert!(line.contains("-e MP_DATABASE=/data/mailpit.db"));
+        assert!(line.ends_with("axllent/mailpit:v1.28"));
     }
 
     #[test]

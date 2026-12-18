@@ -172,13 +172,27 @@ fn shared_report(registry: &Registry, probe: &dyn InstanceProbe) -> Vec<SharedSe
                 family: server.family.word(),
                 state,
                 memory_bytes,
-                ports: vec![SharedPort {
-                    port: server.port,
-                    target: server.target,
-                }],
+                ports: shared_ports(server),
             }
         })
         .collect()
+}
+
+fn shared_ports(server: &SharedServerRecord) -> Vec<SharedPort> {
+    let main = SharedPort {
+        port: server.port,
+        target: server.target,
+        url: None,
+    };
+    let web = server
+        .web_port
+        .zip(server.family.web_container_port())
+        .map(|(port, target)| SharedPort {
+            port,
+            target,
+            url: Some(format!("http://localhost:{port}")),
+        });
+    std::iter::once(main).chain(web).collect()
 }
 
 /// Prints the instances of the machine.
@@ -549,6 +563,7 @@ mod tests {
                 family: crate::shared::model::SharedFamily::Postgres,
                 port: 20001,
                 target: 5432,
+                web_port: None,
                 volume: "devslot-postgres-18-data".to_owned(),
             });
         registry.instances[0].ports.push(AssignedPort {
@@ -566,18 +581,24 @@ mod tests {
             family: crate::shared::model::SharedFamily::Postgres,
             port_variable: "DB_PORT".to_owned(),
             scale_variable: "POSTGRES_SCALE".to_owned(),
-            user_variable: "DB_USER".to_owned(),
-            password_variable: "DB_PASSWORD".to_owned(),
-            database_variable: "DB_NAME".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Postgres {
+                user: "DB_USER".to_owned(),
+                password: "DB_PASSWORD".to_owned(),
+                database: "DB_NAME".to_owned(),
+            },
             is_active: true,
             has_test_database: false,
             assignment: Some(crate::shared::model::SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
-                database: "app_main".to_owned(),
-                role: "ds_app_main".to_owned(),
                 is_created: true,
-                test: None,
+                access: crate::shared::model::Access::Database(
+                    crate::shared::model::DatabaseAccess {
+                        database: "app_main".to_owned(),
+                        role: "ds_app_main".to_owned(),
+                        test: None,
+                    },
+                ),
             }),
         }];
 
@@ -608,6 +629,79 @@ mod tests {
             json!({"server": "devslot-postgres-18", "database": "app_main"})
         );
         assert!(!printed.to_string().contains("ds_app_main"));
+    }
+
+    #[test]
+    fn should_list_both_mailbox_ports_with_a_url_on_the_web_one_only() {
+        let record = with_services(
+            instance("app-main", 1, 20050),
+            vec![registered("mailpit", Some("axllent/mailpit:v1.28"), false)],
+        );
+        let mut registry = registry_of(vec![record]);
+        registry
+            .shared_servers
+            .push(crate::shared::model::SharedServerRecord {
+                name: "devslot-mailpit-v1-28".to_owned(),
+                image: "axllent/mailpit:v1.28".to_owned(),
+                family: crate::shared::model::SharedFamily::Mailpit,
+                port: 20001,
+                target: 1025,
+                web_port: Some(20002),
+                volume: "devslot-mailpit-v1-28-data".to_owned(),
+            });
+        for (variable, port, target) in [("SMTP_PORT", 20051, 1025), ("UI_PORT", 20052, 8025)] {
+            registry.instances[0].ports.push(AssignedPort {
+                variable: variable.to_owned(),
+                port,
+                detail: PortDetail {
+                    kind: PortKind::Service,
+                    service: Some("mailpit".to_owned()),
+                    target: Some(target),
+                },
+            });
+        }
+        registry.instances[0].shared = vec![crate::shared::model::SharedUse {
+            service: "mailpit".to_owned(),
+            image: "axllent/mailpit:v1.28".to_owned(),
+            family: crate::shared::model::SharedFamily::Mailpit,
+            port_variable: "SMTP_PORT".to_owned(),
+            scale_variable: "MAILPIT_SCALE".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Mailpit {
+                web_port: "UI_PORT".to_owned(),
+            },
+            is_active: true,
+            has_test_database: false,
+            assignment: Some(crate::shared::model::SharedAssignment {
+                server: "devslot-mailpit-v1-28".to_owned(),
+                port: 20001,
+                is_created: true,
+                access: crate::shared::model::Access::Mailbox { web_port: 20002 },
+            }),
+        }];
+
+        let report = list_report(
+            &registry,
+            None,
+            &FakeProbe::default(),
+            &FakeUnits::default(),
+            &nothing_found,
+        );
+
+        let printed = serde_json::to_value(report).unwrap();
+        assert_eq!(
+            printed["shared"][0]["ports"],
+            json!([
+                {"port": 20001, "target": 1025},
+                {"port": 20002, "target": 8025, "url": "http://localhost:20002"}
+            ])
+        );
+        let ports = &printed["instances"][0]["ports"];
+        let shared = json!({"server": "devslot-mailpit-v1-28"});
+        assert_eq!(ports[1]["port"], json!(20001));
+        assert_eq!(ports[1]["shared"], shared);
+        assert_eq!(ports[2]["port"], json!(20002));
+        assert_eq!(ports[2]["url"], json!("http://localhost:20002"));
+        assert_eq!(ports[2]["shared"], shared);
     }
 
     fn nothing_found(_: &[u16]) -> Survey {
@@ -1223,18 +1317,24 @@ mod tests {
             family: crate::shared::model::SharedFamily::Postgres,
             port_variable: "DB_PORT".to_owned(),
             scale_variable: "POSTGRES_SCALE".to_owned(),
-            user_variable: "DB_USER".to_owned(),
-            password_variable: "DB_PASSWORD".to_owned(),
-            database_variable: "DB_NAME".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Postgres {
+                user: "DB_USER".to_owned(),
+                password: "DB_PASSWORD".to_owned(),
+                database: "DB_NAME".to_owned(),
+            },
             is_active: true,
             has_test_database: false,
             assignment: Some(crate::shared::model::SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
-                database: "app_1".to_owned(),
-                role: "ds_app_1".to_owned(),
                 is_created: true,
-                test: None,
+                access: crate::shared::model::Access::Database(
+                    crate::shared::model::DatabaseAccess {
+                        database: "app_1".to_owned(),
+                        role: "ds_app_1".to_owned(),
+                        test: None,
+                    },
+                ),
             }),
         }];
 

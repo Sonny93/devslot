@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use super::docker::{ContainerStatus, ServerSpec, SharedDocker, SqlTarget, server_environment};
+use super::docker::{
+    ContainerStatus, Readiness, ServerSpec, SharedDocker, SqlTarget, server_environment,
+};
 use super::error::SharedError;
 use super::secrets::Login;
 
@@ -147,12 +149,19 @@ impl SharedDocker for FakeDocker {
         Ok("/var/lib/postgresql".to_owned())
     }
 
-    fn create(&self, spec: &ServerSpec, superuser: &Login) -> Result<(), SharedError> {
+    fn create(&self, spec: &ServerSpec, superuser: Option<&Login>) -> Result<(), SharedError> {
         let mut state = self.state.borrow_mut();
-        state.create_initial_database(&server_environment(superuser));
+        if let Some(superuser) = superuser {
+            state.create_initial_database(&server_environment(superuser));
+        }
+        let ports: Vec<String> = spec
+            .ports
+            .iter()
+            .map(|(host, _)| host.to_string())
+            .collect();
         state
             .calls
-            .push(format!("create {} on {}", spec.name, spec.port));
+            .push(format!("create {} on {}", spec.name, ports.join(" and ")));
         let is_started = !state.is_creation_failing;
         state
             .containers
@@ -181,7 +190,7 @@ impl SharedDocker for FakeDocker {
         Ok(())
     }
 
-    fn is_ready(&self, _name: &str, _superuser: &Login) -> bool {
+    fn is_ready(&self, _name: &str, _readiness: Readiness<'_>) -> bool {
         self.state.borrow().is_ready
     }
 

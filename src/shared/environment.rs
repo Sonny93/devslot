@@ -4,7 +4,7 @@ use crate::paths::DevslotPaths;
 use crate::project_config::EnvSetting;
 use crate::registry::record::InstanceRecord;
 
-use super::model::SharedUse;
+use super::model::{Access, ServiceVariables, SharedUse};
 use super::secrets::SecretStore;
 
 /// The source of the variables that are safe to print.
@@ -19,13 +19,11 @@ pub const SHARED_BLOCK_FILE: &str = "shared server, .env only";
 pub const SCALE_OFF: &str = "0";
 
 /// The settings a switched use adds: the server port and the scale variable,
-/// then the user, the password and the database. A use whose password is
-/// missing adds nothing, so the app never runs half switched.
+/// then the user, the password and the database of a Postgres server, or the
+/// web port of a mailpit one. A database use whose password is missing adds
+/// nothing, so the app never runs half switched.
 pub fn settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSetting> {
     let Some(assignment) = shared.assignment.as_ref().filter(|_| shared.is_switched()) else {
-        return Vec::new();
-    };
-    let Ok(Some(password)) = secrets.role_password(&assignment.role) else {
         return Vec::new();
     };
     let setting = |key: &str, value: String, file| EnvSetting {
@@ -33,38 +31,60 @@ pub fn settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSett
         value,
         file,
     };
-    vec![
+    let others = match (&shared.service_variables, &assignment.access) {
+        (
+            ServiceVariables::Postgres {
+                user,
+                password,
+                database,
+            },
+            Access::Database(access),
+        ) => {
+            let Ok(Some(secret)) = secrets.role_password(&access.role) else {
+                return Vec::new();
+            };
+            vec![
+                setting(user, access.role.clone(), SHARED_SECRET_FILE),
+                setting(password, secret, SHARED_SECRET_FILE),
+                setting(database, access.database.clone(), SHARED_BLOCK_FILE),
+            ]
+        }
+        (ServiceVariables::Mailpit { web_port }, Access::Mailbox { web_port: port }) => {
+            vec![setting(web_port, port.to_string(), SHARED_FILE)]
+        }
+        _ => return Vec::new(),
+    };
+    [
         setting(
             &shared.port_variable,
             assignment.port.to_string(),
             SHARED_FILE,
         ),
         setting(&shared.scale_variable, SCALE_OFF.to_owned(), SHARED_FILE),
-        setting(
-            &shared.user_variable,
-            assignment.role.clone(),
-            SHARED_SECRET_FILE,
-        ),
-        setting(&shared.password_variable, password, SHARED_SECRET_FILE),
-        setting(
-            &shared.database_variable,
-            assignment.database.clone(),
-            SHARED_BLOCK_FILE,
-        ),
     ]
+    .into_iter()
+    .chain(others)
+    .collect()
 }
 
 /// The settings of the `.env.test` block: the server port, the credentials and
 /// the test database. Empty while the use has no test database.
 pub fn test_settings_of_use(shared: &SharedUse, secrets: &SecretStore) -> Vec<EnvSetting> {
-    let Some(database) = shared.test_database() else {
+    let (
+        Some(database),
+        ServiceVariables::Postgres {
+            database: database_variable,
+            ..
+        },
+    ) = (shared.test_database(), &shared.service_variables)
+    else {
         return Vec::new();
     };
     settings_of_use(shared, secrets)
         .into_iter()
         .filter(|setting| setting.key != shared.scale_variable)
         .map(|setting| {
-            if setting.key != shared.database_variable {
+            if setting.key != *database_variable {
                 return setting;
             }
             EnvSetting {
@@ -142,18 +162,24 @@ mod tests {
             family: SharedFamily::Postgres,
             port_variable: "DB_PORT".to_owned(),
             scale_variable: "POSTGRES_SCALE".to_owned(),
-            user_variable: "DB_USER".to_owned(),
-            password_variable: "DB_PASSWORD".to_owned(),
-            database_variable: "DB_NAME".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Postgres {
+                user: "DB_USER".to_owned(),
+                password: "DB_PASSWORD".to_owned(),
+                database: "DB_NAME".to_owned(),
+            },
             is_active: true,
             has_test_database: false,
             assignment: Some(SharedAssignment {
                 server: "devslot-postgres-18".to_owned(),
                 port: 20001,
-                database: "app".to_owned(),
-                role: "ds_app".to_owned(),
                 is_created,
-                test: None,
+                access: crate::shared::model::Access::Database(
+                    crate::shared::model::DatabaseAccess {
+                        database: "app".to_owned(),
+                        role: "ds_app".to_owned(),
+                        test: None,
+                    },
+                ),
             }),
         }
     }
@@ -210,7 +236,10 @@ mod tests {
         secrets.ensure_role_password("ds_app").unwrap();
         let mut shared = switched(true);
         shared.has_test_database = true;
-        shared.assignment.as_mut().unwrap().test = Some(TestDatabase {
+        let Access::Database(database) = &mut shared.assignment.as_mut().unwrap().access else {
+            panic!("expected a database");
+        };
+        database.test = Some(TestDatabase {
             name: "app_test".to_owned(),
             is_created: true,
         });
@@ -253,5 +282,32 @@ mod tests {
             .collect();
 
         assert_eq!(printable, ["DB_PORT", "POSTGRES_SCALE"]);
+    }
+
+    #[test]
+    fn should_point_a_mailbox_service_at_both_server_ports_and_switch_its_own_off() {
+        let (_directory, secrets) = store();
+        let mut shared = switched(true);
+        shared.scale_variable = "MAILPIT_SCALE".to_owned();
+        shared.port_variable = "SMTP_PORT".to_owned();
+        shared.service_variables = crate::shared::model::ServiceVariables::Mailpit {
+            web_port: "UI_PORT".to_owned(),
+        };
+        shared.assignment.as_mut().unwrap().access = Access::Mailbox { web_port: 20002 };
+
+        let settings = settings_of_use(&shared, &secrets);
+
+        let pairs: Vec<(&str, &str)> = settings
+            .iter()
+            .map(|setting| (setting.key.as_str(), setting.value.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("SMTP_PORT", "20001"),
+                ("MAILPIT_SCALE", "0"),
+                ("UI_PORT", "20002")
+            ]
+        );
     }
 }

@@ -20,6 +20,7 @@ use crate::report::{
     UnregisteredInfo,
 };
 use crate::services_state::ServicesState;
+use crate::shared::model::{ServiceVariables, SharedAssignment, SharedUse};
 use crate::tunneler::{TunnelerHost, TunnelerSetting, tunneler_hint};
 
 const DETECTED_ORIGIN: &str = "detected";
@@ -182,26 +183,54 @@ pub fn info_port(instance: &InstanceRecord, port: &EffectivePort) -> InfoPort {
         kind: port.detail.kind,
         service: port.detail.service.clone(),
         target: port.detail.target,
-        url: url_of(instance, port),
+        url: url_of(
+            instance,
+            &EffectivePort {
+                port: shared
+                    .as_ref()
+                    .map_or(port.port, |(server_port, _)| *server_port),
+                ..port.clone()
+            },
+        ),
         forced: port.is_forced,
         shared: shared.map(|(_, shared)| shared),
     }
 }
 
+/// The port of the shared server `variable` points at, with what the instance
+/// holds there.
 fn shared_of(instance: &InstanceRecord, variable: &str) -> Option<(u16, InfoShared)> {
-    let shared = instance
+    instance
         .shared
         .iter()
-        .find(|shared| shared.is_switched() && shared.port_variable == variable)?;
-    let assignment = shared.assignment.as_ref()?;
-    Some((
-        assignment.port,
-        InfoShared {
-            server: assignment.server.clone(),
-            database: assignment.database.clone(),
-            test_database: shared.test_database().map(str::to_owned),
-        },
-    ))
+        .filter(|shared| shared.is_switched())
+        .find_map(|shared| {
+            let assignment = shared.assignment.as_ref()?;
+            let server_port = server_port_of(shared, assignment, variable)?;
+            let database = assignment.database_access();
+            Some((
+                server_port,
+                InfoShared {
+                    server: assignment.server.clone(),
+                    database: database.map(|access| access.database.clone()),
+                    test_database: shared.test_database().map(str::to_owned),
+                },
+            ))
+        })
+}
+
+fn server_port_of(
+    shared: &SharedUse,
+    assignment: &SharedAssignment,
+    variable: &str,
+) -> Option<u16> {
+    if shared.port_variable == variable {
+        return Some(assignment.port);
+    }
+    match &shared.service_variables {
+        ServiceVariables::Mailpit { web_port } if web_port == variable => assignment.web_port(),
+        ServiceVariables::Mailpit { .. } | ServiceVariables::Postgres { .. } => None,
+    }
 }
 
 #[cfg(test)]

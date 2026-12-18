@@ -65,14 +65,16 @@ pub struct InfoPort {
     pub shared: Option<InfoShared>,
 }
 
-/// The shared server an instance runs on, and its database there. The name of
-/// the role is never part of it.
+/// The shared server an instance runs on, and its database there when the
+/// server holds databases. The name of the role is never part of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InfoShared {
     /// The name of the server, as `shared[].name` of `ds ls --json`.
     pub server: String,
-    /// The database of the instance on that server.
-    pub database: String,
+    /// The database of the instance on that server; absent on a server without
+    /// databases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
     /// The database its tests run on; absent when the project has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_database: Option<String>,
@@ -187,6 +189,9 @@ pub struct SharedPort {
     pub port: u16,
     /// The container port behind it.
     pub target: u16,
+    /// The address of the web page, on the port that serves one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// A server shared between instances, in `shared` of `ds ls --json`. A client
@@ -197,7 +202,7 @@ pub struct SharedService {
     pub name: String,
     /// The exact image.
     pub image: String,
-    /// What the server is: `postgres`.
+    /// What the server is: `postgres` or `mailpit`.
     pub family: &'static str,
     /// `null` when Docker could not tell.
     pub state: Option<SharedState>,

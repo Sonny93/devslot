@@ -2,7 +2,7 @@
 
 use super::finding::{Check, Finding, Level};
 use crate::shared::candidate::{SharedCandidate, Verdict};
-use crate::shared::model::SharedUse;
+use crate::shared::model::{ServiceVariables, SharedUse};
 
 /// The text of a compose file that is not the dev compose.
 pub struct OtherComposeFile {
@@ -36,8 +36,24 @@ pub fn check_shared_port_published(
 }
 
 fn published_findings(shared: &SharedUse, others: &[OtherComposeFile]) -> Vec<Finding> {
-    let variable = &shared.port_variable;
-    let target = shared.family.container_port();
+    let web = match &shared.service_variables {
+        ServiceVariables::Mailpit { web_port } => {
+            Some(web_port).zip(shared.family.web_container_port())
+        }
+        ServiceVariables::Postgres { .. } => None,
+    };
+    std::iter::once((&shared.port_variable, shared.family.container_port()))
+        .chain(web)
+        .flat_map(|(variable, target)| findings_of_port(shared, variable, target, others))
+        .collect()
+}
+
+fn findings_of_port(
+    shared: &SharedUse,
+    variable: &str,
+    target: u16,
+    others: &[OtherComposeFile],
+) -> Vec<Finding> {
     others
         .iter()
         .filter(|file| {
@@ -123,9 +139,11 @@ mod tests {
             family: SharedFamily::Postgres,
             port_variable: "DB_PORT".to_owned(),
             scale_variable: "POSTGRES_SCALE".to_owned(),
-            user_variable: "DB_USER".to_owned(),
-            password_variable: "DB_PASSWORD".to_owned(),
-            database_variable: "DB_NAME".to_owned(),
+            service_variables: crate::shared::model::ServiceVariables::Postgres {
+                user: "DB_USER".to_owned(),
+                password: "DB_PASSWORD".to_owned(),
+                database: "DB_NAME".to_owned(),
+            },
             is_active: true,
             has_test_database: false,
             assignment: None,

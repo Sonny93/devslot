@@ -1,13 +1,16 @@
-//! Making a shared server run, and the database and role of an instance on it.
+//! Making a shared server run, and the database and role of an instance on it
+//! when the server holds databases.
 //! Every function here is called under the lock of the server, never under the
 //! lock of the registry.
 
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::docker::{ContainerStatus, ServerSpec, SharedDocker, SqlTarget};
+use super::docker::{ContainerStatus, Readiness, ServerSpec, SharedDocker, SqlTarget};
 use super::error::SharedError;
-use super::model::{SharedAssignment, SharedServerRecord, is_valid_identifier};
+use super::model::{
+    DatabaseAccess, SharedAssignment, SharedFamily, SharedServerRecord, is_valid_identifier,
+};
 use super::secrets::{Login, SecretStore};
 
 const ADMIN_DATABASE: &str = "postgres";
@@ -16,6 +19,8 @@ const HARDEN_ADMIN_SCRIPT: &str = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;\n
 const HARDEN_TEMPLATE_SCRIPT: &str = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;\n";
 const READY_POLL: Duration = Duration::from_millis(500);
 const MARKER_PREFIX: &str = "devslot:";
+/// The mailpit image declares no volume: devslot picks the folder of its inbox.
+const MAILBOX_VOLUME_PATH: &str = "/data";
 
 /// What the operations on a server need.
 pub struct ServerContext<'a> {
@@ -55,7 +60,7 @@ fn quote_identifier(name: &str) -> Result<String, SharedError> {
     )))
 }
 
-fn probe_sql(assignment: &SharedAssignment) -> Result<String, SharedError> {
+fn probe_sql(assignment: &DatabaseAccess) -> Result<String, SharedError> {
     let role = quote_literal(&assignment.role);
     let database = quote_literal(&assignment.database);
     quote_identifier(&assignment.role)?;
@@ -108,7 +113,7 @@ fn probe(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     login: &Login,
-    assignment: &SharedAssignment,
+    assignment: &DatabaseAccess,
 ) -> Result<Probe, SharedError> {
     let sql = probe_sql(assignment)?;
     parse_probe(&ctx.docker.run_sql(&admin_target(server, login), &sql)?)
@@ -117,11 +122,11 @@ fn probe(
 fn wait_until_ready(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
-    login: &Login,
+    readiness: Readiness<'_>,
 ) -> Result<(), SharedError> {
     let started = Instant::now();
     loop {
-        if ctx.docker.is_ready(&server.name, login) {
+        if ctx.docker.is_ready(&server.name, readiness) {
             return Ok(());
         }
         if started.elapsed() >= ctx.ready_timeout {
@@ -171,7 +176,7 @@ pub fn is_gone(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<b
 pub fn ensure_running(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
-) -> Result<Login, SharedError> {
+) -> Result<(), SharedError> {
     let status = ctx.docker.status(&server.name)?;
     match status {
         ContainerStatus::Missing => create_server(ctx, server)?,
@@ -181,9 +186,13 @@ pub fn ensure_running(
         }
         ContainerStatus::Running { .. } => refuse_foreign(server, &status, ctx.identity)?,
     }
-    let login = superuser_of(ctx, server)?;
-    wait_until_ready(ctx, server, &login)?;
-    Ok(login)
+    match server.family {
+        SharedFamily::Postgres => {
+            let login = superuser_of(ctx, server)?;
+            wait_until_ready(ctx, server, Readiness::Postgres(&login))
+        }
+        SharedFamily::Mailpit => wait_until_ready(ctx, server, Readiness::Mailpit),
+    }
 }
 
 /// Whether the volume was created by this call.
@@ -205,21 +214,34 @@ fn prepare_volume(
 }
 
 fn create_server(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<(), SharedError> {
-    let volume_path = ctx.docker.volume_path(&server.image)?;
+    let volume_path = match server.family {
+        SharedFamily::Postgres => ctx.docker.volume_path(&server.image)?,
+        SharedFamily::Mailpit => MAILBOX_VOLUME_PATH.to_owned(),
+    };
     let is_new_volume = prepare_volume(ctx, server)?;
-    let superuser = ctx.secrets.ensure_superuser(&server.name)?;
+    let superuser = match server.family {
+        SharedFamily::Postgres => Some(ctx.secrets.ensure_superuser(&server.name)?),
+        SharedFamily::Mailpit => None,
+    };
     let spec = ServerSpec {
         name: server.name.clone(),
         image: server.image.clone(),
         family: server.family,
-        port: server.port,
+        ports: published_ports(server),
         volume: server.volume.clone(),
         volume_path,
         identity: ctx.identity.to_owned(),
     };
     ctx.docker
-        .create(&spec, &superuser)
+        .create(&spec, superuser.as_ref())
         .inspect_err(|_| discard_failed_creation(ctx, server, is_new_volume))
+}
+
+fn published_ports(server: &SharedServerRecord) -> Vec<(u16, u16)> {
+    let web = server.web_port.zip(server.family.web_container_port());
+    std::iter::once((server.port, server.family.container_port()))
+        .chain(web)
+        .collect()
 }
 
 /// `docker run` leaves a container that never started when its port is taken.
@@ -260,7 +282,7 @@ fn harden(
 }
 
 fn role_script(
-    assignment: &SharedAssignment,
+    assignment: &DatabaseAccess,
     password: &str,
     identity: &str,
     has_role: bool,
@@ -276,7 +298,7 @@ fn role_script(
     ))
 }
 
-fn create_database_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
+fn create_database_script(assignment: &DatabaseAccess) -> Result<String, SharedError> {
     let role = quote_identifier(&assignment.role)?;
     let database = quote_identifier(&assignment.database)?;
     let revoke = revoke_script(assignment)?;
@@ -285,26 +307,26 @@ fn create_database_script(assignment: &SharedAssignment) -> Result<String, Share
     ))
 }
 
-fn revoke_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
+fn revoke_script(assignment: &DatabaseAccess) -> Result<String, SharedError> {
     let database = quote_identifier(&assignment.database)?;
     Ok(format!(
         "REVOKE CONNECT ON DATABASE {database} FROM PUBLIC;\n"
     ))
 }
 
-fn drop_database_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
+fn drop_database_script(assignment: &DatabaseAccess) -> Result<String, SharedError> {
     let database = quote_identifier(&assignment.database)?;
     Ok(format!(
         "DROP DATABASE IF EXISTS {database} WITH (FORCE);\n"
     ))
 }
 
-fn drop_role_script(assignment: &SharedAssignment) -> Result<String, SharedError> {
+fn drop_role_script(assignment: &DatabaseAccess) -> Result<String, SharedError> {
     let role = quote_identifier(&assignment.role)?;
     Ok(format!("DROP ROLE IF EXISTS {role};\n"))
 }
 
-fn refuse_taken_over(server: &SharedServerRecord, assignment: &SharedAssignment) -> SharedError {
+fn refuse_taken_over(server: &SharedServerRecord, assignment: &DatabaseAccess) -> SharedError {
     SharedError::Refused(format!(
         "the role or the database {} already exists on {} and devslot did not make it; devslot never takes it over",
         assignment.database, server.name
@@ -313,7 +335,7 @@ fn refuse_taken_over(server: &SharedServerRecord, assignment: &SharedAssignment)
 
 fn check_role_is_ours(
     server: &SharedServerRecord,
-    assignment: &SharedAssignment,
+    assignment: &DatabaseAccess,
     found: &Probe,
     identity: &str,
 ) -> Result<(), SharedError> {
@@ -332,8 +354,8 @@ fn probe_databases(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     login: &Login,
-    assignment: &SharedAssignment,
-) -> Result<Vec<(SharedAssignment, Probe)>, SharedError> {
+    assignment: &DatabaseAccess,
+) -> Result<Vec<(DatabaseAccess, Probe)>, SharedError> {
     std::iter::once(assignment.clone())
         .chain(assignment.of_test_database())
         .map(|database| {
@@ -345,7 +367,7 @@ fn probe_databases(
 
 fn check_all_are_ours(
     server: &SharedServerRecord,
-    databases: &[(SharedAssignment, Probe)],
+    databases: &[(DatabaseAccess, Probe)],
     identity: &str,
 ) -> Result<(), SharedError> {
     databases
@@ -353,12 +375,16 @@ fn check_all_are_ours(
         .try_for_each(|(database, found)| check_role_is_ours(server, database, found, identity))
 }
 
-/// Whether the role and the databases of `assignment` all exist.
+/// Whether the role and the databases of `assignment` all exist; nothing is
+/// missing on a server without databases.
 pub fn is_provisioned(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<bool, SharedError> {
+    let Some(assignment) = assignment.database_access() else {
+        return Ok(true);
+    };
     let login = superuser_of(ctx, server)?;
     Ok(probe_databases(ctx, server, &login, assignment)?
         .iter()
@@ -372,6 +398,17 @@ pub fn provision(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
+) -> Result<(), SharedError> {
+    let Some(assignment) = assignment.database_access() else {
+        return Ok(());
+    };
+    provision_database(ctx, server, assignment)
+}
+
+fn provision_database(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+    assignment: &DatabaseAccess,
 ) -> Result<(), SharedError> {
     let login = superuser_of(ctx, server)?;
     harden(ctx, server, &login)?;
@@ -401,11 +438,14 @@ pub fn recreate_database(
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
+    let Some(assignment) = assignment.database_access() else {
+        return Ok(());
+    };
     let login = superuser_of(ctx, server)?;
     let databases = probe_databases(ctx, server, &login, assignment)?;
     check_all_are_ours(server, &databases, ctx.identity)?;
     if databases.iter().any(|(_, found)| !found.has_role) {
-        return provision(ctx, server, assignment);
+        return provision_database(ctx, server, assignment);
     }
     let target = admin_target(server, &login);
     for (database, _) in &databases {
@@ -418,12 +458,17 @@ pub fn recreate_database(
 }
 
 /// Drops the databases and the role of `assignment`, only when they are the
-/// ones this registry made. A server that is not there has nothing to drop.
+/// ones this registry made. A server that is not there, or holds no database,
+/// has nothing to drop.
 pub fn drop_assignment(
     ctx: &ServerContext<'_>,
     server: &SharedServerRecord,
     assignment: &SharedAssignment,
 ) -> Result<(), SharedError> {
+    let is_created = assignment.is_created;
+    let Some(assignment) = assignment.database_access() else {
+        return Ok(());
+    };
     if is_gone(ctx, server)? {
         return Ok(());
     }
@@ -431,14 +476,15 @@ pub fn drop_assignment(
         ctx.docker.status(&server.name)?,
         ContainerStatus::Running { .. }
     );
-    if !assignment.is_created && (!is_running || is_foreign(ctx, server)?) {
+    if !is_created && (!is_running || is_foreign(ctx, server)?) {
         return Ok(());
     }
-    let login = ensure_running(ctx, server)?;
+    ensure_running(ctx, server)?;
+    let login = superuser_of(ctx, server)?;
     let mut databases = probe_databases(ctx, server, &login, assignment)?;
     databases.retain(|(database, found)| {
         database.database == assignment.database
-            || database.is_created
+            || assignment.created_test_database() == Some(database.database.as_str())
             || check_role_is_ours(server, database, found, ctx.identity).is_ok()
     });
     if databases
@@ -459,14 +505,28 @@ pub fn drop_assignment(
 }
 
 /// Whether the server holds no database besides the system ones, so removing
-/// it loses nothing.
+/// it loses nothing. A mailpit inbox only holds mails caught in development:
+/// it never keeps a server nobody uses.
 pub fn is_empty(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<bool, SharedError> {
-    let login = ensure_running(ctx, server)?;
+    if server.family == SharedFamily::Mailpit {
+        return Ok(true);
+    }
+    ensure_running(ctx, server)?;
+    let login = superuser_of(ctx, server)?;
     let output = ctx.docker.run_sql(
         &admin_target(server, &login),
         "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres';\n",
     )?;
     Ok(output.trim() == "0")
+}
+
+/// Empties the inbox of a mailpit server: it is removed and made again.
+pub fn empty_mailbox(
+    ctx: &ServerContext<'_>,
+    server: &SharedServerRecord,
+) -> Result<(), SharedError> {
+    remove(ctx, server)?;
+    ensure_running(ctx, server)
 }
 
 /// Removes the container and the volume of a server this registry made.
@@ -486,7 +546,7 @@ pub fn remove(ctx: &ServerContext<'_>, server: &SharedServerRecord) -> Result<()
 mod tests {
     use super::*;
     use crate::shared::fake::FakeDocker;
-    use crate::shared::model::SharedFamily;
+    use crate::shared::model::{Access, SharedFamily};
 
     const IDENTITY: &str = "abc123";
 
@@ -497,6 +557,7 @@ mod tests {
             family: SharedFamily::Postgres,
             port: 20001,
             target: 5432,
+            web_port: None,
             volume: "devslot-postgres-18-data".to_owned(),
         }
     }
@@ -505,10 +566,12 @@ mod tests {
         SharedAssignment {
             server: "devslot-postgres-18".to_owned(),
             port: 20001,
-            database: name.to_owned(),
-            role: format!("ds_{name}"),
             is_created: false,
-            test: None,
+            access: Access::Database(DatabaseAccess {
+                database: name.to_owned(),
+                role: format!("ds_{name}"),
+                test: None,
+            }),
         }
     }
 

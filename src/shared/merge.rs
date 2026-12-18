@@ -72,7 +72,7 @@ fn service_of(shared: &SharedUse) -> &str {
 mod tests {
     use super::*;
     use crate::shared::candidate::Verdict;
-    use crate::shared::model::SharedFamily;
+    use crate::shared::model::{Access, DatabaseAccess, ServiceVariables, SharedFamily};
 
     fn shared(service: &str, assignment: Option<SharedAssignment>) -> SharedUse {
         SharedUse {
@@ -81,9 +81,11 @@ mod tests {
             family: SharedFamily::Postgres,
             port_variable: "DB_PORT".to_owned(),
             scale_variable: "POSTGRES_SCALE".to_owned(),
-            user_variable: "DB_USER".to_owned(),
-            password_variable: "DB_PASSWORD".to_owned(),
-            database_variable: "DB_NAME".to_owned(),
+            service_variables: ServiceVariables::Postgres {
+                user: "DB_USER".to_owned(),
+                password: "DB_PASSWORD".to_owned(),
+                database: "DB_NAME".to_owned(),
+            },
             is_active: true,
             has_test_database: false,
             assignment,
@@ -94,10 +96,12 @@ mod tests {
         SharedAssignment {
             server: "devslot-postgres-18".to_owned(),
             port: 20001,
-            database: "app".to_owned(),
-            role: "ds_app".to_owned(),
             is_created: true,
-            test: None,
+            access: Access::Database(DatabaseAccess {
+                database: "app".to_owned(),
+                role: "ds_app".to_owned(),
+                test: None,
+            }),
         }
     }
 

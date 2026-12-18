@@ -14,6 +14,8 @@ const MAX_SERVER_NAME_LENGTH: usize = 63;
 pub enum SharedFamily {
     /// A Postgres server: one database and one role per instance.
     Postgres,
+    /// A mailpit server: one inbox for every instance, nothing per instance.
+    Mailpit,
 }
 
 impl SharedFamily {
@@ -21,12 +23,13 @@ impl SharedFamily {
     pub const fn word(self) -> &'static str {
         match self {
             Self::Postgres => "postgres",
+            Self::Mailpit => "mailpit",
         }
     }
 
     /// The family written as `word`, when it is one.
     pub fn from_word(word: &str) -> Option<Self> {
-        [Self::Postgres]
+        [Self::Postgres, Self::Mailpit]
             .into_iter()
             .find(|family| family.word() == word)
     }
@@ -36,10 +39,20 @@ impl SharedFamily {
         family_of(image).and_then(Self::from_word)
     }
 
-    /// The container port the server listens on.
+    /// The container port the server listens on: the one of its protocol.
     pub const fn container_port(self) -> u16 {
         match self {
             Self::Postgres => 5432,
+            Self::Mailpit => 1025,
+        }
+    }
+
+    /// The container port that serves the web page of the server, when it has
+    /// one.
+    pub const fn web_container_port(self) -> Option<u16> {
+        match self {
+            Self::Postgres => None,
+            Self::Mailpit => Some(8025),
         }
     }
 }
@@ -58,11 +71,13 @@ pub struct SharedServerRecord {
     pub port: u16,
     /// The port of the container behind it.
     pub target: u16,
+    /// The port on 127.0.0.1 of the web page, for a family that serves one.
+    pub web_port: Option<u16>,
     /// The named volume that holds the data.
     pub volume: String,
 }
 
-/// The database and the role an instance owns on a shared server.
+/// What an instance holds on a shared server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedAssignment {
     /// The server.
@@ -70,31 +85,67 @@ pub struct SharedAssignment {
     /// The port the server listens on, copied from the server so that the
     /// environment of the instance is built from the instance alone.
     pub port: u16,
+    /// Whether what the instance needs exists on the server: until then it
+    /// keeps the service of its compose file.
+    pub is_created: bool,
+    /// What the instance reaches there.
+    pub access: Access,
+}
+
+/// What an instance reaches on its server, by family.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    /// Its own database and role on a Postgres server.
+    Database(DatabaseAccess),
+    /// The common inbox of a mailpit server.
+    Mailbox {
+        /// The port on 127.0.0.1 of the web page of the server.
+        web_port: u16,
+    },
+}
+
+/// The database and the role an instance owns on a shared server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatabaseAccess {
     /// The database of the app.
     pub database: String,
     /// The role that owns it. Never printed.
     pub role: String,
-    /// Whether the database and the role exist on the server: until then the
-    /// instance keeps the service of its compose file.
-    pub is_created: bool,
     /// The database of the tests, for a project that has one.
     pub test: Option<TestDatabase>,
 }
 
 impl SharedAssignment {
-    /// The names of the databases the assignment holds.
+    /// The database and role, when the server holds databases.
+    pub fn database_access(&self) -> Option<&DatabaseAccess> {
+        match &self.access {
+            Access::Database(database) => Some(database),
+            Access::Mailbox { .. } => None,
+        }
+    }
+
+    /// The port of the web page of the server, when it has one.
+    pub fn web_port(&self) -> Option<u16> {
+        match self.access {
+            Access::Database(_) => None,
+            Access::Mailbox { web_port } => Some(web_port),
+        }
+    }
+}
+
+impl DatabaseAccess {
+    /// The names of the databases held.
     pub fn databases(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.database.as_str())
             .chain(self.test.iter().map(|test| test.name.as_str()))
     }
 
-    /// The same assignment pointing at its test database, when it has one.
+    /// The same access pointing at its test database, when it has one.
     pub fn of_test_database(&self) -> Option<Self> {
         self.test.as_ref().map(|test| Self {
             database: test.name.clone(),
+            role: self.role.clone(),
             test: None,
-            is_created: test.is_created,
-            ..self.clone()
         })
     }
 
@@ -132,12 +183,8 @@ pub struct SharedUse {
     pub port_variable: String,
     /// The variable that gives `scale`: `0` once the server is shared.
     pub scale_variable: String,
-    /// The variable that gives `POSTGRES_USER`.
-    pub user_variable: String,
-    /// The variable that gives `POSTGRES_PASSWORD`.
-    pub password_variable: String,
-    /// The variable that gives `POSTGRES_DB`.
-    pub database_variable: String,
+    /// The other variables the switch writes, by family.
+    pub service_variables: ServiceVariables,
     /// Whether the last registration found the service shareable with sharing
     /// on. An inactive use that holds a database keeps counting as a user of
     /// its server until `ds rm`.
@@ -145,13 +192,13 @@ pub struct SharedUse {
     /// Whether the project runs its tests on another database than its
     /// development one, so the instance gets a second database.
     pub has_test_database: bool,
-    /// The server, database and role, once assigned.
+    /// The server and what the instance holds there, once assigned.
     pub assignment: Option<SharedAssignment>,
 }
 
 impl SharedUse {
     /// Whether the instance really runs on the shared server: the use is
-    /// active and the database exists.
+    /// active and what it needs there exists.
     pub fn is_switched(&self) -> bool {
         self.is_active
             && self
@@ -170,20 +217,45 @@ impl SharedUse {
         self.assignment
             .as_ref()
             .filter(|_| self.is_switched() && self.has_test_database)
-            .and_then(SharedAssignment::created_test_database)
+            .and_then(SharedAssignment::database_access)
+            .and_then(DatabaseAccess::created_test_database)
     }
 
-    /// The names of the five variables the switch writes.
-    pub fn variables(&self) -> [&str; 5] {
-        [
-            &self.port_variable,
-            &self.scale_variable,
-            &self.user_variable,
-            &self.password_variable,
-            &self.database_variable,
-        ]
-        .map(String::as_str)
+    /// The names of the variables the switch writes, the scale one second.
+    pub fn variables(&self) -> Vec<&str> {
+        let others = match &self.service_variables {
+            ServiceVariables::Postgres {
+                user,
+                password,
+                database,
+            } => vec![user, password, database],
+            ServiceVariables::Mailpit { web_port } => vec![web_port],
+        };
+        [&self.port_variable, &self.scale_variable]
+            .into_iter()
+            .chain(others)
+            .map(String::as_str)
+            .collect()
     }
+}
+
+/// The variables a use writes besides the port and the scale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceVariables {
+    /// Those of a Postgres service.
+    Postgres {
+        /// The variable that gives `POSTGRES_USER`.
+        user: String,
+        /// The variable that gives `POSTGRES_PASSWORD`.
+        password: String,
+        /// The variable that gives `POSTGRES_DB`.
+        database: String,
+    },
+    /// Those of a mailpit service.
+    Mailpit {
+        /// The variable that gives the published port of the web page.
+        web_port: String,
+    },
 }
 
 /// Whether `name` is a name devslot gives a server: lowercase letters, digits
