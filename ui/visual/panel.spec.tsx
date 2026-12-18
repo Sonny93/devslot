@@ -113,3 +113,20 @@ describe('the path of an instance', () => {
 		writeText.mockRestore();
 	});
 });
+
+describe('a panel taller than the screen', () => {
+	it('should scroll on its own and stay in view beside the list', async () => {
+		await mountApp(1440, '#instance=web-shop');
+		await page.viewport(1440, 500);
+		await expect.element(journal()).toBeVisible();
+		const panel = find('aside');
+		const content = find('[data-ms-slot="side-panel-content"]');
+
+		window.scrollTo(0, document.documentElement.scrollHeight);
+
+		expect(panel.getBoundingClientRect().height).toBeLessThanOrEqual(500);
+		expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+		expect(panel.getBoundingClientRect().top).toBe(0);
+		window.scrollTo(0, 0);
+	});
+});

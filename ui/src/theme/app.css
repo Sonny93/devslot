@@ -412,10 +412,16 @@ ul {
 	overflow-wrap: anywhere;
 }
 
+/*
+ * As tall as the column, never taller than the screen: its content scrolls on
+ * its own and, with `contain`, never makes the page longer.
+ */
 @media (min-width: 1200px) {
 	.instance-panel {
 		height: auto;
+		max-height: 100dvh;
 		align-self: stretch;
+		contain: size;
 	}
 }
 
