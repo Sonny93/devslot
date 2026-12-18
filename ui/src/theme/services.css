@@ -1,0 +1,147 @@
+/* The Services page of the mock-up. */
+
+.services {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	font-size: 13px;
+}
+
+.services p,
+.services ul,
+.services h2 {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.services h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.services [data-may-break] {
+	overflow-wrap: anywhere;
+}
+
+.info-box {
+	display: flex;
+	gap: 10px;
+	padding: 10px 14px;
+	border-radius: var(--ms-radius-panel);
+	background: var(--ms-color-primary-soft);
+}
+
+.info-box .icon {
+	margin-top: 2px;
+	color: var(--ms-color-primary-ink);
+}
+
+.info-title {
+	font-weight: 600;
+}
+
+.server-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 14px 12px;
+}
+
+.server-mark {
+	display: inline-flex;
+	width: 40px;
+	height: 40px;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--ms-radius-control);
+	background: var(--ms-color-neutral-soft);
+}
+
+.server-title {
+	min-width: 0;
+	flex: 1;
+}
+
+.server-name,
+.server-facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 10px;
+}
+
+.server-image {
+	padding: 1px 6px;
+	border-radius: 6px;
+	background: var(--ms-color-neutral-soft);
+	font-size: 12px;
+}
+
+.service-table {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+}
+
+.service-table th,
+.service-table td {
+	padding: 6px 12px;
+	border-top: 1px solid var(--ms-color-border);
+	font-weight: 400;
+	text-align: left;
+	vertical-align: top;
+}
+
+.service-table thead th {
+	color: var(--ms-color-ink-subtle);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.service-table td.mono {
+	font-size: 12px;
+}
+
+.service-table th a,
+.own-row > a {
+	color: var(--ms-color-ink);
+	text-decoration: none;
+}
+
+.service-table th a:hover,
+.own-row > a:hover {
+	text-decoration: underline;
+}
+
+.services .card > .card-note {
+	border-top: 1px solid var(--ms-color-border);
+}
+
+.own-heading {
+	padding: 12px;
+}
+
+.own-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--ms-color-border);
+}
+
+.own-services {
+	min-width: 0;
+	flex: 1 1 240px;
+}
+
+.own-open {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: 8px;
+	color: var(--ms-color-primary-ink);
+}

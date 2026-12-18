@@ -17,6 +17,14 @@ export type App = {
 	exit_status?: number | null;
 };
 
+/** A compose service of the instance that no shared server replaces. */
+export type Service = {
+	name: string;
+	image?: string | null;
+	build?: boolean;
+	running: boolean | null;
+};
+
 export type Instance = {
 	name: string;
 	project: string | null;
@@ -28,7 +36,7 @@ export type Instance = {
 	sessions: { id: string | null; title: string | null }[];
 	other_listeners: { port: number; pid: number | null; comm: string | null }[];
 	ports: Port[];
-	services?: { name: string; running: boolean | null }[];
+	services?: Service[];
 	last_activity: string | null;
 	description: string | null;
 	ticket: { url: string; host: string } | null;
@@ -44,10 +52,13 @@ export type RunningAction = {
 	since: string | null;
 };
 
-type SharedServer = {
+export type SharedServer = {
 	name: string;
+	image?: string;
+	family?: string;
 	state: string | null;
 	memory_bytes: number | null;
+	ports?: { port: number; target?: number; url?: string }[];
 };
 
 export type KeptWorktree = {

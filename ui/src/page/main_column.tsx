@@ -6,6 +6,7 @@ import { FilterBar } from '#instances/list/filter_bar.tsx';
 import { InstanceList } from '#instances/list/instance_list.tsx';
 import { useCountAnnouncement } from '#page/use_count_announcement.ts';
 import type { PageName } from '#route/fragment.ts';
+import { ServicesPage } from '#services/services_page.tsx';
 import { NotAnsweringBanner } from '#shell/not_answering_banner.tsx';
 import { PageHeading } from '#shell/page_heading.tsx';
 import { headingOf } from '#shell/summary.ts';
@@ -63,6 +64,7 @@ export function MainColumn({
 					emptyText={emptyListText(all.length, selection)}
 				/>
 			)}
+			{!isList && snapshot && <ServicesPage listing={snapshot.listing} />}
 		</main>
 	);
 }

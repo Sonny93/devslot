@@ -11,7 +11,14 @@ import { type Root as ReactRoot, createRoot } from 'react-dom/client';
 import { expect, vi } from 'vitest';
 import { page } from 'vitest/browser';
 
-import { type Answer, fetchLogs, fetchState, postAction } from '#api.ts';
+import {
+	type Answer,
+	fetchLogs,
+	fetchRemovalPreview,
+	fetchState,
+	postAction,
+	postRemoval,
+} from '#api.ts';
 import { Root } from '#root.tsx';
 import { createQueryClient } from '#state/query_client.ts';
 import fixture from './fixtures/maquette.json' with { type: 'json' };
@@ -50,10 +57,38 @@ const JOURNAL_ANSWER: Answer = {
 	body: { ok: true, result: { lines: JOURNAL_LINES } },
 };
 
+function previewAnswer(overrides: object = {}): Answer {
+	const preview = {
+		path: '/home/sonny/dev/.worktrees/my-links/old-ui',
+		branch: { name: 'chore/old-ui-cleanup', will_be_deleted: true },
+		removable: true,
+		blockers: [],
+		digest: '9f2c4a1b7e3d0c55',
+		will_stop: [],
+		left_running: [],
+		deletes_ignored_files: true,
+		kept: null,
+		...overrides,
+	};
+	return { status: 200, body: { ok: true, result: preview } };
+}
+
+export const REFUSED_PREVIEW = previewAnswer({
+	removable: false,
+	blockers: [{ code: 'unreachable_commits', count: 2 }],
+});
+
+export const REMOVED_ANSWER: Answer = {
+	status: 200,
+	body: { ok: true, result: { outcome: 'removed', branch: 'deleted' } },
+};
+
 export function resetApi() {
 	vi.mocked(fetchState).mockReset().mockResolvedValue(stateAnswer());
 	vi.mocked(fetchLogs).mockReset().mockResolvedValue(JOURNAL_ANSWER);
 	vi.mocked(postAction).mockReset().mockResolvedValue(DONE_ANSWER);
+	vi.mocked(fetchRemovalPreview).mockReset().mockResolvedValue(previewAnswer());
+	vi.mocked(postRemoval).mockReset().mockResolvedValue(REMOVED_ANSWER);
 }
 
 let reactRoot: ReactRoot | undefined;

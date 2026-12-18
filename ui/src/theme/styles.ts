@@ -7,3 +7,4 @@ import '#theme/controls.css';
 import '#theme/list.css';
 import '#theme/panel.css';
 import '#theme/removal.css';
+import '#theme/services.css';
