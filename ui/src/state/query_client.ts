@@ -7,6 +7,9 @@ export function createQueryClient(): QueryClient {
 		watchPageActivity(setFocused, document, window)
 	);
 	return new QueryClient({
-		defaultOptions: { queries: { networkMode: 'always', retry: false } },
+		defaultOptions: {
+			queries: { networkMode: 'always', retry: false },
+			mutations: { networkMode: 'always' },
+		},
 	});
 }

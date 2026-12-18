@@ -32,6 +32,16 @@ export type Instance = {
 	last_activity: string | null;
 	description: string | null;
 	ticket: { url: string; host: string } | null;
+	/** Where the app opens without Tunneler, `null` without a web port. */
+	app_url: string | null;
+	tunneler?: { url: string; command: string | null } | null;
+};
+
+/** An action the server is running, whichever page asked for it. */
+export type RunningAction = {
+	instance: string;
+	action: string;
+	since: string | null;
 };
 
 type SharedServer = {
@@ -57,5 +67,6 @@ export type Snapshot = {
 	ui_version: number;
 	machine: string;
 	read_at: string;
+	actions?: RunningAction[];
 	listing: Listing;
 };

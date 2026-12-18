@@ -1,0 +1,192 @@
+/* Buttons, cards and marks shared by the list and the panel. */
+
+.button {
+	display: inline-flex;
+	min-height: 32px;
+	box-sizing: border-box;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 5px 12px;
+	border: 1px solid var(--ms-color-border-strong);
+	border-radius: var(--ms-radius-control);
+	background: var(--ms-color-surface);
+	color: var(--ms-color-ink);
+	cursor: pointer;
+	font: inherit;
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.button:hover:not([aria-disabled='true']) {
+	background: var(--ms-color-neutral-soft);
+}
+
+.button[aria-disabled='true'] {
+	cursor: not-allowed;
+	opacity: 0.45;
+}
+
+.button-primary,
+.button-primary:hover:not([aria-disabled='true']) {
+	border-color: var(--ms-color-primary);
+	background: var(--ms-color-primary);
+	color: var(--ms-color-on-primary);
+}
+
+.button-primary:hover {
+	filter: brightness(1.08);
+}
+
+.button-ghost {
+	border-color: transparent;
+	background: transparent;
+}
+
+.button-icon {
+	width: 32px;
+	padding: 0;
+}
+
+.button-link {
+	min-height: 26px;
+	padding: 2px 8px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--ms-color-primary-ink);
+	font-size: 12.5px;
+}
+
+.button-danger {
+	color: var(--ms-color-danger-ink);
+}
+
+.text-link {
+	display: inline-block;
+	min-height: 24px;
+	margin-left: 8px;
+	color: var(--ms-color-primary-ink);
+	line-height: 24px;
+}
+
+.card {
+	border: 1px solid var(--ms-color-border);
+	border-radius: var(--ms-radius-panel);
+	background: var(--ms-color-surface);
+}
+
+.card-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px 14px 13px;
+	font-size: 13px;
+}
+
+.card-note {
+	padding: 10px 12px;
+	color: var(--ms-color-ink-subtle);
+	font-size: 12.5px;
+	line-height: 18px;
+}
+
+.status-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 18px;
+}
+
+.status-pill .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.tone-warn {
+	color: var(--ms-color-warning-ink);
+}
+
+.tone-info {
+	color: var(--ms-color-primary-ink);
+}
+
+.ticket-link {
+	display: inline-flex;
+	min-height: 24px;
+	box-sizing: border-box;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border: 1px solid var(--ms-color-border-strong);
+	border-radius: 999px;
+	color: var(--ms-color-primary-ink);
+	font-size: 11.5px;
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.ticket-link:hover {
+	background: var(--ms-color-primary-soft);
+}
+
+.ticket-link .icon {
+	width: 12px;
+	height: 12px;
+}
+
+.instance-menu {
+	width: 260px;
+	padding: 4px;
+	border-radius: 10px;
+}
+
+.instance-menu [role='menuitem'] {
+	min-height: 32px;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	padding: 6px 10px;
+	border-radius: 6px;
+	text-align: left;
+	white-space: normal;
+}
+
+.menu-description {
+	display: block;
+	color: var(--ms-color-ink-subtle);
+	font-size: 11.5px;
+	font-weight: 400;
+	line-height: 16px;
+	overflow-wrap: anywhere;
+}
+
+/* As wide as its text, up to the announcement of the mock-up. */
+.ms-toaster.ms-toaster-center {
+	width: min(652px, 100%);
+}
+
+.ms-toaster-center [data-ms-slot='toaster-list'] {
+	align-items: center;
+}
+
+.ms-toaster-center [data-ms-slot='toaster-item'] {
+	width: fit-content;
+	max-width: 100%;
+}
+
+/* The look of the announcement of the mock-up, the tone on the icon. */
+[data-ms-slot='toaster-content'] {
+	border-color: var(--ms-color-border-strong);
+	background: var(--ms-color-surface-overlay);
+	color: var(--ms-color-ink);
+}
+
+:root {
+	--ms-toast-offset-top: 66px;
+}

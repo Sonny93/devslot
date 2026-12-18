@@ -14,7 +14,7 @@ export function Root({ client }: Readonly<{ client: QueryClient }>) {
 			<UIProvider labels={FRENCH_UI_LABELS}>
 				<App />
 				<ModalProvider />
-				<Toaster />
+				<Toaster position="top-center" />
 			</UIProvider>
 		</QueryClientProvider>
 	);

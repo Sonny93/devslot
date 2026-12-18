@@ -24,7 +24,7 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
-- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), and a summary of the machine. The list of instances and their actions come with the next releases of this rebuild.
+- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), a summary of the machine, one list per project and a panel per instance. The result of an action is a notification that stays on a failure and leads to the whole output in the panel, and the page follows a start or a stop every second. Removing a worktree and the Services page come with the next releases of this rebuild.
 
 - Installing from a clone needs Node (the version in `.node-version`) and pnpm: `scripts/install.sh` builds the web interface of `ds ui`, now written with React, and embeds it in `ds`. The release packages carry the license notices of what it bundles.
 

@@ -7,6 +7,9 @@ describe('readDelay', () => {
 		[{ isHidden: false, hasFocus: true }, 5000],
 		[{ isHidden: false, hasFocus: false }, 30_000],
 		[{ isHidden: true, hasFocus: true }, false],
+		[{ isHidden: false, hasFocus: true, isInTransition: true }, 1000],
+		[{ isHidden: false, hasFocus: false, isInTransition: true }, 1000],
+		[{ isHidden: true, hasFocus: true, isInTransition: true }, false],
 	])('should wait %o for %s', (activity, delay) => {
 		expect(readDelay(activity)).toBe(delay);
 	});

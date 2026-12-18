@@ -19,7 +19,7 @@ const FAILURE_TEXTS: Record<string, string> = {
 	other: 'autre cause',
 };
 
-const FILTERS = [
+export const FILTERS = [
 	{ id: 'all', label: 'Tous' },
 	{ id: 'running', label: 'En marche' },
 	{ id: 'inactive', label: 'Inactifs' },
@@ -56,7 +56,7 @@ export function projectOf(instance: Instance): string {
 	return instance.project ?? NO_PROJECT_NAME;
 }
 
-function foreignListener(instance: Instance) {
+export function foreignListener(instance: Instance) {
 	const webNumbers = instance.ports
 		.filter((port) => port.kind === 'web')
 		.map((port) => port.port);
@@ -73,7 +73,10 @@ function isRunning(instance: Instance): boolean {
 	return isAppAlive || foreignListener(instance) !== null;
 }
 
-function inactiveDays(instance: Instance, readAtText: string): number | null {
+export function inactiveDays(
+	instance: Instance,
+	readAtText: string
+): number | null {
 	const idle = elapsedMilliseconds(instance.last_activity, readAtText);
 	return idle === null ? null : Math.floor(idle / DAY_MS);
 }
@@ -214,6 +217,11 @@ export function appStatus(
 		};
 	}
 	return knownStatus(app, readAtText);
+}
+
+export function isInTransition(instance: Instance): boolean {
+	const { kind } = appStatus(instance, '');
+	return kind === 'starting' || kind === 'stopping';
 }
 
 export function keptNoteOf(

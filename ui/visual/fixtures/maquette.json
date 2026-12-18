@@ -59,7 +59,7 @@
 				"worktree": false,
 				"slot": 1,
 				"host": "my-links.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20000",
 				"services_running": null,
 				"branch": "main",
 				"app": {
@@ -115,7 +115,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "my-links-feat-auth-3f2a.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20050",
 				"services_running": null,
 				"branch": "feat/oauth-anilist",
 				"app": {
@@ -185,7 +185,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "my-links-fix-search-9c41.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20100",
 				"services_running": null,
 				"branch": "fix/search-accents",
 				"app": {
@@ -242,7 +242,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "my-links-old-ui-77e0.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20150",
 				"services_running": null,
 				"branch": "chore/old-ui-cleanup",
 				"app": {
@@ -282,7 +282,7 @@
 				"worktree": false,
 				"slot": 1,
 				"host": "web-shop.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20200",
 				"services_running": null,
 				"branch": "main",
 				"app": {
@@ -333,7 +333,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "web-shop-checkout-098a.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20250",
 				"services_running": null,
 				"branch": "feat/checkout-v2-stripe-webhooks-and-3ds-retry-on-declined-cards",
 				"app": {
@@ -395,7 +395,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "web-shop-promo-b7d2.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20300",
 				"services_running": null,
 				"branch": "feat/promo-banner",
 				"app": {
@@ -446,7 +446,7 @@
 				"worktree": false,
 				"slot": 1,
 				"host": "blog.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20350",
 				"services_running": null,
 				"branch": "main",
 				"app": {
@@ -475,7 +475,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "blog-drafts-1a2b.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20400",
 				"services_running": null,
 				"branch": "feat/drafts",
 				"app": {
@@ -516,7 +516,7 @@
 				"worktree": true,
 				"slot": 1,
 				"host": "blog-rss-5d10.localhost",
-				"app_url": null,
+				"app_url": "http://localhost:20450",
 				"services_running": null,
 				"branch": "feat/rss-feed",
 				"app": {

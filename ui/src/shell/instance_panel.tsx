@@ -2,6 +2,7 @@ import { SidePanel } from '@minimalstuff/ui';
 import type { RefObject } from 'react';
 
 import { projectOf } from '#instances/instances.ts';
+import { PanelContent } from '#instances/panel/panel_content.tsx';
 import type { Instance } from '#instances/types.ts';
 
 type PanelProps = {
@@ -51,6 +52,7 @@ export function InstancePanel({
 			<p className="muted-small">
 				{relation} {projectOf(instance)}
 			</p>
+			<PanelContent instance={instance} isOpen={isOpen} />
 		</SidePanel>
 	);
 }

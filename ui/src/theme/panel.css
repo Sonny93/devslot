@@ -1,0 +1,131 @@
+/* The sections of the instance panel. */
+
+.panel-content,
+.panel-section {
+	display: flex;
+	flex-direction: column;
+}
+
+.panel-content {
+	gap: 20px;
+	margin-top: 12px;
+}
+
+.panel-section {
+	gap: 8px;
+}
+
+.panel-section-heading {
+	display: flex;
+	min-height: 26px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.panel-section-heading h3 {
+	margin: 0;
+	color: var(--ms-color-ink-muted);
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 18px;
+}
+
+.section-controls,
+.panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.panel-actions > * {
+	flex: 1 1 auto;
+}
+
+.panel-actions > :first-child {
+	flex: 1 1 130px;
+}
+
+.facts {
+	display: grid;
+	margin: 0;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 6px 12px;
+}
+
+.facts dt {
+	color: var(--ms-color-ink-subtle);
+}
+
+.facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.facts .text-link:first-child {
+	margin-left: 0;
+}
+
+.value-with-control {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.log {
+	max-height: 230px;
+	overflow: auto;
+	padding: 10px 12px;
+	border-radius: var(--ms-radius-control);
+	background: var(--app-background);
+	color: var(--ms-color-ink-muted);
+	font-size: 11.5px;
+	line-height: 17px;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.log pre {
+	font: inherit;
+	white-space: pre-wrap;
+}
+
+.log-line {
+	min-height: 17px;
+}
+
+.log-line-bad {
+	color: var(--ms-color-danger-ink);
+}
+
+.log-line-warn {
+	color: var(--ms-color-warning-ink);
+}
+
+.port-list li {
+	padding: 8px 14px;
+}
+
+.port-list li + li {
+	border-top: 1px solid var(--ms-color-border);
+}
+
+.port-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.port-list [data-may-break] {
+	overflow-wrap: anywhere;
+}
+
+.remove-section {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	padding-top: 16px;
+	border-top: 1px solid var(--ms-color-border);
+}

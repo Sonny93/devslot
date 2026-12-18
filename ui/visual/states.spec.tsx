@@ -1,13 +1,22 @@
-import '#theme/styles.ts';
-
 import axe from 'axe-core';
-import { type Root as ReactRoot, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 
-import { type Answer, fetchState } from '#api.ts';
-import { Root } from '#root.tsx';
-import { createQueryClient } from '#state/query_client.ts';
+import { fetchState, postAction } from '#api.ts';
+import {
+	animationsEnd,
+	DONE_ANSWER,
+	FAILED_ANSWER,
+	find,
+	FIXTURE_INSTANCES,
+	LOST_ANSWER,
+	menuButtonOf,
+	menuItem,
+	mountApp,
+	resetApi,
+	stateAnswer,
+	unmountApp,
+} from '#ui/visual/app_harness.ts';
 import { layoutDefects } from '#ui/visual/layout_checks.ts';
 import {
 	type ColorName,
@@ -16,52 +25,19 @@ import {
 	type Theme,
 	WIDTHS,
 } from '#ui/visual/maquette.ts';
-import fixture from './fixtures/maquette.json' with { type: 'json' };
 
-vi.mock('#api.ts', () => ({ fetchState: vi.fn<typeof fetchState>() }));
+vi.mock('#api.ts', async () => {
+	const { apiMock } = await import('#ui/visual/api_mock.ts');
+	return apiMock();
+});
 
-const VIEWPORT_HEIGHT = 900;
 const THEMES: readonly Theme[] = ['light', 'dark'];
 const NARROW_WIDTH = 768;
-const READ_ANSWER: Answer = {
-	status: 200,
-	body: { ok: true, result: { ui_version: 1, ...fixture } },
-};
-const LOST_ANSWER: Answer = { status: 0, body: null };
-
-let reactRoot: ReactRoot | undefined;
-
-function find(selector: string): HTMLElement {
-	const element = document.querySelector<HTMLElement>(selector);
-	if (!element) {
-		throw new Error(`nothing matches ${selector}`);
-	}
-	return element;
-}
+const FAILED_PANEL = '#instance=web-shop';
 
 async function showApp(width: number, theme: Theme, hash = '') {
-	await page.viewport(width, VIEWPORT_HEIGHT);
-	window.location.hash = hash;
 	document.documentElement.classList.toggle('dark', theme === 'dark');
-	const container = document.createElement('div');
-	document.body.append(container);
-	reactRoot = createRoot(container);
-	reactRoot.render(<Root client={createQueryClient()} />);
-	await expect.element(page.getByText(/À jour, lu à/)).toBeVisible();
-	if (hash) {
-		// The panel slides in from outside the viewport.
-		await vi.waitUntil(
-			() => find('aside').getBoundingClientRect().right <= width
-		);
-	}
-	await animationsEnd();
-}
-
-/** Fades and slides of the library, which would be measured half way. */
-async function animationsEnd() {
-	await Promise.all(
-		document.getAnimations().map((animation) => animation.finished)
-	);
+	await mountApp(width, hash);
 }
 
 async function loseTheServer() {
@@ -69,12 +45,98 @@ async function loseTheServer() {
 	window.dispatchEvent(new Event('blur'));
 	window.dispatchEvent(new Event('focus'));
 	await expect.element(page.getByRole('main').getByRole('alert')).toBeVisible();
-	await animationsEnd();
 }
 
-const STATES = [
-	{ name: 'normal', reach: async () => {} },
+/** The same instances, the app of `blog` taken away. */
+function removeAnApp() {
+	const instances = FIXTURE_INSTANCES.map(({ app, ...instance }) =>
+		instance.name === 'blog' ? instance : { ...instance, app }
+	);
+	vi.mocked(fetchState).mockResolvedValue(stateAnswer(instances));
+}
+
+async function filterInactive() {
+	await page.getByText('Inactifs', { exact: true }).click();
+}
+
+async function emptyTheList() {
+	await page.getByRole('searchbox').fill('aucune-instance');
+}
+
+async function openMenu() {
+	await menuButtonOf('web-shop-checkout-098a').click();
+	await expect.element(menuItem(/Tout arrêter/)).toBeVisible();
+}
+
+async function readTheJournal() {
+	await expect
+		.element(page.getByRole('region', { name: 'Journal de web-shop' }))
+		.toBeVisible();
+}
+
+function press(name: string) {
+	return page.getByRole('button', { name }).click();
+}
+
+async function showToast(text: RegExp) {
+	await expect.element(page.getByText(text).first()).toBeVisible();
+}
+
+async function succeed() {
+	vi.mocked(postAction).mockResolvedValue(DONE_ANSWER);
+	await press('Démarrer my-links-fix-search-9c41');
+	await showToast(/en marche$/);
+}
+
+async function fail() {
+	vi.mocked(postAction).mockResolvedValue(FAILED_ANSWER);
+	await press('Redémarrer web-shop');
+	await showToast(/n'a pas démarré/);
+}
+
+async function loseTheAnswer() {
+	vi.mocked(postAction).mockResolvedValue(LOST_ANSWER);
+	await press('Redémarrer web-shop');
+	await showToast(/Résultat inconnu/);
+}
+
+async function openTheLastAction() {
+	await fail();
+	await press('Voir le détail');
+	await expect
+		.element(page.getByRole('region', { name: /dernière action/ }))
+		.toBeVisible();
+	await vi.waitUntil(
+		() => find('aside').getBoundingClientRect().right <= window.innerWidth
+	);
+}
+
+type State = {
+	name: string;
+	arrange?: () => void;
+	hash?: string;
+	reach?: () => Promise<void>;
+	axeRules?: axe.RuleObject;
+};
+
+const STATES: readonly State[] = [
+	{ name: 'normal' },
 	{ name: 'not-answering', reach: loseTheServer },
+	{ name: 'no-app', arrange: removeAnApp },
+	{ name: 'filter-inactive', reach: filterInactive },
+	{ name: 'empty-list', reach: emptyTheList },
+	{
+		name: 'menu-open',
+		reach: openMenu,
+		// The library draws the menu at the end of the body, outside every
+		// landmark: a best practice of axe, not a WCAG criterion.
+		axeRules: { region: { enabled: false } },
+	},
+	{ name: 'panel-failed', hash: FAILED_PANEL, reach: readTheJournal },
+	{ name: 'panel-last-action', reach: openTheLastAction },
+	{ name: 'toast-success', reach: succeed },
+	{ name: 'toast-failure', reach: fail },
+	{ name: 'toast-unknown', reach: loseTheAnswer },
 ];
 
 /** Any CSS colour as the four channels the browser paints. */
@@ -98,32 +160,35 @@ function expectedChannels(theme: Theme, names: readonly ColorName[]) {
 	return names.map((name) => channelsOf(MOCKUP_COLORS[theme][name]));
 }
 
-async function axeViolations() {
-	const { violations } = await axe.run(document.body);
+async function axeViolations(rules: axe.RuleObject = {}) {
+	const { violations } = await axe.run(document.body, { rules });
 	return violations.map(
 		({ id, nodes }) => `${id}: ${nodes.map((node) => node.target).join(' ')}`
 	);
 }
 
 beforeEach(() => {
-	vi.mocked(fetchState).mockReset().mockResolvedValue(READ_ANSWER);
+	resetApi();
 });
 
 afterEach(() => {
-	reactRoot?.unmount();
-	document.body.replaceChildren();
+	unmountApp();
 });
 
-describe.each(STATES)('state $name', ({ name, reach }) => {
+describe.each(STATES)('state $name', (state) => {
+	const { name, arrange, hash, reach, axeRules } = state;
+
 	describe.each(THEMES)('%s theme', (theme) => {
 		it.each(WIDTHS)('should lay out without defect at %ipx', async (width) => {
-			await showApp(width, theme);
-			await reach();
+			arrange?.();
+			await showApp(width, theme, hash);
+			await reach?.();
+			await animationsEnd();
 
 			await page.screenshot({ path: `out/${name}-${width}-${theme}.png` });
 
 			expect(layoutDefects(document.body)).toEqual([]);
-			expect(await axeViolations()).toEqual([]);
+			expect(await axeViolations(axeRules)).toEqual([]);
 		});
 	});
 });
@@ -165,9 +230,25 @@ describe.each(THEMES)('colours of the mock-up, %s theme', (theme) => {
 		);
 	});
 
+	it('should paint a toast with them', async () => {
+		await showApp(1440, theme);
+		await fail();
+		await animationsEnd();
+		const content = '[data-ms-slot="toaster-content"]';
+
+		expect([
+			colorOf(content, 'background-color'),
+			colorOf(content, 'border-top-color'),
+		]).toEqual(expectedChannels(theme, ['overlay', 'strongRule']));
+		expect(
+			getComputedStyle(find('[data-ms-slot="toaster-item"]')).boxShadow
+		).toContain('16px 40px');
+	});
+
 	it('should paint the failure with them', async () => {
 		await showApp(1440, theme);
 		await loseTheServer();
+		await animationsEnd();
 
 		expect([
 			colorOf('.freshness', 'color'),
@@ -217,6 +298,7 @@ describe('geometry of the mock-up at 1440px', () => {
 	it('should size the panel and the banner like it', async () => {
 		await showApp(1440, 'light', '#instance=web-shop');
 		await loseTheServer();
+		await animationsEnd();
 
 		expect({
 			panelWidth: widthOf('aside'),

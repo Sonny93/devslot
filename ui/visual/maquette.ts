@@ -16,6 +16,8 @@ export const MOCKUP_COLORS = {
 		redSoft: '#fef2f2',
 		selected: '#eef2ff',
 		focus: '#6366f1',
+		overlay: '#ffffff',
+		strongRule: '#cdd1da',
 	},
 	dark: {
 		page: '#0e1015',
@@ -32,6 +34,8 @@ export const MOCKUP_COLORS = {
 		redSoft: 'rgba(239, 68, 68, 0.12)',
 		selected: 'rgba(99, 102, 241, 0.16)',
 		focus: '#818cf8',
+		overlay: '#1b2029',
+		strongRule: '#363d4e',
 	},
 } as const;
 

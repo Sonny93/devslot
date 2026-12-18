@@ -1,0 +1,61 @@
+import { useInstanceControls } from '#actions/use_instance_controls.ts';
+import {
+	JournalSection,
+	NoJournalSection,
+} from '#instances/panel/journal_section.tsx';
+import { LastActionSection } from '#instances/panel/last_action_section.tsx';
+import { MachineFacts } from '#instances/panel/machine_facts.tsx';
+import { PanelActions } from '#instances/panel/panel_actions.tsx';
+import { PanelSection } from '#instances/panel/panel_section.tsx';
+import { PortList } from '#instances/panel/port_list.tsx';
+import { RemoveSection } from '#instances/panel/remove_section.tsx';
+import { WorkSection } from '#instances/panel/work_section.tsx';
+import type { Instance } from '#instances/types.ts';
+import { logAvailabilityOf } from '#logs/logs.ts';
+import { usePage } from '#page/page_context.ts';
+
+type PanelContentProps = { instance: Instance; isOpen: boolean };
+
+function Journal({ instance, isOpen }: Readonly<PanelContentProps>) {
+	const availability = logAvailabilityOf(instance);
+	if (availability === 'none') {
+		return null;
+	}
+	if (availability === 'out_of_devslot') {
+		return <NoJournalSection name={instance.name} />;
+	}
+	return (
+		<JournalSection key={instance.name} name={instance.name} isOpen={isOpen} />
+	);
+}
+
+export function PanelContent({
+	instance,
+	isOpen,
+}: Readonly<PanelContentProps>) {
+	const { snapshot } = usePage();
+	const { blockedBy } = useInstanceControls(instance.name);
+
+	return (
+		<div
+			className="panel-content"
+			aria-busy={blockedBy === 'busy' || undefined}
+		>
+			<PanelActions instance={instance} />
+			<LastActionSection name={instance.name} />
+			<WorkSection instance={instance} />
+			<Journal instance={instance} isOpen={isOpen} />
+			<PanelSection
+				title={
+					<>
+						Sur <span className="mono">{snapshot.machine}</span>
+					</>
+				}
+			>
+				<MachineFacts instance={instance} />
+				<PortList ports={instance.ports} />
+			</PanelSection>
+			<RemoveSection instance={instance} />
+		</div>
+	);
+}

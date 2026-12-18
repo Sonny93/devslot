@@ -15,8 +15,12 @@ const BREAKABLE_WORDS = [
 const BREAKABLE_SELECTOR = BREAKABLE_WORDS.map(
 	(kind) => `[data-may-break="${kind}"]`
 ).join(', ');
+/* A control with a second text says which part stays on one line. */
 const SINGLE_LINE_SELECTOR =
-	'h1, th, button, [role="menuitem"], [data-single-line]';
+	':is(h1, th, button, [role="menuitem"]):not(:has([data-single-line])), [data-single-line]';
+/* The toaster of the library is wider than itself on purpose, a negative
+   margin leaving room for the focus outline. Its content is still checked. */
+const BLEEDING_SELECTOR = '.ms-toaster';
 const TARGET_SELECTOR =
 	'button, a[href], input, select, [role="button"], [role="menuitem"]';
 const MINIMUM_TARGET_PIXELS = 24;
@@ -29,7 +33,9 @@ function describeElement(element: Element): string {
 }
 
 function isRendered(element: Element): boolean {
-	const isHiddenOnPurpose = element.closest('.visually-hidden, .sr-only, svg');
+	const isHiddenOnPurpose = element.closest(
+		'.visually-hidden, .sr-only, .ms-sr-only, svg'
+	);
 	return !isHiddenOnPurpose && element.checkVisibility();
 }
 
@@ -73,6 +79,7 @@ function silentOverflowOf(element: HTMLElement): string | null {
 /** M2: no text runs out or is clipped without saying so. */
 export function silentOverflows(root: Element): string[] {
 	return elementsOf(root)
+		.filter((element) => !element.matches(BLEEDING_SELECTOR))
 		.filter((element) => (element.textContent ?? '').trim() !== '')
 		.map(silentOverflowOf)
 		.filter((defect) => defect !== null);

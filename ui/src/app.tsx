@@ -1,11 +1,15 @@
-import { Drawer } from '@minimalstuff/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { useHeldPanel } from '#hooks/use_held_panel.ts';
 import { useInertBehind } from '#hooks/use_inert_behind.ts';
 import { useMediaQuery } from '#hooks/use_media_query.ts';
 import { useSearchShortcut } from '#hooks/use_search_shortcut.ts';
-import { instancesOf } from '#instances/instances.ts';
+import { showsTransition } from '#instances/displayed.ts';
+import { type FilterId, instancesOf } from '#instances/instances.ts';
+import { MainColumn } from '#page/main_column.tsx';
+import { PageContext } from '#page/page_context.ts';
+import { useAnnouncer } from '#page/use_announcer.ts';
+import { usePageValue } from '#page/use_page_value.ts';
 import {
 	SERVICES_HASH,
 	pageFromHash,
@@ -14,10 +18,8 @@ import {
 import { useLocationHash } from '#route/use_location_hash.ts';
 import { Header } from '#shell/header.tsx';
 import { InstancePanel } from '#shell/instance_panel.tsx';
-import { NotAnsweringBanner } from '#shell/not_answering_banner.tsx';
-import { PageHeading } from '#shell/page_heading.tsx';
-import { Sidebar, type SidebarProps } from '#shell/sidebar.tsx';
-import { headingOf } from '#shell/summary.ts';
+import { ProjectNavigation } from '#shell/project_navigation.tsx';
+import type { SidebarProps } from '#shell/sidebar.tsx';
 import { bannerMessage } from '#state/reading.ts';
 import { useStateQuery } from '#state/use_state_query.ts';
 
@@ -31,8 +33,8 @@ function documentTitleOf(machine: string | undefined, isServices: boolean) {
 }
 
 export function App() {
-	const { reading, readAgain } = useStateQuery();
 	const [query, setQuery] = useState('');
+	const [filterId, setFilterId] = useState<FilterId>('all');
 	const [project, setProject] = useState<string | null>(null);
 	const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -45,12 +47,22 @@ export function App() {
 	const isNarrow = useMediaQuery(NARROW_QUERY);
 	const isWide = useMediaQuery(WIDE_QUERY);
 	useSearchShortcut(searchRef);
+	const { message, announce } = useAnnouncer();
+	const selection = { filterId, query, project };
+	const selectedName = selectionFromHash(hash);
+	const { reading, readAgain } = useStateQuery((read) =>
+		showsTransition(read, selection, selectedName)
+	);
 
-	const snapshot = reading?.snapshot;
+	const snapshot = reading?.snapshot ?? null;
 	const listing = snapshot?.listing;
 	const machine = snapshot?.machine;
 	const page = pageFromHash(hash);
-	const selectedName = selectionFromHash(hash);
+	const pageValue = usePageValue({
+		snapshot,
+		isOffline: Boolean(reading?.failure),
+		announce,
+	});
 	const selected = instancesOf(listing).find(
 		(instance) => instance.name === selectedName
 	);
@@ -79,60 +91,54 @@ export function App() {
 		},
 		onSelectServices: () => goTo(SERVICES_HASH),
 	};
+	const navigation = {
+		sidebar,
+		isNarrow,
+		isDrawerOpen,
+		onClose: () => setIsDrawerOpen(false),
+	};
 
 	return (
-		<div className="shell" ref={shellRef}>
-			<Header
-				reading={reading}
-				query={query}
-				searchRef={searchRef}
-				onQueryChange={setQuery}
-				onRefresh={readAgain}
-				onOpenProjects={isNarrow ? () => setIsDrawerOpen(true) : undefined}
-			/>
-			<div className="shell-body">
-				{!isNarrow && <Sidebar {...sidebar} />}
-				<main className="content" ref={mainRef} tabIndex={-1}>
-					<PageHeading
-						machine={machine}
-						heading={headingOf(listing, page, project)}
+		<PageContext value={pageValue}>
+			<div className="shell" ref={shellRef}>
+				<Header
+					reading={reading}
+					query={query}
+					searchRef={searchRef}
+					onQueryChange={setQuery}
+					onRefresh={readAgain}
+					onOpenProjects={isNarrow ? () => setIsDrawerOpen(true) : undefined}
+				/>
+				<div className="shell-body">
+					{!isNarrow && <ProjectNavigation {...navigation} />}
+					<MainColumn
+						mainRef={mainRef}
+						reading={reading}
+						page={page}
+						selection={selection}
+						onFilterChange={setFilterId}
+						onRetry={readAgain}
+						announce={announce}
 					/>
-					{reading?.failure && (
-						<NotAnsweringBanner
-							failure={reading.failure}
-							lastReadAt={snapshot?.read_at}
-							onRetry={readAgain}
-							fallbackFocusRef={mainRef}
+					{panel && (
+						<InstancePanel
+							instance={panel.instance}
+							isOpen={Boolean(selected)}
+							hiddenFailure={
+								!isWide && reading?.failure
+									? bannerMessage(reading.failure, '')
+									: ''
+							}
+							isOverlay={!isWide}
+							takesFocus={!panel.isFromLoad}
+							returnFocusRef={panel.isFromLoad ? mainRef : undefined}
+							onClose={() => goTo('')}
 						/>
 					)}
-				</main>
-				{panel && (
-					<InstancePanel
-						instance={panel.instance}
-						isOpen={Boolean(selected)}
-						hiddenFailure={
-							!isWide && reading?.failure
-								? bannerMessage(reading.failure, '')
-								: ''
-						}
-						isOverlay={!isWide}
-						takesFocus={!panel.isFromLoad}
-						returnFocusRef={panel.isFromLoad ? mainRef : undefined}
-						onClose={() => goTo('')}
-					/>
-				)}
-			</div>
-			<Drawer
-				isOpen={isNarrow && isDrawerOpen}
-				side="left"
-				size="sm"
-				title="Projets"
-				onClose={() => setIsDrawerOpen(false)}
-			>
-				<div className="drawer-projects">
-					<Sidebar {...sidebar} headingClassName="visually-hidden" />
 				</div>
-			</Drawer>
-		</div>
+				{isNarrow && <ProjectNavigation {...navigation} />}
+				<output className="visually-hidden">{message}</output>
+			</div>
+		</PageContext>
 	);
 }

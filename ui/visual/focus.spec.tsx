@@ -9,7 +9,10 @@ import { Root } from '#root.tsx';
 import { createQueryClient } from '#state/query_client.ts';
 import fixture from './fixtures/maquette.json' with { type: 'json' };
 
-vi.mock('#api.ts', () => ({ fetchState: vi.fn<typeof fetchState>() }));
+vi.mock('#api.ts', async () => {
+	const { apiMock } = await import('#ui/visual/api_mock.ts');
+	return apiMock();
+});
 
 const READ_ANSWER: Answer = {
 	status: 200,
@@ -101,8 +104,8 @@ describe('the page going under the panel', () => {
 		readNow();
 
 		await expect
-			.element(page.getByRole('complementary').getByRole('status'))
-			.toHaveTextContent("L'interface devslot ne répond plus.");
+			.element(page.getByRole('complementary').getByText(/ne répond plus/))
+			.toBeInTheDocument();
 	});
 });
 

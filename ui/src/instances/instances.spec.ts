@@ -4,6 +4,7 @@ import {
 	appStatus,
 	filterCounts,
 	groupByProject,
+	isInTransition,
 	isInactive,
 	keptNoteOf,
 	matchesFilter,
@@ -35,6 +36,7 @@ function worktree(overrides: Partial<Instance> = {}): Instance {
 		app: { state: 'stopped', since: null },
 		description: null,
 		ticket: null,
+		app_url: null,
 		...overrides,
 	};
 }
@@ -207,5 +209,24 @@ describe('notes and services', () => {
 		const { own, shared } = servicesOf(instance);
 		expect(own.map((service) => service.name)).toEqual(['redis']);
 		expect(shared).toEqual([{ name: 'postgres', port: 5432 }]);
+	});
+});
+
+describe('isInTransition', () => {
+	it.each<[boolean, string, Partial<Instance>]>([
+		[true, 'starting', { app: { state: 'starting', since: null } }],
+		[true, 'stopping', { app: { state: 'stopping', since: null } }],
+		[false, 'running', { app: { state: 'running', since: null } }],
+		[false, 'without app', { app: undefined }],
+		[
+			false,
+			'starting while its port is held outside devslot',
+			{
+				app: { state: 'starting', since: null },
+				other_listeners: HELD_WEB_PORT,
+			},
+		],
+	])('should be %s when the instance is %s', (expected, _case, overrides) => {
+		expect(isInTransition(worktree(overrides))).toBe(expected);
 	});
 });

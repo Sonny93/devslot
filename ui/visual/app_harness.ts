@@ -1,0 +1,107 @@
+/**
+ * Mounts the whole interface in the browser. The spec file mocks `#api.ts`
+ * with `vi.mock('#api.ts', () => apiMock())`.
+ */
+
+import '#theme/styles.ts';
+
+import { toast } from '@minimalstuff/ui';
+import { createElement } from 'react';
+import { type Root as ReactRoot, createRoot } from 'react-dom/client';
+import { expect, vi } from 'vitest';
+import { page } from 'vitest/browser';
+
+import { type Answer, fetchLogs, fetchState, postAction } from '#api.ts';
+import { Root } from '#root.tsx';
+import { createQueryClient } from '#state/query_client.ts';
+import fixture from './fixtures/maquette.json' with { type: 'json' };
+
+const VIEWPORT_HEIGHT = 900;
+
+export function stateAnswer(
+	instances: readonly object[] = fixture.listing.instances
+): Answer {
+	const listing = { ...fixture.listing, instances };
+	return {
+		status: 200,
+		body: { ok: true, result: { ui_version: 1, ...fixture, listing } },
+	};
+}
+
+export const FIXTURE_INSTANCES = fixture.listing.instances;
+export const LOST_ANSWER: Answer = { status: 0, body: null };
+export const DONE_ANSWER: Answer = { status: 200, body: { ok: true } };
+export const FAILED_ANSWER: Answer = {
+	status: 500,
+	body: {
+		ok: false,
+		error: 'app_failed',
+		output: 'pnpm dev\nError: port 20200 is already in use\n',
+	},
+};
+const JOURNAL_LINES = [
+	'10:31:58 [info] starting HTTP server on port 20200',
+	'10:32:01 [warn] deprecated option "cors.origin" will be removed in a later version',
+	'10:32:04 [error] Missing environment variable APP_KEY',
+	'10:32:04 <script>alert(1)</script>',
+];
+const JOURNAL_ANSWER: Answer = {
+	status: 200,
+	body: { ok: true, result: { lines: JOURNAL_LINES } },
+};
+
+export function resetApi() {
+	vi.mocked(fetchState).mockReset().mockResolvedValue(stateAnswer());
+	vi.mocked(fetchLogs).mockReset().mockResolvedValue(JOURNAL_ANSWER);
+	vi.mocked(postAction).mockReset().mockResolvedValue(DONE_ANSWER);
+}
+
+let reactRoot: ReactRoot | undefined;
+
+/** Fades and slides of the library, which would be measured half way. */
+export async function animationsEnd() {
+	await Promise.all(
+		document
+			.getAnimations()
+			.filter((animation) => animation.effect?.getTiming().iterations === 1)
+			.map((animation) => animation.finished.catch(() => null))
+	);
+}
+
+export function find(selector: string): HTMLElement {
+	const element = document.querySelector<HTMLElement>(selector);
+	if (!element) {
+		throw new Error(`nothing matches ${selector}`);
+	}
+	return element;
+}
+
+export async function mountApp(width: number, hash = '') {
+	await page.viewport(width, VIEWPORT_HEIGHT);
+	window.location.hash = hash;
+	const container = document.createElement('div');
+	document.body.append(container);
+	reactRoot = createRoot(container);
+	reactRoot.render(createElement(Root, { client: createQueryClient() }));
+	await expect.element(page.getByText(/À jour, lu à/)).toBeVisible();
+	if (hash.startsWith('#instance=')) {
+		// The panel slides in from outside the viewport.
+		await vi.waitUntil(
+			() => find('aside').getBoundingClientRect().right <= width
+		);
+	}
+	await animationsEnd();
+}
+
+/** The store of the toasts outlives the interface. */
+export function unmountApp() {
+	toast.dismiss();
+	reactRoot?.unmount();
+	document.body.replaceChildren();
+}
+
+export const menuButtonOf = (name: string) =>
+	page.getByRole('button', { name: `Autres actions pour ${name}` });
+
+export const menuItem = (name: string | RegExp) =>
+	page.getByRole('menuitem', { name });

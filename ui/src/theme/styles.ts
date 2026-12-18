@@ -3,3 +3,6 @@ import '@minimalstuff/ui/style.css';
 import '@minimalstuff/ui/derive.css';
 import '#theme/theme.css';
 import '#theme/app.css';
+import '#theme/controls.css';
+import '#theme/list.css';
+import '#theme/panel.css';

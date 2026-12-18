@@ -1,37 +1,43 @@
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 
-import { fetchState } from '#api.ts';
+import { ACTION_KEY } from '#actions/action_options.ts';
+import type { Snapshot } from '#instances/types.ts';
 import { readDelay, watchPageActivity } from '#state/page_activity.ts';
-import { type Reading, nextReading } from '#state/reading.ts';
+import type { Reading } from '#state/reading.ts';
+import { stateQueryOptions } from '#state/state_query.ts';
 
-const STATE_KEY = ['state'] as const;
+type UseStateQueryReturn = {
+	reading: Reading | undefined;
+	readAgain: () => void;
+};
 
 function subscribeToActivity(onChange: () => void) {
 	return watchPageActivity(onChange, document, window);
 }
 
-function currentReadDelay() {
-	return readDelay({
-		isHidden: document.hidden,
-		hasFocus: document.hasFocus(),
-	});
+function activityKey() {
+	return `${document.hidden}:${document.hasFocus()}`;
 }
 
-/** The periodic read of the state: a failed read keeps the last one. */
-export function useStateQuery() {
-	const refetchInterval = useSyncExternalStore(
-		subscribeToActivity,
-		currentReadDelay
-	);
+/**
+ * The periodic read of the state, faster while something displayed is starting
+ * or stopping. The next read is counted from the end of the previous one.
+ */
+export function useStateQuery(
+	showsTransition: (snapshot: Snapshot | null) => boolean
+): UseStateQueryReturn {
+	useSyncExternalStore(subscribeToActivity, activityKey);
+	const isActing = useIsMutating({ mutationKey: ACTION_KEY }) > 0;
 	const query = useQuery({
-		queryKey: STATE_KEY,
-		queryFn: async ({ client, signal }) => {
-			const answer = await fetchState(signal);
-			const previous = client.getQueryData<Reading>(STATE_KEY);
-			return nextReading(previous, answer, Date.now());
-		},
-		refetchInterval,
+		...stateQueryOptions,
+		refetchInterval: ({ state }) =>
+			readDelay({
+				isHidden: document.hidden,
+				hasFocus: document.hasFocus(),
+				isInTransition:
+					isActing || showsTransition(state.data?.snapshot ?? null),
+			}),
 		refetchIntervalInBackground: true,
 		refetchOnWindowFocus: 'always',
 	});

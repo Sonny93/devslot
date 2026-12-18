@@ -23,6 +23,7 @@ function instance(project: string, state: string): Instance {
 		last_activity: null,
 		description: null,
 		ticket: null,
+		app_url: null,
 	};
 }
 
