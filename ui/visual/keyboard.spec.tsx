@@ -106,6 +106,57 @@ describe('the panel shown for another instance', () => {
 	});
 });
 
+describe('closing a panel which did not open from a row', () => {
+	const openTheDetail = () =>
+		page.getByRole('button', { name: 'Voir le détail' }).click();
+
+	it.each([1440, 1000])(
+		'should give the focus to the row of the instance at %ipx',
+		async (width) => {
+			await mountApp(width);
+			await failARestart();
+			window.location.hash = '#instance=my-links';
+			await expect.element(panelTitle('my-links')).toBeVisible();
+			await openTheDetail();
+			await expect.element(panelTitle('web-shop')).toBeVisible();
+			await expect
+				.element(page.getByRole('region', { name: 'Dernière action' }))
+				.toHaveFocus();
+
+			await userEvent.keyboard('{Escape}');
+
+			await expect.element(rowName('web-shop')).toHaveFocus();
+		}
+	);
+
+	it('should give the focus to the row after going back', async () => {
+		await mountApp(1440);
+		await rowName('my-links').click();
+		await expect.element(panelTitle('my-links')).toHaveFocus();
+		await rowName('web-shop').click();
+		await expect.element(panelTitle('web-shop')).toHaveFocus();
+
+		window.history.back();
+		await expect.element(panelTitle('my-links')).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(rowName('my-links')).toHaveFocus();
+	});
+
+	it('should give the focus to the row after the toast at 1000px', async () => {
+		await mountApp(1000);
+		await failARestart();
+		await openTheDetail();
+		await expect
+			.element(page.getByRole('region', { name: 'Dernière action' }))
+			.toHaveFocus();
+
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(rowName('web-shop')).toHaveFocus();
+	});
+});
+
 describe('a journal which could not be read', () => {
 	it('should be announced as such', async () => {
 		vi.mocked(fetchLogs).mockResolvedValue(LOST_ANSWER);
@@ -128,6 +179,26 @@ describe('Escape while a toast stays', () => {
 
 		await expect.element(failureTitle()).not.toBeInTheDocument();
 		await expect.element(rowName('blog')).toHaveFocus();
+	});
+
+	it('should take a toast which covers the panel before closing it', async () => {
+		await mountApp(390);
+		await failARestart();
+		await rowName('my-links').click();
+		// The panel slides in from outside the viewport.
+		await vi.waitUntil(
+			() => find('aside').getBoundingClientRect().right <= 390
+		);
+		const restart = panel().getByRole('button', {
+			name: 'Redémarrer',
+			exact: true,
+		});
+		focus(restart);
+
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(failureTitle()).not.toBeInTheDocument();
+		await expect.element(restart).toHaveFocus();
 	});
 
 	it('should close an open menu and leave the toast', async () => {

@@ -5,6 +5,7 @@ import { useHeldPanel } from '#hooks/use_held_panel.ts';
 import { useInertBehind } from '#hooks/use_inert_behind.ts';
 import { useMediaQuery } from '#hooks/use_media_query.ts';
 import { useSearchShortcut } from '#hooks/use_search_shortcut.ts';
+import { useSwitchedReturnFocus } from '#hooks/use_switched_return_focus.ts';
 import { showsTransition } from '#instances/displayed.ts';
 import { type FilterId, instancesOf } from '#instances/instances.ts';
 import { MainColumn } from '#page/main_column.tsx';
@@ -75,6 +76,11 @@ export function App() {
 	}
 	const panel = useHeldPanel(selected, nameAtLoad !== null);
 	useInertBehind(shellRef, Boolean(selected) && !isWide, isNarrow);
+	const switchedReturnFocus = useSwitchedReturnFocus({
+		selectedName,
+		shownName: panel?.instance.name,
+		mainRef,
+	});
 
 	useEffect(() => {
 		document.title = documentTitleOf(machine, page === 'services');
@@ -135,7 +141,7 @@ export function App() {
 							}
 							isOverlay={!isWide}
 							takesFocus={!panel.isFromLoad}
-							returnFocusRef={panel.isFromLoad ? mainRef : undefined}
+							returnFocusRef={panel.isFromLoad ? mainRef : switchedReturnFocus}
 							onClose={() => goTo('')}
 						/>
 					)}
