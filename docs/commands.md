@@ -82,6 +82,7 @@ The server answers only the user that runs it, on `127.0.0.1`, with no authentic
 **Trying a build without touching the real server.** A sandbox needs its own folders and port, set on the command line of `ds ui start` itself (the hook refuses the command otherwise, and also any command that names the real port):
 
 ```sh
+pnpm install --frozen-lockfile && pnpm build && cargo build
 mkdir -p /tmp/ds-ui/config/devslot /tmp/ds-ui/state
 printf '[ui]\nport = 29999\n' > /tmp/ds-ui/config/devslot/config.toml
 XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/ds ui start
@@ -90,6 +91,8 @@ XDG_STATE_HOME=/tmp/ds-ui/state XDG_CONFIG_HOME=/tmp/ds-ui/config target/debug/d
 ```
 
 `ds ui start` refuses (exit 1) a state folder that is not the default one when its `[ui] port` is the port of the real server, so a sandbox never takes the user's port.
+
+While it runs, `pnpm dev` (or `just dev`) serves the interface of `ui/` with reload, and sends `/api` to the sandbox on port 29999: never to the real server.
 
 The sandbox server runs in `devslot-ui-<hash>.service`, apart from the real one. It still uses the user's systemd manager and, unless `DEVSLOT_DOCKER` points elsewhere, the real Docker, but its registry is empty.
 

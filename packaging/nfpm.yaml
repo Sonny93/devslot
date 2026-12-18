@@ -37,6 +37,26 @@ contents:
     packager: archlinux
     file_info:
       mode: 0644
+  - src: ui/dist/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/devslot/THIRD_PARTY_NOTICES.md
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: packaging/ICON_NOTICES.md
+    dst: /usr/share/doc/devslot/ICON_NOTICES.md
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ui/dist/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/licenses/devslot/THIRD_PARTY_NOTICES.md
+    packager: archlinux
+    file_info:
+      mode: 0644
+  - src: packaging/ICON_NOTICES.md
+    dst: /usr/share/licenses/devslot/ICON_NOTICES.md
+    packager: archlinux
+    file_info:
+      mode: 0644
 
 archlinux:
   packager: Sonny

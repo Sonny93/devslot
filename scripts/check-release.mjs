@@ -1,9 +1,14 @@
-// Fails unless package.json, Cargo.toml and Cargo.lock agree on the version
-// and CHANGELOG.md has something under "## [Unreleased]".
+// Fails unless package.json, Cargo.toml and Cargo.lock agree on the version,
+// CHANGELOG.md has something under "## [Unreleased]" and no bundled
+// @minimalstuff/* package is patched or linked.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { readLockVersion, readManifestVersion } from './cargo-versions.mjs';
+import {
+	readLockVersion,
+	readManifestVersion,
+} from '#scripts/cargo-versions.mjs';
 
 const rootDirectory = fileURLToPath(new URL('..', import.meta.url));
 const problems = [];
@@ -37,6 +42,14 @@ if (unreleased === null) {
 	problems.push('CHANGELOG.md has no "## [Unreleased]" section');
 } else if (unreleased.trim() === '') {
 	problems.push('the "## [Unreleased]" section of CHANGELOG.md is empty');
+}
+
+const toolingCheck = spawnSync('pnpm', ['exec', 'tooling', 'check-release'], {
+	cwd: rootDirectory,
+	stdio: 'inherit',
+});
+if (toolingCheck.status !== 0) {
+	problems.push('`tooling check-release` failed');
 }
 
 if (problems.length > 0) {

@@ -5,6 +5,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly ROOT
 
+require_interface_tools() {
+  local wanted found
+  wanted="$(< "$ROOT/.node-version")"
+  if ! found="$(cd "$ROOT" && node --version 2> /dev/null)"; then
+    echo "error: ds builds its web interface with Node $wanted (.node-version), and node is not on PATH." >&2
+    exit 1
+  fi
+  found="${found#v}"
+  if [[ "${found%%.*}" != "${wanted%%.*}" ]]; then
+    echo "error: ds builds its web interface with Node $wanted (.node-version), found $found." >&2
+    exit 1
+  fi
+  if ! command -v pnpm > /dev/null; then
+    echo "error: ds builds its web interface with pnpm, which is not on PATH." >&2
+    exit 1
+  fi
+}
+
+build_interface() {
+  (cd "$ROOT" && pnpm install --frozen-lockfile && pnpm build)
+}
+
 install_binary() {
   (cd "$ROOT" && env -u RUSTUP_TOOLCHAIN cargo install --path "$ROOT" --locked)
 }
@@ -62,6 +84,8 @@ install_plugin() {
   claude plugin install devslot@devslot
 }
 
+require_interface_tools
+build_interface
 install_binary
 
 if ! command -v claude > /dev/null; then

@@ -1,1 +1,8 @@
 minimumReleaseAge: 1440
+
+minimumReleaseAgeExclude:
+  - '@minimalstuff/*'
+
+# No dependency may run a script at install: add one here only after reading it.
+allowBuilds: {}
+strictDepBuilds: true

@@ -60,13 +60,13 @@ After an upgrade, run `setup-plugin.sh` again and restart your Claude Code sessi
 
 ### From source
 
-Requires rustup too (the toolchain is pinned in `rust-toolchain.toml`). From a clone of this repository, on `main`:
+Requires rustup too (the toolchain is pinned in `rust-toolchain.toml`), and, to build the web interface embedded in `ds`, Node (the version in `.node-version`) and pnpm. From a clone of this repository, on `main`:
 
 ```sh
 scripts/install.sh
 ```
 
-Run it again after every pull. It builds and installs `ds` (the hooks run the installed `ds`, and it must be on your `PATH` because the plugin hooks call it by name), then adds the plugin on the first run or updates it on the next ones. Claude Code keeps its own copy of the plugin, named after the commit of the clone, and refreshes it only on request: that is the update step. Restart your Claude Code sessions afterwards. The script warns when the plugin comes from another clone than the one you ran it in, or when you run it from a worktree or a branch other than `main`.
+Run it again after every pull. It builds the web interface, then builds and installs `ds` (the hooks run the installed `ds`, and it must be on your `PATH` because the plugin hooks call it by name), then adds the plugin on the first run or updates it on the next ones. Claude Code keeps its own copy of the plugin, named after the commit of the clone, and refreshes it only on request: that is the update step. Restart your Claude Code sessions afterwards. The script warns when the plugin comes from another clone than the one you ran it in, or when you run it from a worktree or a branch other than `main`.
 
 By hand, the same steps are:
 
@@ -171,7 +171,14 @@ The checks CI runs (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+(cd src/ui_server/assets && node --test)
+pnpm install --frozen-lockfile
+pnpm checks
 ```
+
+The web interface of `ds ui` is in `ui/` (React and TypeScript). `cargo` embeds the bundle built in `ui/dist` and never runs Node: build it with `pnpm build` before `cargo build`. Without a bundle, a debug build serves a page that says so and a release build fails. `pnpm dev` serves the interface with reload against the sandbox server of [Commands](docs/commands.md).
+
+With [just](https://github.com/casey/just) installed, `just check`, `just build`, `just install` and `just dev` run these commands.
 
 ## Documentation
 

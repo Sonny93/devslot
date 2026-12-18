@@ -24,6 +24,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
+- Installing from a clone needs Node (the version in `.node-version`) and pnpm: `scripts/install.sh` builds the web interface of `ds ui`, now written with React, and embeds it in `ds`. The release packages carry the license notices of what it bundles.
+
 - **Breaking:** `ds up` and `ds restart` exit 5 instead of 1 when a port of the instance is used by another program.
 
 - **Breaking:** `ds up` starts the `run` key in the background, in a systemd user unit, and returns, instead of running it in the foreground. The app survives the session, uses the tool versions of the project's `mise.toml`, and is stopped by `ds down`, `ds rm`, `ds prune` and the removal of its worktree. `ds up` no longer exits with the code of the app (126 and 127 are gone); without a systemd user manager it exits 7: use `ds up --no-run`. The environment of the caller no longer reaches the app: put its variables in `.env` or `[env]`.

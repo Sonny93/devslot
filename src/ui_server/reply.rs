@@ -8,8 +8,7 @@ use serde_json::Value;
 
 use super::guard::Rejection;
 
-const CONTENT_SECURITY_POLICY: &str =
-    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const JSON_TYPE: &str = "application/json; charset=utf-8";
 
 /// The body of every API answer.
@@ -182,7 +181,7 @@ mod tests {
         assert!(text.contains("X-Content-Type-Options: nosniff\r\n"));
         assert!(text.contains("Referrer-Policy: no-referrer\r\n"));
         assert!(text.contains(
-            "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
+            "Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
         ));
         assert!(!text.to_ascii_lowercase().contains("access-control-"));
         assert!(

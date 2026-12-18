@@ -20,12 +20,13 @@ While devslot is in 0.x, use `minor` for a breaking change and `patch` for the r
 
 In order:
 
-1. CI runs (format, clippy, tests).
+1. CI runs (the interface: format, lint, types, dead code, tests, build; Rust: format, clippy, tests).
 2. The reusable release workflow of minimalstuff/tooling (0.13.0) runs release-it with keep-a-changelog, without the deploy key: it turns `## [Unreleased]` into the version section and bumps `package.json`, `Cargo.toml` and `Cargo.lock`. It then verifies the release commit, rebuilds it as `chore(release): vX.Y.Z` with the bot identity, creates the annotated tag itself, pushes with the deploy key, and creates the GitHub release from the CHANGELOG section, as a draft.
-3. A static musl `ds` is built from the release commit SHA the workflow outputs (the build checks that the tag points at it), then packaged: `devslot_<v>_amd64.deb`, `devslot-<v>-1-x86_64.pkg.tar.zst`, `devslot-<v>-x86_64-linux.tar.gz` and `SHA256SUMS`.
-4. The upload job downloads the artifact by id, checks the sha256 of `SHA256SUMS` against the one the build job output, runs `sha256sum --check`, checks the directory holds exactly the listed files, then attaches them to the draft release and publishes it.
+3. A job without write permission or cache builds the web interface from the release commit SHA the workflow outputs, and archives it.
+4. A static musl `ds` is built from the same SHA with that archive, checked by artifact id and sha256 (the build also checks that the tag points at the SHA), then packaged, license notices included: `devslot_<v>_amd64.deb`, `devslot-<v>-1-x86_64.pkg.tar.zst`, `devslot-<v>-x86_64-linux.tar.gz` and `SHA256SUMS`.
+5. The upload job downloads the artifact by id, checks the sha256 of `SHA256SUMS` against the one the build job output, runs `sha256sum --check`, checks the directory holds exactly the listed files, then attaches them to the draft release and publishes it.
 
-The release stays a draft, invisible to users, until its packages are attached. A musl smoke build before the tag guards the build step.
+The release stays a draft, invisible to users, until its packages are attached. A musl smoke build, interface included, runs before the tag and guards the build step.
 
 ## One-time GitHub setup
 

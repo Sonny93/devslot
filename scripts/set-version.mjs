@@ -8,7 +8,7 @@ import {
 	readManifestVersion,
 	writeLockVersion,
 	writeManifestVersion,
-} from './cargo-versions.mjs';
+} from '#scripts/cargo-versions.mjs';
 
 const rootDirectory = fileURLToPath(new URL('..', import.meta.url));
 const version = process.argv[2];
