@@ -86,7 +86,7 @@ describe('sharedServersOf', () => {
 	it('should say how to reach the mailbox when an instance has a tunnel', () => {
 		const tunneled = {
 			...USER,
-			tunneler: { url: 'tunneler://open?host=bmax' },
+			tunneler: { url: 'tunneler://open?host=bmax', command: null },
 		};
 
 		expect(viewOf(MAILPIT, [tunneled]).footnote).toMatch(/À distance/);
