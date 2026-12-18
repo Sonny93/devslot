@@ -1,7 +1,7 @@
 /** The Services page, in the whole interface. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import { mountApp, resetApi, unmountApp } from '#ui/visual/app_harness.ts';
 
@@ -52,6 +52,10 @@ describe('the Services page', () => {
 			.toBeVisible();
 		await vi.waitFor(() =>
 			expect(document.activeElement?.closest('aside')).not.toBeNull()
+		);
+		await userEvent.keyboard('{Escape}');
+		await vi.waitFor(() =>
+			expect(document.activeElement?.textContent).toBe('my-links-old-ui-77e0')
 		);
 	});
 });

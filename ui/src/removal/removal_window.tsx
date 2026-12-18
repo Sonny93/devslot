@@ -5,6 +5,7 @@ import { RemovalBody } from '#removal/removal_body.tsx';
 import { RemovalButtons } from '#removal/removal_buttons.tsx';
 import { RemovalHeading } from '#removal/removal_heading.tsx';
 import { statusOf } from '#removal/removal_stage.ts';
+import { useLateMessage } from '#removal/use_late_message.ts';
 import { useRemoval } from '#removal/use_removal.ts';
 
 type RemovalWindowProps = {
@@ -21,14 +22,13 @@ export function RemovalWindow({
 }: Readonly<RemovalWindowProps>) {
 	const { name } = instance;
 	const { stage, blockedBy, confirm, readAgain } = useRemoval(name, close);
+	const status = useLateMessage(statusOf(name, stage, blockedBy));
 
 	return (
 		<div className="removal">
 			<RemovalHeading instance={instance} machine={machine} />
 			<RemovalBody stage={stage} instance={instance} />
-			<output className="visually-hidden">
-				{statusOf(name, stage, blockedBy)}
-			</output>
+			<output className="visually-hidden">{status}</output>
 			<ModalFooter>
 				<RemovalButtons
 					name={name}

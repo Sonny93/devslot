@@ -80,6 +80,7 @@ export function App() {
 	const switchedReturnFocus = useSwitchedReturnFocus({
 		selectedName,
 		shownName: panel?.instance.name,
+		page,
 		mainRef,
 	});
 
