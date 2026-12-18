@@ -15,6 +15,10 @@ msgstr "“{title}”"
 msgid "(no project)"
 msgstr "(no project)"
 
+#: ui/src/instances/panel/journal_section.tsx
+msgid "(the log)"
+msgstr "(the log)"
+
 #. placeholder {0}: names.length
 #: ui/src/removal/check_rows.ts
 msgid "{0, plural, one {{databases} on the shared server {server}: removed with it} other {{databases} on the shared server {server}: removed with it}}"

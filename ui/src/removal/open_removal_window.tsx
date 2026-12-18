@@ -1,3 +1,4 @@
+import { i18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
 import { Modal } from '@minimalstuff/ui';
 
@@ -22,12 +23,17 @@ export function openRemovalWindow({
 		},
 	};
 	const { name } = instance;
-	void Modal.call({
-		'aria-label': t`Remove the worktree ${name}?`,
+	const titleOf = () => t`Remove the worktree ${name}?`;
+	const opened = Modal.call({
+		'aria-label': titleOf(),
 		size: 'md',
 		returnFocusRef,
 		children: (close) => (
 			<RemovalWindow instance={instance} machine={machine} close={close} />
 		),
 	});
+	const stopRenaming = i18n.on('change', () => {
+		Modal.update(opened, { 'aria-label': titleOf() });
+	});
+	void opened.finally(stopRenaming);
 }

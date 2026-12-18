@@ -6,6 +6,8 @@ import { page, userEvent } from 'vitest/browser';
 import { LANGUAGE_STORAGE_KEY } from '#i18n/follow_language.ts';
 import {
 	find,
+	menuButtonOf,
+	menuItem,
 	mountApp,
 	reloadApp,
 	resetApi,
@@ -61,6 +63,45 @@ describe('choosing the language', () => {
 		expect(window.location.hash).toBe(PANEL_HASH);
 		expect(panel.textContent).toContain('Stop the app');
 		expect(panel.textContent).not.toContain('Arrêter');
+		await expect
+			.element(page.getByRole('button', { name: 'Read again (the log)' }))
+			.toBeVisible();
+	});
+
+	it('should drop what the page last announced', async () => {
+		await mountApp(WIDE);
+		await page.getByText('Inactifs', { exact: true }).click();
+		const announcement = () => find('output.visually-hidden').textContent;
+		await expect.poll(announcement).toContain('affichée');
+
+		await typeInSelector('Langue', 'English');
+
+		await expect.element(selector('Language')).toHaveValue('en');
+		await expect.poll(announcement).toBe('');
+	});
+
+	it('should rename the open removal window with the browser language', async () => {
+		const languages = vi
+			.spyOn(navigator, 'languages', 'get')
+			.mockReturnValue(['fr-FR']);
+		await mountApp(WIDE, '', 'system');
+		const name = 'my-links-old-ui-77e0';
+		await menuButtonOf(name).click();
+		await menuItem('Supprimer le worktree…').click();
+		await expect
+			.element(
+				page.getByRole('dialog', { name: `Supprimer le worktree ${name} ?` })
+			)
+			.toBeVisible();
+
+		languages.mockReturnValue(['en-US']);
+		window.dispatchEvent(new Event('languagechange'));
+
+		await expect
+			.element(
+				page.getByRole('dialog', { name: `Remove the worktree ${name}?` })
+			)
+			.toBeVisible();
 	});
 
 	it('should keep the choice after a reload', async () => {

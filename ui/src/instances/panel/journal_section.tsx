@@ -55,7 +55,7 @@ export function JournalSection({
 						onClick={readAgain}
 					>
 						<Trans>Read again</Trans>
-						<span className="visually-hidden">{` ${t`the log`}`}</span>
+						<span className="visually-hidden">{` ${t`(the log)`}`}</span>
 					</button>
 					{lines.length > 0 && (
 						<CopyTextButton text={logTextOf(lines)} subject={t`the log`} />
