@@ -31,7 +31,3 @@ indent_size = 4
 [{*.sh,*.json,*.nix}]
 indent_style = space
 indent_size = 2
-
-[src/ui_server/assets/*]
-indent_style = space
-indent_size = 2

@@ -83,6 +83,17 @@ describe('sharedServersOf', () => {
 		expect(view.openUrl).toBe('http://localhost:20002/');
 	});
 
+	it('should say how to reach the mailbox when an instance has a tunnel', () => {
+		const tunneled = {
+			...USER,
+			tunneler: { url: 'tunneler://open?host=bmax' },
+		};
+
+		expect(viewOf(MAILPIT, [tunneled]).footnote).toMatch(/À distance/);
+		expect(viewOf(MAILPIT).footnote).not.toMatch(/À distance/);
+		expect(viewOf(POSTGRES, [tunneled]).footnote).not.toMatch(/À distance/);
+	});
+
 	it('should keep a server nobody uses', () => {
 		const view = viewOf(POSTGRES, []);
 

@@ -171,7 +171,6 @@ The checks CI runs (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-(cd src/ui_server/assets && node --test)
 pnpm install --frozen-lockfile
 pnpm checks
 pnpm exec playwright install chromium && pnpm test:visual

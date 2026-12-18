@@ -10,6 +10,8 @@ import type { Instance, Listing, SharedServer } from '#instances/types.ts';
 const SMTP_TARGET = 1025;
 const MAILBOX_UI_TARGET = 8025;
 const COMMON_MAILBOX_TEXT = 'commune';
+const TUNNEL_NOTE =
+	"À distance, l'adresse répond quand le tunnel d'une instance qui l'utilise est ouvert.";
 const UNKNOWN_STATE: ServerState = { kind: 'unknown', text: 'État inconnu' };
 
 type ServerState = { kind: AppStatus['kind']; text: string };
@@ -60,6 +62,18 @@ function detailsOf(
 	);
 	if (databases.length > 0) return databases;
 	return [family === 'mailpit' ? COMMON_MAILBOX_TEXT : UNKNOWN_TEXT];
+}
+
+/** Said only where an address to open meets an instance reached by a tunnel. */
+function footnoteOf(
+	family: Family | null,
+	openUrl: string | null,
+	users: readonly ServerUser[]
+): string | null {
+	const isTunneled =
+		openUrl !== null && users.some(({ instance }) => instance.tunneler);
+	const notes = [family?.footnote, isTunneled ? TUNNEL_NOTE : undefined];
+	return notes.filter(Boolean).join(' ') || null;
 }
 
 /** The name of the server is never split: it is only compared. */
@@ -115,15 +129,16 @@ function viewOf(
 		.filter((user) => user !== null);
 	const family = familyOf(server.family);
 	const state = STATES[server.state ?? ''] ?? UNKNOWN_STATE;
+	const openUrl = openUrlOf(server);
 	return {
 		name: server.name,
 		image: server.image ?? UNKNOWN_TEXT,
 		state,
 		memory: server.state === 'running' ? formatMemory(server.memory_bytes) : '',
 		portsText: portsTextOf(server),
-		openUrl: openUrlOf(server),
+		openUrl,
 		usersColumn: family?.usersColumn ?? 'Base',
-		footnote: family?.footnote ?? null,
+		footnote: footnoteOf(family, openUrl, users),
 		users,
 		usageText: usageTextOf(users),
 	};

@@ -6,7 +6,7 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
-- The web interface removes a worktree without forcing: « Supprimer le worktree… » in the menu of the panel opens a window that shows what would be lost, offers Supprimer only when devslot would accept the removal, and sends the digest of that preview.
+- The web interface removes a worktree without forcing: « Supprimer le worktree… », in the menu of a row and at the bottom of the panel, opens a window that shows what would be lost, offers Supprimer only when devslot would accept the removal, and sends the digest of that preview.
 
 - `ds down --app-only` stops the app unit alone and leaves the processes and services of the instance running. The page of the web interface gets its action buttons: Démarrer, Redémarrer, Arrêter, Tout arrêter and Ouvrir, with a menu in the panel.
 
@@ -24,7 +24,7 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
-- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), a summary of the machine, one list per project and a panel per instance. The result of an action is a notification that stays on a failure and leads to the whole output in the panel, and the page follows a start or a stop every second. Removing a worktree and the Services page come with the next releases of this rebuild.
+- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), a summary of the machine, one list per project, a panel per instance and a Services page of the shared servers and of the services each instance runs for itself. The result of an action is a notification that stays on a failure and leads to the whole output in the panel, and the page follows a start or a stop every second.
 
 - Installing from a clone needs Node (the version in `.node-version`) and pnpm: `scripts/install.sh` builds the web interface of `ds ui`, now written with React, and embeds it in `ds`. The release packages carry the license notices of what it bundles.
 
