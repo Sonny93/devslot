@@ -59,7 +59,7 @@ export function InstanceList({
 	emptyText,
 }: Readonly<InstanceListProps>) {
 	if (shown.length === 0) {
-		return <p className="card empty-list">{emptyText}</p>;
+		return <p className="empty-list">{emptyText}</p>;
 	}
 	return groupByProject(shown).map((group) => (
 		<ProjectGroup

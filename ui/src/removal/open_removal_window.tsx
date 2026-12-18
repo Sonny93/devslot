@@ -22,7 +22,7 @@ export function openRemovalWindow({
 	};
 	void Modal.call({
 		'aria-label': `Supprimer le worktree ${instance.name} ?`,
-		size: 'sm',
+		size: 'md',
 		returnFocusRef,
 		children: (close) => (
 			<RemovalWindow instance={instance} machine={machine} close={close} />

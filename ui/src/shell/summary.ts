@@ -1,5 +1,9 @@
 import { formatMemory, pluralize } from '#format.ts';
-import { groupByProject, instancesOf } from '#instances/instances.ts';
+import {
+	groupByProject,
+	instancesOf,
+	matchesSearch,
+} from '#instances/instances.ts';
 import type { Instance, Listing } from '#instances/types.ts';
 import type { PageName } from '#route/fragment.ts';
 
@@ -16,12 +20,17 @@ export function runningAppCount(instances: readonly Instance[]): number {
 		.length;
 }
 
-export function projectEntries(instances: readonly Instance[]) {
-	return groupByProject(instances).map((group) => ({
-		name: group.name,
-		total: group.instances.length,
-		running: runningAppCount(group.instances),
-	}));
+/** A project stays listed while the search matches one of its instances. */
+export function projectEntries(instances: readonly Instance[], query = '') {
+	return groupByProject(instances)
+		.filter((group) =>
+			group.instances.some((instance) => matchesSearch(instance, query))
+		)
+		.map((group) => ({
+			name: group.name,
+			total: group.instances.length,
+			running: runningAppCount(group.instances),
+		}));
 }
 
 export function runningServerCount(listing: Listing | undefined): number {

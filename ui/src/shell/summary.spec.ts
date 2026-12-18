@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { instancesOf } from '#instances/instances.ts';
 import type { Instance, Listing } from '#instances/types.ts';
 import {
 	headingOf,
@@ -77,5 +78,13 @@ describe('summary', () => {
 		expect(headingOf(undefined, 'instances', null).summary).toBe(
 			'Pas encore de lecture.'
 		);
+	});
+});
+
+describe('projectEntries', () => {
+	it('should keep the projects holding an instance the search matches', () => {
+		const entries = projectEntries(instancesOf(LISTING), 'api-stopped');
+
+		expect(entries).toEqual([{ name: 'api', total: 2, running: 1 }]);
 	});
 });

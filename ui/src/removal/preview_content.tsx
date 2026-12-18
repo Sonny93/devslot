@@ -8,6 +8,23 @@ import {
 import { type Preview, canRemove } from '#removal/preview.ts';
 import { RefusalBox } from '#removal/refusal_box.tsx';
 
+const ENV_FILE = '.env';
+
+function NothingToLose({ preview }: Readonly<{ preview: Preview }>) {
+	const [before, after] = nothingToLoseText(preview).split(ENV_FILE);
+	return (
+		<p className="removal-summary">
+			{before}
+			{after !== undefined && (
+				<>
+					<span className="mono">{ENV_FILE}</span>
+					{after}
+				</>
+			)}
+		</p>
+	);
+}
+
 type PreviewContentProps = {
 	preview: Preview;
 	notice: string;
@@ -21,7 +38,7 @@ export function PreviewContent({
 }: Readonly<PreviewContentProps>) {
 	const rows = checkRowsOf(preview, sharedDatabasesOf(instance));
 	const verdict = canRemove(preview) ? (
-		<p className="removal-summary">{nothingToLoseText(preview)}</p>
+		<NothingToLose preview={preview} />
 	) : (
 		<RefusalBox path={preview.path ?? ''} />
 	);

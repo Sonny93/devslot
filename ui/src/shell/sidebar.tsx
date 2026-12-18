@@ -13,6 +13,7 @@ export type SidebarProps = {
 	listing: Listing | undefined;
 	page: PageName;
 	project: string | null;
+	query: string;
 	onSelectProject: (project: string | null) => void;
 	onSelectServices: () => void;
 	/** The drawer already shows the heading as its title. */
@@ -63,6 +64,7 @@ export function Sidebar({
 	listing,
 	page,
 	project,
+	query,
 	onSelectProject,
 	onSelectServices,
 	headingClassName,
@@ -70,6 +72,8 @@ export function Sidebar({
 	const instances = instancesOf(listing);
 	const isListPage = page === 'instances';
 	const port = listing?.ui?.port;
+	const entries = projectEntries(instances, query);
+	const isSearchEmpty = query.trim() !== '' && entries.length === 0;
 
 	return (
 		<nav className="sidebar" aria-label="Projets et pages">
@@ -79,25 +83,29 @@ export function Sidebar({
 					{pluralize(instances.length, 'worktree', 'worktrees')}
 				</span>
 			</div>
-			<ul className="side-list">
-				<ProjectEntry
-					label="Tous les projets"
-					total={instances.length}
-					running={runningAppCount(instances)}
-					isCurrent={isListPage && project === null}
-					onSelect={() => onSelectProject(null)}
-				/>
-				{projectEntries(instances).map((entry) => (
+			{isSearchEmpty ? (
+				<p className="side-empty">Aucun projet ne correspond.</p>
+			) : (
+				<ul className="side-list">
 					<ProjectEntry
-						key={entry.name}
-						label={entry.name}
-						total={entry.total}
-						running={entry.running}
-						isCurrent={isListPage && project === entry.name}
-						onSelect={() => onSelectProject(entry.name)}
+						label="Tous les projets"
+						total={instances.length}
+						running={runningAppCount(instances)}
+						isCurrent={isListPage && project === null}
+						onSelect={() => onSelectProject(null)}
 					/>
-				))}
-			</ul>
+					{entries.map((entry) => (
+						<ProjectEntry
+							key={entry.name}
+							label={entry.name}
+							total={entry.total}
+							running={entry.running}
+							isCurrent={isListPage && project === entry.name}
+							onSelect={() => onSelectProject(entry.name)}
+						/>
+					))}
+				</ul>
+			)}
 			<div className="side-pages">
 				<button
 					type="button"

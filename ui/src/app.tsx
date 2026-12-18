@@ -96,6 +96,7 @@ export function App() {
 		listing,
 		page,
 		project,
+		query,
 		onSelectProject: (name) => {
 			setProject(name);
 			goTo('');

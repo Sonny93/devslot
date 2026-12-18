@@ -258,6 +258,12 @@ ul {
 	gap: 1px;
 }
 
+.side-empty {
+	padding: 4px 10px;
+	color: var(--ms-color-ink-subtle);
+	font-size: 13px;
+}
+
 .side-entry {
 	display: flex;
 	width: 100%;

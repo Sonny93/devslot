@@ -51,8 +51,12 @@
 }
 
 .empty-list {
-	padding: 24px 16px;
+	padding: 4px;
 	color: var(--ms-color-ink-subtle);
+}
+
+.card.empty-list {
+	padding: 24px 16px;
 	text-align: center;
 }
 
