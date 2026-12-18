@@ -5,10 +5,11 @@
 
 import '#theme/styles.ts';
 
+import { t } from '@lingui/core/macro';
 import { toast } from '@minimalstuff/ui';
 import { createElement } from 'react';
 import { type Root as ReactRoot, createRoot } from 'react-dom/client';
-import { expect, vi } from 'vitest';
+import { vi } from 'vitest';
 import { page } from 'vitest/browser';
 
 import {
@@ -19,8 +20,10 @@ import {
 	postAction,
 	postRemoval,
 } from '#api.ts';
+import { LANGUAGE_STORAGE_KEY, followLanguage } from '#i18n/follow_language.ts';
 import { Root } from '#root.tsx';
 import { createQueryClient } from '#state/query_client.ts';
+import { activatePseudo } from '#ui/visual/pseudo.ts';
 import fixture from './fixtures/maquette.json' with { type: 'json' };
 
 const VIEWPORT_HEIGHT = 900;
@@ -46,7 +49,7 @@ export const FAILED_ANSWER: Answer = {
 		output: 'pnpm dev\nError: port 20200 is already in use\n',
 	},
 };
-const JOURNAL_LINES = [
+export const JOURNAL_LINES = [
 	'10:31:58 [info] starting HTTP server on port 20200',
 	'10:32:01 [warn] deprecated option "cors.origin" will be removed in a later version',
 	'10:32:04 [error] Missing environment variable APP_KEY',
@@ -92,6 +95,22 @@ export function resetApi() {
 }
 
 let reactRoot: ReactRoot | undefined;
+let stopFollowing: (() => void) | undefined;
+
+/**
+ * `system` follows the browser, `stored` keeps what a previous page chose and
+ * `pseudo` shows what no catalog holds.
+ */
+export type MountLanguage = 'fr' | 'en' | 'system' | 'stored' | 'pseudo';
+
+function speak(language: MountLanguage) {
+	if (language !== 'stored') {
+		const choice = language === 'pseudo' ? 'en' : language;
+		localStorage.setItem(LANGUAGE_STORAGE_KEY, choice);
+	}
+	stopFollowing = followLanguage();
+	if (language === 'pseudo') activatePseudo();
+}
 
 /** Fades and slides of the library, which would be measured half way. */
 export async function animationsEnd() {
@@ -111,14 +130,19 @@ export function find(selector: string): HTMLElement {
 	return element;
 }
 
-export async function mountApp(width: number, hash = '') {
+export async function mountApp(
+	width: number,
+	hash = '',
+	language: MountLanguage = 'fr'
+) {
 	await page.viewport(width, VIEWPORT_HEIGHT);
+	speak(language);
 	window.location.hash = hash;
 	const container = document.createElement('div');
 	document.body.append(container);
 	reactRoot = createRoot(container);
 	reactRoot.render(createElement(Root, { client: createQueryClient() }));
-	await expect.element(page.getByText(/À jour, lu à/)).toBeVisible();
+	await vi.waitUntil(() => document.querySelector('.freshness.tone-ok'));
 	if (hash.startsWith('#instance=')) {
 		// The panel slides in from outside the viewport.
 		await vi.waitUntil(
@@ -129,14 +153,25 @@ export async function mountApp(width: number, hash = '') {
 }
 
 /** The store of the toasts outlives the interface. */
-export function unmountApp() {
+function closeApp() {
 	toast.dismiss();
 	reactRoot?.unmount();
+	stopFollowing?.();
 	document.body.replaceChildren();
 }
 
+export async function reloadApp(width: number) {
+	closeApp();
+	await mountApp(width, window.location.hash, 'stored');
+}
+
+export function unmountApp() {
+	closeApp();
+	localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+}
+
 export const menuButtonOf = (name: string) =>
-	page.getByRole('button', { name: `Autres actions pour ${name}` });
+	page.getByRole('button', { name: t`Other actions for ${name}` });
 
 export const menuItem = (name: string | RegExp) =>
 	page.getByRole('menuitem', { name });

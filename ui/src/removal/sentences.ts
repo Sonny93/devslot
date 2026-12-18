@@ -3,10 +3,12 @@
  * devslot kept and what to run in a terminal.
  */
 
-import { UNKNOWN_TEXT, pluralize } from '#format.ts';
+import { type MessageDescriptor, i18n } from '@lingui/core';
+import { msg, plural, t } from '@lingui/core/macro';
+
+import { unknownText } from '#format.ts';
 
 const SAFE_SHELL_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
-const UNKNOWN_CODE_PREFIX = 'autre raison';
 
 export type Blocker = {
 	code?: unknown;
@@ -22,65 +24,72 @@ export type ReportedProcess = { pid?: number; comm?: string };
 export type Kept = { code?: string; date?: string };
 
 export function processText({ pid, comm }: Readonly<ReportedProcess>): string {
-	return `${comm ?? UNKNOWN_TEXT} (pid ${pid ?? UNKNOWN_TEXT})`;
+	return `${comm ?? unknownText()} (pid ${pid ?? unknownText()})`;
 }
 
 function lostCommits({ count = 0 }: Readonly<Blocker>): string {
-	const found = pluralize(
-		count,
-		'commit introuvable ailleurs',
-		'commits introuvables ailleurs'
-	);
-	return `${found} : ${count > 1 ? 'ils seraient perdus' : 'il serait perdu'}.`;
+	return plural(count, {
+		one: '# commit found nowhere else: it would be lost.',
+		other: '# commits found nowhere else: they would be lost.',
+	});
 }
 
 const BLOCKER_TEXTS: Record<string, (blocker: Blocker) => string> = {
 	unexamined: () =>
-		"devslot n'a pas pu tout vérifier : rien ne prouve que ce worktree ne contient pas de travail à perdre.",
+		t`devslot could not check everything: nothing proves that this worktree holds no work to lose.`,
 	uncommitted_changes: ({ count = 0 }) =>
-		`${pluralize(count, 'modification non commitée', 'modifications non commitées')}.`,
+		plural(count, {
+			one: '# uncommitted change.',
+			other: '# uncommitted changes.',
+		}),
 	unreachable_commits: lostCommits,
-	session: ({ title, id }) =>
-		`Une session Claude Code l'utilise : ${title ?? id ?? UNKNOWN_TEXT}.`,
-	process: (blocker) => `Un processus y tourne : ${processText(blocker)}.`,
+	session: ({ title, id }) => {
+		const session = title ?? id ?? unknownText();
+		return t`A Claude Code session uses it: ${session}.`;
+	},
+	process: (blocker) => {
+		const running = processText(blocker);
+		return t`A process runs in it: ${running}.`;
+	},
 	locked: () =>
-		"Le worktree est verrouillé : git worktree unlock d'abord, dans un terminal.",
-	main_checkout: () => "C'est le checkout principal : il ne se supprime pas.",
-	changed: () => "Le worktree a changé depuis l'aperçu.",
-	busy: () => 'Une autre création ou suppression de ce worktree est en cours.',
-	git_failed: () => "git n'a pas pu examiner le worktree.",
-	app_not_stopped: () => "L'app de l'instance n'a pas pu être arrêtée.",
+		t`The worktree is locked: git worktree unlock first, in a terminal.`,
+	main_checkout: () => t`This is the main checkout: it cannot be removed.`,
+	changed: () => t`The worktree changed since the preview.`,
+	busy: () => t`Another creation or removal of this worktree is running.`,
+	git_failed: () => t`git could not examine the worktree.`,
+	app_not_stopped: () => t`The app of the instance could not be stopped.`,
 };
 
-const KEPT_TEXTS: Record<string, string> = {
-	unsaved_work: 'il contenait du travail non enregistré',
-	uncommitted_changes: 'il avait des modifications non commitées',
-	unreachable_commits: 'il avait des commits introuvables ailleurs',
-	session: "une session l'utilisait",
-	process: 'un processus y tournait',
-	locked: 'il était verrouillé',
-	main_checkout: "c'est le checkout principal",
-	unexamined: "devslot n'avait pas pu tout vérifier",
-	changed: 'il avait changé pendant la suppression',
-	busy: 'une autre suppression était en cours',
-	git_failed: "git n'avait pas pu l'examiner",
-	app_not_stopped: "son app ne s'était pas arrêtée",
+const KEPT_TEXTS: Record<string, MessageDescriptor> = {
+	unsaved_work: msg`it held unsaved work`,
+	uncommitted_changes: msg`it had uncommitted changes`,
+	unreachable_commits: msg`it had commits found nowhere else`,
+	session: msg`a session was using it`,
+	process: msg`a process was running in it`,
+	locked: msg`it was locked`,
+	main_checkout: msg`it is the main checkout`,
+	unexamined: msg`devslot had not been able to check everything`,
+	changed: msg`it had changed during the removal`,
+	busy: msg`another removal was running`,
+	git_failed: msg`git had not been able to examine it`,
+	app_not_stopped: msg`its app had not stopped`,
 };
 
 /** One sentence for a blocker; a code this page does not know is named. */
 export function blockerSentence(blocker: Readonly<Blocker>): string {
-	const code = typeof blocker.code === 'string' ? blocker.code : UNKNOWN_TEXT;
+	const code = typeof blocker.code === 'string' ? blocker.code : unknownText();
 	return Object.hasOwn(BLOCKER_TEXTS, code)
 		? BLOCKER_TEXTS[code](blocker)
-		: `${UNKNOWN_CODE_PREFIX} (${code}).`;
+		: t`other reason (${code}).`;
 }
 
 export function keptSentence(kept: Readonly<Kept>): string {
-	const code = kept.code ?? UNKNOWN_TEXT;
+	const code = kept.code ?? unknownText();
 	const reason = Object.hasOwn(KEPT_TEXTS, code)
-		? KEPT_TEXTS[code]
-		: `${UNKNOWN_CODE_PREFIX} (${code})`;
-	return `Gardé par devslot le ${kept.date ?? UNKNOWN_TEXT} : ${reason}.`;
+		? i18n._(KEPT_TEXTS[code])
+		: t`other reason (${code})`;
+	const date = kept.date ?? unknownText();
+	return t`Kept by devslot on ${date}: ${reason}.`;
 }
 
 /** The path as a shell word, so the terminal command shown can be pasted. */

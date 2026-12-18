@@ -1,7 +1,8 @@
+import { useLingui } from '@lingui/react/macro';
 import { SidePanel } from '@minimalstuff/ui';
 import type { RefObject } from 'react';
 
-import { projectOf } from '#instances/instances.ts';
+import { projectLabel, projectOf } from '#instances/instances.ts';
 import { PanelContent } from '#instances/panel/panel_content.tsx';
 import type { Instance } from '#instances/types.ts';
 
@@ -28,8 +29,12 @@ export function InstancePanel({
 	takesFocus,
 	onClose,
 }: Readonly<PanelProps>) {
+	const { t } = useLingui();
+	const project = projectLabel(projectOf(instance));
 	const relation =
-		instance.worktree === false ? 'Checkout principal de' : 'Worktree de';
+		instance.worktree === false
+			? t`Main checkout of ${project}`
+			: t`Worktree of ${project}`;
 
 	return (
 		<SidePanel
@@ -44,14 +49,12 @@ export function InstancePanel({
 					{instance.name}
 				</span>
 			}
-			collapseLabel="Fermer le panneau"
+			collapseLabel={t`Close the panel`}
 			collapseIcon="ms-icon-close"
 			onClose={onClose}
 		>
 			<output className="panel-failure">{hiddenFailure}</output>
-			<p className="muted-small">
-				{relation} {projectOf(instance)}
-			</p>
+			<p className="muted-small">{relation}</p>
 			<PanelContent instance={instance} isOpen={isOpen} />
 		</SidePanel>
 	);

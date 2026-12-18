@@ -317,11 +317,21 @@ ul {
 	border-top: 1px solid var(--ms-color-border);
 }
 
+.side-footer {
+	display: flex;
+	flex-direction: column;
+	margin-top: auto;
+}
+
+.side-language {
+	padding: 12px 10px 0;
+}
+
 .side-note {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	margin-top: auto;
+	margin-top: 12px;
 	padding: 12px 10px 0;
 	border-top: 1px solid var(--ms-color-border);
 	color: var(--ms-color-ink-subtle);

@@ -1,11 +1,11 @@
+import { t } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Button, Input, Kbd } from '@minimalstuff/ui';
 import type { Ref } from 'react';
 
 import { formatClock, formatShortClock } from '#format.ts';
 import { Icon } from '#shell/icons.tsx';
 import type { Reading } from '#state/reading.ts';
-
-const SEARCH_LABEL = 'Projet, worktree, branche : chercher';
 
 type HeaderProps = {
 	reading: Reading | undefined;
@@ -20,13 +20,13 @@ type HeaderProps = {
 function freshnessOf(reading: Reading | undefined) {
 	if (reading && reading.failingSince !== null) {
 		const since = formatShortClock(reading.failingSince);
-		return { tone: 'bad', text: `Sans réponse depuis ${since}` };
+		return { tone: 'bad', text: t`No answer since ${since}` };
 	}
 	if (reading?.snapshot) {
 		const readAt = formatClock(reading.snapshot.read_at);
-		return { tone: 'ok', text: `À jour, lu à ${readAt}` };
+		return { tone: 'ok', text: t`Up to date, read at ${readAt}` };
 	}
-	return { tone: 'off', text: 'Lecture en cours…' };
+	return { tone: 'off', text: t`Reading…` };
 }
 
 export function Header({
@@ -37,6 +37,7 @@ export function Header({
 	onRefresh,
 	onOpenProjects,
 }: Readonly<HeaderProps>) {
+	const { t } = useLingui();
 	const machine = reading?.snapshot?.machine;
 	const freshness = freshnessOf(reading);
 	const isFailing = Boolean(reading?.failure);
@@ -60,7 +61,7 @@ export function Header({
 					aria-haspopup="dialog"
 					onClick={onOpenProjects}
 				>
-					Projets
+					<Trans>Projects</Trans>
 				</Button>
 			)}
 			<span className="topbar-spacer" />
@@ -72,8 +73,8 @@ export function Header({
 					type="search"
 					wrapperClassName="search-field"
 					className="search-input"
-					aria-label={SEARCH_LABEL}
-					placeholder="Projet, worktree, branche"
+					aria-label={t`Project, worktree, branch: search`}
+					placeholder={t`Project, worktree, branch`}
 					value={query}
 					onChange={(event) => onQueryChange(event.target.value)}
 				/>
@@ -91,7 +92,7 @@ export function Header({
 				onClick={isFailing ? undefined : onRefresh}
 			>
 				<Icon name="refresh" />
-				Actualiser
+				<Trans>Refresh</Trans>
 			</Button>
 		</header>
 	);

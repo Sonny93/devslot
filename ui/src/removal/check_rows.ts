@@ -1,6 +1,9 @@
 /** The list of the window: what was checked, then what goes and what stays. */
 
-import { UNKNOWN_TEXT } from '#format.ts';
+import { i18n } from '@lingui/core';
+import { msg, plural, t } from '@lingui/core/macro';
+
+import { unknownText } from '#format.ts';
 import type { Instance } from '#instances/types.ts';
 import { type Preview, canRemove } from '#removal/preview.ts';
 import {
@@ -21,10 +24,10 @@ type SharedDatabases = { server: string; names: string[] };
 
 /** The checks of a preview: a blocker of this code means the check failed. */
 const CHECKS = [
-	['uncommitted_changes', 'Aucune modification non commitée'],
-	['unreachable_commits', 'Aucun commit introuvable ailleurs'],
-	['session', 'Aucune session Claude Code dedans'],
-	['process', 'Aucun processus dedans'],
+	['uncommitted_changes', msg`No uncommitted change`],
+	['unreachable_commits', msg`No commit found nowhere else`],
+	['session', msg`No Claude Code session inside`],
+	['process', msg`No process inside`],
 ] as const;
 
 function isCheck(code: unknown): boolean {
@@ -53,7 +56,7 @@ export function sharedDatabasesOf({
 }
 
 function blockedRow(blocker: Readonly<Blocker>): CheckRow {
-	return { tone: 'blocked', label: 'Bloque', text: blockerSentence(blocker) };
+	return { tone: 'blocked', label: t`Blocks`, text: blockerSentence(blocker) };
 }
 
 function passedRow(code: string, text: string, preview: Preview): CheckRow {
@@ -62,8 +65,8 @@ function passedRow(code: string, text: string, preview: Preview): CheckRow {
 	const hasOthers = code === 'process' && processCount > 0;
 	return {
 		tone: 'ok',
-		label: 'OK',
-		text: hasOthers ? 'Aucun autre programme dedans' : text,
+		label: t`OK`,
+		text: hasOthers ? t`No other program inside` : text,
 	};
 }
 
@@ -78,26 +81,29 @@ function checkedRows(preview: Readonly<Preview>): CheckRow[] {
 		const failed = blockers.filter((blocker) => blocker.code === code);
 		return failed.length > 0
 			? failed.map(blockedRow)
-			: [passedRow(code, text, preview)];
+			: [passedRow(code, i18n._(text), preview)];
 	});
 	const others = blockers.filter((blocker) => !isCheck(blocker.code));
 	return [...checked, ...others.map(blockedRow)];
 }
 
 function branchText(branch: Preview['branch']): string {
-	if (!branch) return 'Tête détachée : aucune branche';
-	const name = branch.name ?? UNKNOWN_TEXT;
+	if (!branch) return t`Detached HEAD: no branch`;
+	const name = branch.name ?? unknownText();
 	return branch.will_be_deleted === true
-		? `${name} est fusionnée : supprimée aussi`
-		: `${name} est gardée (non fusionnée, ou nom différent du dossier)`;
+		? t`${name} is merged: removed too`
+		: t`${name} is kept (not merged, or a name that differs from the folder)`;
 }
 
 function databaseRow({ server, names }: SharedDatabases): CheckRow {
-	const fate = names.length > 1 ? 'supprimées' : 'supprimée';
+	const databases = names.join(` ${t`and`} `);
 	return {
 		tone: 'fate',
-		label: 'Base',
-		text: `${names.join(' et ')} sur le serveur partagé ${server} : ${fate} avec lui`,
+		label: t`Database`,
+		text: plural(names.length, {
+			one: `${databases} on the shared server ${server}: removed with it`,
+			other: `${databases} on the shared server ${server}: removed with it`,
+		}),
 	};
 }
 
@@ -114,14 +120,17 @@ function processRows(
 function fateRows(preview: Preview, databases: SharedDatabases[]): CheckRow[] {
 	const branchRow: CheckRow = {
 		tone: 'fate',
-		label: 'Branche',
+		label: t`Branch`,
 		text: branchText(preview.branch),
 	};
 	return [
 		branchRow,
 		...databases.map(databaseRow),
-		...processRows('Arrêtés', preview.will_stop),
-		...processRows('Laissés', preview.left_running),
+		...processRows(
+			t({ message: 'Stopped', context: 'processes' }),
+			preview.will_stop
+		),
+		...processRows(t`Left running`, preview.left_running),
 	];
 }
 
@@ -130,7 +139,7 @@ export function checkRowsOf(
 	databases: SharedDatabases[]
 ): CheckRow[] {
 	const kept: CheckRow[] = preview.kept
-		? [{ tone: 'fate', label: 'Gardé', text: keptSentence(preview.kept) }]
+		? [{ tone: 'fate', label: t`Kept`, text: keptSentence(preview.kept) }]
 		: [];
 	return [
 		...checkedRows(preview),
@@ -140,8 +149,8 @@ export function checkRowsOf(
 }
 
 export function nothingToLoseText(preview: Readonly<Preview>): string {
-	const nothing = "Rien à perdre d'après devslot.";
+	const nothing = t`Nothing to lose, as far as devslot knows.`;
 	return preview.deletes_ignored_files
-		? `${nothing} Les fichiers ignorés (.env, bases locales) partent avec le dossier, ainsi que les données de l'instance.`
+		? `${nothing} ${t`Ignored files (.env, local databases) go with the folder, as does the data of the instance.`}`
 		: nothing;
 }

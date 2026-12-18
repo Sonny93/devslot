@@ -5,7 +5,10 @@ import {
 } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { instanceActionOptions } from '#actions/action_options.ts';
+import {
+	type RecordedOutcome,
+	instanceActionOptions,
+} from '#actions/action_options.ts';
 import { type Answer, fetchState, postAction } from '#api.ts';
 import { STATE_KEY, stateQueryOptions } from '#state/state_query.ts';
 
@@ -126,8 +129,11 @@ describe('instanceActionOptions', () => {
 
 		await runStop(client);
 
-		const kept = client.getMutationCache().getAll();
-		expect(kept.map((mutation) => mutation.state.data)).toEqual([
+		const kept = client
+			.getMutationCache()
+			.findAll({ mutationKey: ['action'] })
+			.map((mutation) => mutation.state.data as RecordedOutcome);
+		expect(kept.map((recorded) => recorded.outcomeNow())).toEqual([
 			expect.objectContaining({ kind: 'unknown' }),
 		]);
 	});

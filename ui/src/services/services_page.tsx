@@ -1,3 +1,5 @@
+import { Trans } from '@lingui/react/macro';
+
 import type { Listing } from '#instances/types.ts';
 import { ownServicesOf } from '#services/own_services.ts';
 import { OwnServicesCard } from '#services/own_services_card.tsx';
@@ -9,11 +11,14 @@ const SharedRule = () => (
 	<div className="info-box">
 		<Icon name="info" />
 		<div>
-			<p className="info-title">Un serveur par image, une base par instance</p>
+			<p className="info-title">
+				<Trans>One server per image, one database per instance</Trans>
+			</p>
 			<p>
-				ds crée un serveur partagé au premier besoin d'une instance et le
-				supprime quand plus aucune ne l'utilise. Arrêter une app ne le touche
-				jamais.
+				<Trans>
+					ds creates a shared server when an instance first needs it and removes
+					it when none uses it any more. Stopping an app never touches it.
+				</Trans>
 			</p>
 		</div>
 	</div>
@@ -31,7 +36,9 @@ export function ServicesPage({ listing }: Readonly<{ listing: Listing }>) {
 				<ServerCard key={server.name} server={server} />
 			))}
 			{servers.length === 0 && (
-				<p className="card empty-list">Aucun serveur partagé pour l'instant.</p>
+				<p className="card empty-list">
+					<Trans>No shared server for now.</Trans>
+				</p>
 			)}
 			<OwnServicesCard view={own} />
 		</div>

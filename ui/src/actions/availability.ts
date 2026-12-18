@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+
 import type { ActionId } from '#actions/definitions.ts';
 import { safeLink } from '#format.ts';
 import { foreignListener } from '#instances/instances.ts';
@@ -46,7 +48,7 @@ export function directAddressOf(instance: Instance): string | null {
 	return safeLink(instance.app_url, 'local');
 }
 
-/** The address "Ouvrir" goes to: the Tunneler link when the instance has one. */
+/** The address "Open" goes to: the Tunneler link when the instance has one. */
 export function openTargetOf(instance: Instance): OpenTarget | null {
 	const tunneler = safeLink(instance.tunneler?.url, 'tunneler');
 	if (tunneler !== null) {
@@ -60,7 +62,7 @@ function openButtonOf(instance: Instance): PrimaryAction {
 	const target = openTargetOf(instance);
 	return target === null
 		? { kind: 'none' }
-		: { kind: 'open', label: 'Ouvrir', target };
+		: { kind: 'open', label: t`Open`, target };
 }
 
 /** The main button of an instance. */
@@ -71,18 +73,18 @@ export function primaryActionOf(instance: Instance): PrimaryAction {
 	}
 	if (app === undefined) {
 		return canStartServices(instance)
-			? { kind: 'action', id: 'start', label: 'Démarrer les services' }
+			? { kind: 'action', id: 'start', label: t`Start the services` }
 			: { kind: 'none' };
 	}
 	switch (app?.state ?? '') {
 		case 'running':
 			return openButtonOf(instance);
 		case 'starting':
-			return { kind: 'waiting', label: 'Démarrage…' };
+			return { kind: 'waiting', label: t`Starting…` };
 		case 'stopped':
-			return { kind: 'action', id: 'start', label: 'Démarrer' };
+			return { kind: 'action', id: 'start', label: t`Start` };
 		case 'failed':
-			return { kind: 'action', id: 'restart', label: 'Redémarrer' };
+			return { kind: 'action', id: 'restart', label: t`Restart` };
 		default:
 			return { kind: 'none' };
 	}

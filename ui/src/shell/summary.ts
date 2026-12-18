@@ -1,13 +1,14 @@
-import { formatMemory, pluralize } from '#format.ts';
+import { plural, t } from '@lingui/core/macro';
+
+import { formatMemory } from '#format.ts';
 import {
 	groupByProject,
 	instancesOf,
 	matchesSearch,
+	projectLabel,
 } from '#instances/instances.ts';
 import type { Instance, Listing } from '#instances/types.ts';
 import type { PageName } from '#route/fragment.ts';
-
-const ALL_PROJECTS_TITLE = 'Tous les projets';
 
 export type Heading = {
 	title: string;
@@ -49,15 +50,19 @@ function servicesHeading(listing: Listing): Heading {
 	const served = instancesOf(listing).filter((instance) =>
 		instance.ports.some((port) => port.shared)
 	);
-	const counts = [
-		pluralize(servers.length, 'serveur partagé', 'serveurs partagés'),
-		'pour',
-		pluralize(served.length, 'instance', 'instances'),
-	].join(' ');
+	const serverCount = plural(servers.length, {
+		one: '# shared server',
+		other: '# shared servers',
+	});
+	const servedCount = plural(served.length, {
+		one: '# instance',
+		other: '# instances',
+	});
+	const counts = t`${serverCount} for ${servedCount}`;
 	const memory = sumOfMemory(servers.map((server) => server.memory_bytes));
 	return {
-		title: 'Services',
-		crumb: 'services',
+		title: t`Services`,
+		crumb: t`services`,
 		summary: `${counts}, ${memory}.`,
 	};
 }
@@ -73,13 +78,13 @@ function instancesHeading(listing: Listing, project: string | null): Heading {
 		(instance) => instance.app?.state === 'running'
 	);
 	const summary = [
-		pluralize(scoped.length, 'worktree', 'worktrees'),
-		pluralize(running.length, 'app en marche', 'apps en marche'),
+		plural(scoped.length, { one: '# worktree', other: '# worktrees' }),
+		plural(running.length, { one: '# app running', other: '# apps running' }),
 		sumOfMemory(running.map((instance) => instance.app?.memory_bytes)),
 	].join(', ');
 	return {
-		title: project ?? ALL_PROJECTS_TITLE,
-		crumb: project === null ? 'vue d’ensemble' : 'projet',
+		title: project === null ? t`All projects` : projectLabel(project),
+		crumb: project === null ? t`overview` : t`project`,
 		summary: `${summary}.`,
 	};
 }
@@ -95,6 +100,6 @@ export function headingOf(
 			? servicesHeading(listing ?? {})
 			: instancesHeading(listing ?? {}, project);
 	return listing === undefined
-		? { ...heading, summary: 'Pas encore de lecture.' }
+		? { ...heading, summary: t`Nothing read yet.` }
 		: heading;
 }

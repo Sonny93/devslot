@@ -1,3 +1,5 @@
+import { Trans, useLingui } from '@lingui/react/macro';
+
 import type { OpenTarget } from '#actions/availability.ts';
 
 type OpenLinkProps = {
@@ -8,6 +10,7 @@ type OpenLinkProps = {
 
 /** A Tunneler link hands over to the desktop app: no new tab for it. */
 export function OpenLink({ name, target, linkRef }: Readonly<OpenLinkProps>) {
+	const { t } = useLingui();
 	const newTab = target.isTunneler
 		? {}
 		: { target: '_blank', rel: 'noopener noreferrer' };
@@ -17,10 +20,10 @@ export function OpenLink({ name, target, linkRef }: Readonly<OpenLinkProps>) {
 			ref={linkRef}
 			className="button button-primary"
 			href={target.href}
-			aria-label={`Ouvrir ${name}`}
+			aria-label={t`Open ${name}`}
 			{...newTab}
 		>
-			Ouvrir
+			<Trans>Open</Trans>
 		</a>
 	);
 }

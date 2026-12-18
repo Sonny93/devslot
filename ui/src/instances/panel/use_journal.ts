@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
@@ -6,15 +7,15 @@ import { logOutcomeOf } from '#logs/logs.ts';
 import { usePage } from '#page/page_context.ts';
 
 /**
- * The journal of an app: read when the panel opens and on « Relire », never by
+ * The journal of an app: read when the panel opens and on "Read again", never by
  * the periodic read.
  */
 export function useJournal(name: string, isEnabled: boolean) {
 	const { announce } = usePage();
 	const query = useQuery({
 		queryKey: ['logs', name],
-		queryFn: async ({ signal }) =>
-			logOutcomeOf(name, await fetchLogs(name, signal)),
+		queryFn: ({ signal }) => fetchLogs(name, signal),
+		select: (answer) => logOutcomeOf(name, answer),
 		enabled: isEnabled,
 		staleTime: Infinity,
 		gcTime: 0,
@@ -32,7 +33,7 @@ export function useJournal(name: string, isEnabled: boolean) {
 			announce(failure);
 			return;
 		}
-		announce(hasReadRef.current ? 'Journal relu' : 'Journal lu');
+		announce(hasReadRef.current ? t`Log read again` : t`Log read`);
 		hasReadRef.current = true;
 	}, [dataUpdatedAt, failure, announce]);
 

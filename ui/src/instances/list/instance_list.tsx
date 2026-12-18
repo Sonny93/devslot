@@ -1,5 +1,10 @@
-import { pluralize } from '#format.ts';
-import { groupByProject, projectOf } from '#instances/instances.ts';
+import { plural } from '@lingui/core/macro';
+
+import {
+	groupByProject,
+	projectLabel,
+	projectOf,
+} from '#instances/instances.ts';
 import { InstanceRow } from '#instances/list/instance_row.tsx';
 import type { Instance } from '#instances/types.ts';
 
@@ -23,15 +28,17 @@ function ProjectGroup({
 	isNamed,
 	instances,
 }: Readonly<ProjectGroupProps>) {
+	const label = projectLabel(name);
+
 	return (
-		<section className="project-group" aria-label={name}>
+		<section className="project-group" aria-label={label}>
 			{isNamed && (
 				<div className="project-heading">
-					<h2 className="ellipsis" title={name}>
-						{name}
+					<h2 className="ellipsis" title={label}>
+						{label}
 					</h2>
 					<span className="muted-small">
-						{pluralize(total, 'worktree', 'worktrees')}
+						{plural(total, { one: '# worktree', other: '# worktrees' })}
 					</span>
 				</div>
 			)}

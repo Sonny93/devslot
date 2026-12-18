@@ -1,3 +1,6 @@
+import { i18n } from '@lingui/core';
+import { t } from '@lingui/core/macro';
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -5,9 +8,15 @@ const MEBIBYTE = 1024 * 1024;
 const GIBIBYTE = 1024 * MEBIBYTE;
 const COMBINING_MARKS = /[\u0300-\u036F]/g;
 const LOCAL_LABEL_PATTERN = /^[a-z0-9-]{1,63}\.localhost$/;
-const CLOCK_LOCALE = 'fr-FR';
+const ONE_DECIMAL: Intl.NumberFormatOptions = {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+	useGrouping: false,
+};
 
-export const UNKNOWN_TEXT = 'inconnu';
+export function unknownText(): string {
+	return t`unknown`;
+}
 
 export type LinkKind = 'ticket' | 'local' | 'tunneler';
 
@@ -44,15 +53,18 @@ export function formatDuration(milliseconds: number | null): string {
 		return '';
 	}
 	if (milliseconds < MINUTE_MS) {
-		return "moins d'une minute";
+		return t`less than a minute`;
 	}
 	if (milliseconds < HOUR_MS) {
-		return `${Math.floor(milliseconds / MINUTE_MS)} min`;
+		const minutes = Math.floor(milliseconds / MINUTE_MS);
+		return t`${minutes} min`;
 	}
 	if (milliseconds < DAY_MS) {
-		return `${Math.floor(milliseconds / HOUR_MS)} h`;
+		const hours = Math.floor(milliseconds / HOUR_MS);
+		return t`${hours} h`;
 	}
-	return `${Math.floor(milliseconds / DAY_MS)} j`;
+	const days = Math.floor(milliseconds / DAY_MS);
+	return t`${days} d`;
 }
 
 export function formatMemory(bytes: number | null | undefined): string {
@@ -60,27 +72,27 @@ export function formatMemory(bytes: number | null | undefined): string {
 		return '';
 	}
 	if (bytes >= GIBIBYTE) {
-		return `${(bytes / GIBIBYTE).toFixed(1).replace('.', ',')} Go`;
+		const gigabytes = new Intl.NumberFormat(i18n.locale, ONE_DECIMAL).format(
+			bytes / GIBIBYTE
+		);
+		return t`${gigabytes} GB`;
 	}
-	return `${Math.round(bytes / MEBIBYTE)} Mo`;
+	const megabytes = Math.round(bytes / MEBIBYTE);
+	return t`${megabytes} MB`;
 }
 
 export function formatClock(text: string | null | undefined): string {
 	const milliseconds = parseTime(text);
 	return milliseconds === null
 		? ''
-		: new Date(milliseconds).toLocaleTimeString(CLOCK_LOCALE);
+		: new Date(milliseconds).toLocaleTimeString(i18n.locale);
 }
 
 export function formatShortClock(milliseconds: number): string {
-	return new Date(milliseconds).toLocaleTimeString(CLOCK_LOCALE, {
+	return new Date(milliseconds).toLocaleTimeString(i18n.locale, {
 		hour: '2-digit',
 		minute: '2-digit',
 	});
-}
-
-export function pluralize(count: number, singular: string, plural: string) {
-	return `${count} ${count > 1 ? plural : singular}`;
 }
 
 function parseUrl(text: string | null | undefined): URL | null {

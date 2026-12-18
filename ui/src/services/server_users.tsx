@@ -1,3 +1,5 @@
+import { Trans } from '@lingui/react/macro';
+
 import type { SharedServerView } from '#services/shared_servers.ts';
 import { UserRow } from '#services/user_row.tsx';
 
@@ -8,20 +10,26 @@ export function ServerUsers({
 
 	if (users.length === 0) {
 		return (
-			<p className="card-note muted-small">Aucune instance ne l'utilise.</p>
+			<p className="card-note muted-small">
+				<Trans>No instance uses it.</Trans>
+			</p>
 		);
 	}
 
 	return (
 		<table className="service-table">
 			<caption className="visually-hidden">
-				Instances qui utilisent {name}
+				<Trans>Instances that use {name}</Trans>
 			</caption>
 			<thead>
 				<tr>
-					<th scope="col">Instance</th>
+					<th scope="col">
+						<Trans>Instance</Trans>
+					</th>
 					<th scope="col">{usersColumn}</th>
-					<th scope="col">App</th>
+					<th scope="col">
+						<Trans>App</Trans>
+					</th>
 				</tr>
 			</thead>
 			<tbody>

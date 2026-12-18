@@ -1,12 +1,8 @@
-import '#theme/styles.ts';
-
-import { type Root as ReactRoot, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { type Answer, fetchState } from '#api.ts';
-import { Root } from '#root.tsx';
-import { createQueryClient } from '#state/query_client.ts';
+import { mountApp, unmountApp } from '#ui/visual/app_harness.ts';
 import fixture from './fixtures/maquette.json' with { type: 'json' };
 
 vi.mock('#api.ts', async () => {
@@ -19,18 +15,6 @@ const READ_ANSWER: Answer = {
 	body: { ok: true, result: { ui_version: 1, ...fixture } },
 };
 const LOST_ANSWER: Answer = { status: 0, body: null };
-
-let reactRoot: ReactRoot | undefined;
-
-async function showApp(width: number, hash = '') {
-	await page.viewport(width, 900);
-	window.location.hash = hash;
-	const container = document.createElement('div');
-	document.body.append(container);
-	reactRoot = createRoot(container);
-	reactRoot.render(<Root client={createQueryClient()} />);
-	await expect.element(page.getByText(/À jour, lu à/)).toBeVisible();
-}
 
 function readNow() {
 	window.dispatchEvent(new Event('blur'));
@@ -45,15 +29,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	reactRoot?.unmount();
-	document.body.replaceChildren();
+	unmountApp();
 });
 
 describe('the focus around the panel', () => {
 	it.each([1400, 1000])(
 		'should go back to what had it when the panel closes at %ipx',
 		async (width) => {
-			await showApp(width);
+			await mountApp(width);
 			await searchField().click();
 			window.location.hash = '#instance=web-shop';
 			await expect.element(page.getByRole('complementary')).toBeVisible();
@@ -65,7 +48,7 @@ describe('the focus around the panel', () => {
 	);
 
 	it('should go to the page when the panel loaded open is closed', async () => {
-		await showApp(1400, '#instance=web-shop');
+		await mountApp(1400, '#instance=web-shop');
 
 		await page.getByRole('button', { name: 'Fermer le panneau' }).click();
 
@@ -73,7 +56,7 @@ describe('the focus around the panel', () => {
 	});
 
 	it('should not reach what the panel covers below 1200px', async () => {
-		await showApp(1000, '#instance=web-shop');
+		await mountApp(1000, '#instance=web-shop');
 		await expect.element(page.getByRole('complementary')).toBeVisible();
 
 		const header = document.querySelector('header');
@@ -85,7 +68,7 @@ describe('the focus around the panel', () => {
 
 describe('the page going under the panel', () => {
 	it('should hand the focus it holds to the panel', async () => {
-		await showApp(1400, '#instance=web-shop');
+		await mountApp(1400, '#instance=web-shop');
 		await expect.element(page.getByRole('complementary')).toBeVisible();
 		await searchField().click();
 
@@ -97,7 +80,7 @@ describe('the page going under the panel', () => {
 	});
 
 	it('should say in the panel that the server stopped answering', async () => {
-		await showApp(1000, '#instance=web-shop');
+		await mountApp(1000, '#instance=web-shop');
 		await expect.element(page.getByRole('complementary')).toBeVisible();
 
 		vi.mocked(fetchState).mockResolvedValue(LOST_ANSWER);
@@ -111,7 +94,7 @@ describe('the page going under the panel', () => {
 
 describe('the focus when the server stops answering', () => {
 	it('should stay on Actualiser, then on the page once the banner goes', async () => {
-		await showApp(1400);
+		await mountApp(1400);
 		const refresh = page.getByRole('button', { name: 'Actualiser' });
 		(refresh.element() as HTMLElement).focus();
 		vi.mocked(fetchState).mockResolvedValue(LOST_ANSWER);
@@ -128,7 +111,7 @@ describe('the focus when the server stops answering', () => {
 
 describe('the search shortcut', () => {
 	it('should leave the focus in the open drawer', async () => {
-		await showApp(500);
+		await mountApp(500);
 		await page.getByRole('button', { name: 'Projets' }).click();
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 

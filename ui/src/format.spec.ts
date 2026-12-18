@@ -5,7 +5,6 @@ import {
 	foldText,
 	formatDuration,
 	formatMemory,
-	pluralize,
 	safeLink,
 	ticketDomain,
 } from '#format.ts';
@@ -82,10 +81,5 @@ describe('formats', () => {
 
 	it('should fold case and accents', () => {
 		expect(foldText('Équipes')).toBe('equipes');
-	});
-
-	it('should use the plural from two', () => {
-		expect(pluralize(1, 'app', 'apps')).toBe('1 app');
-		expect(pluralize(2, 'app', 'apps')).toBe('2 apps');
 	});
 });

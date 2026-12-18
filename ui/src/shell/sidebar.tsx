@@ -1,8 +1,11 @@
-import { pluralize } from '#format.ts';
-import { instancesOf } from '#instances/instances.ts';
+import { plural } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+
+import { instancesOf, projectLabel } from '#instances/instances.ts';
 import type { Listing } from '#instances/types.ts';
 import type { PageName } from '#route/fragment.ts';
 import { Icon } from '#shell/icons.tsx';
+import { LanguageSelect } from '#shell/language_select.tsx';
 import {
 	projectEntries,
 	runningAppCount,
@@ -47,12 +50,14 @@ function ProjectEntry({
 					{label}
 				</span>
 				{running > 0 && (
-					<span className="side-running tone-ok">{running} en marche</span>
+					<span className="side-running tone-ok">
+						<Trans>{running} running</Trans>
+					</span>
 				)}
 				<span className="side-total">
 					{total}
 					<span className="visually-hidden">
-						{total > 1 ? ' worktrees' : ' worktree'}
+						{` ${plural(total, { one: 'worktree', other: 'worktrees' })}`}
 					</span>
 				</span>
 			</button>
@@ -69,26 +74,35 @@ export function Sidebar({
 	onSelectServices,
 	headingClassName,
 }: Readonly<SidebarProps>) {
+	const { t } = useLingui();
 	const instances = instancesOf(listing);
+	const runningServers = runningServerCount(listing);
 	const isListPage = page === 'instances';
 	const port = listing?.ui?.port;
 	const entries = projectEntries(instances, query);
 	const isSearchEmpty = query.trim() !== '' && entries.length === 0;
 
 	return (
-		<nav className="sidebar" aria-label="Projets et pages">
+		<nav className="sidebar" aria-label={t`Projects and pages`}>
 			<div className="side-heading">
-				<h2 className={headingClassName}>Projets</h2>
+				<h2 className={headingClassName}>
+					<Trans>Projects</Trans>
+				</h2>
 				<span className="muted-small">
-					{pluralize(instances.length, 'worktree', 'worktrees')}
+					{plural(instances.length, {
+						one: '# worktree',
+						other: '# worktrees',
+					})}
 				</span>
 			</div>
 			{isSearchEmpty ? (
-				<p className="side-empty">Aucun projet ne correspond.</p>
+				<p className="side-empty">
+					<Trans>No project matches.</Trans>
+				</p>
 			) : (
 				<ul className="side-list">
 					<ProjectEntry
-						label="Tous les projets"
+						label={t`All projects`}
 						total={instances.length}
 						running={runningAppCount(instances)}
 						isCurrent={isListPage && project === null}
@@ -97,7 +111,7 @@ export function Sidebar({
 					{entries.map((entry) => (
 						<ProjectEntry
 							key={entry.name}
-							label={entry.name}
+							label={projectLabel(entry.name)}
 							total={entry.total}
 							running={entry.running}
 							isCurrent={isListPage && project === entry.name}
@@ -114,24 +128,33 @@ export function Sidebar({
 					onClick={onSelectServices}
 				>
 					<Icon name="database" />
-					<span className="side-label ellipsis">Services</span>
+					<span className="side-label ellipsis">
+						<Trans>Services</Trans>
+					</span>
 					<span className="side-running tone-ok">
-						{runningServerCount(listing)} en marche
+						<Trans>{runningServers} running</Trans>
 					</span>
 				</button>
 			</div>
-			{port !== undefined && (
-				<div className="side-note">
-					<p>
-						<span className="mono">ds ui</span> écoute sur{' '}
-						<span className="mono">127.0.0.1:{port}</span>, jamais sur le
-						réseau.
-					</p>
-					<p>
-						L’arrêter : <span className="mono">ds ui stop</span>
-					</p>
-				</div>
-			)}
+			<div className="side-footer">
+				<LanguageSelect />
+				{port !== undefined && (
+					<div className="side-note">
+						<p>
+							<Trans>
+								<span className="mono">ds ui</span> listens on{' '}
+								<span className="mono">127.0.0.1:{port}</span>, never on the
+								network.
+							</Trans>
+						</p>
+						<p>
+							<Trans>
+								To stop it: <span className="mono">ds ui stop</span>
+							</Trans>
+						</p>
+					</div>
+				)}
+			</div>
 		</nav>
 	);
 }

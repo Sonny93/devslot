@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { Drawer } from '@minimalstuff/ui';
 
 import { Sidebar, type SidebarProps } from '#shell/sidebar.tsx';
@@ -16,6 +17,7 @@ export function ProjectNavigation({
 	isDrawerOpen,
 	onClose,
 }: Readonly<NavigationProps>) {
+	const { t } = useLingui();
 	if (!isNarrow) {
 		return <Sidebar {...sidebar} />;
 	}
@@ -24,7 +26,7 @@ export function ProjectNavigation({
 			isOpen={isDrawerOpen}
 			side="left"
 			size="sm"
-			title="Projets"
+			title={t`Projects`}
 			onClose={onClose}
 		>
 			<div className="drawer-projects">

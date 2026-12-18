@@ -1,6 +1,9 @@
+import { i18n } from '@lingui/core';
+import { t } from '@lingui/core/macro';
+
 import { canRun, hasOwnServices } from '#actions/availability.ts';
 import { ACTIONS, type ActionId } from '#actions/definitions.ts';
-import { UNKNOWN_TEXT } from '#format.ts';
+import { unknownText } from '#format.ts';
 import type { Instance } from '#instances/types.ts';
 import { logAvailabilityOf } from '#logs/logs.ts';
 
@@ -14,34 +17,33 @@ export type MenuEntry = {
 };
 
 function listenerLine(listener: Instance['other_listeners'][number]): string {
-	const pid = listener.pid ?? UNKNOWN_TEXT;
-	return `${pid} ${listener.comm ?? UNKNOWN_TEXT} (port ${listener.port})`;
+	const pid = listener.pid ?? unknownText();
+	const { port } = listener;
+	return `${pid} ${listener.comm ?? unknownText()} (${t`port ${port}`})`;
 }
 
 /**
- * What "Tout arrêter" (ds down) stops, in words: the app, the services of the
+ * What "Stop all" (ds down) stops, in words: the app, the services of the
  * instance, and the processes of the user in its folder that listen on its
  * ports or were started by devslot. Open sessions are never stopped.
  */
 export function stopAllDescription(instance: Instance): string {
 	const services = (instance.services ?? []).map((service) => service.name);
-	const listeners = instance.other_listeners.map(listenerLine);
-	const titles = instance.sessions.map(
-		(session) => session.title ?? session.id ?? UNKNOWN_TEXT
-	);
-	const stopped =
-		instance.app === undefined ? 'les services' : "l'app et les services";
+	const listeners = instance.other_listeners.map(listenerLine).join(', ');
+	const titles = instance.sessions
+		.map((session) => session.title ?? session.id ?? unknownText())
+		.join(', ');
 	const names = services.length > 0 ? ` (${services.join(', ')})` : '';
-	const parts = [`Arrête ${stopped}${names}.`];
-	if (listeners.length > 0) {
-		parts.push(
-			`Arrête aussi, s'ils tournent dans son dossier : ${listeners.join(', ')}.`
-		);
+	const parts = [
+		instance.app === undefined
+			? t`Stops the services${names}.`
+			: t`Stops the app and the services${names}.`,
+	];
+	if (listeners !== '') {
+		parts.push(t`Also stops, if they run in its folder: ${listeners}.`);
 	}
-	if (titles.length > 0) {
-		parts.push(
-			`Les sessions ouvertes ne sont pas arrêtées : ${titles.join(', ')}.`
-		);
+	if (titles !== '') {
+		parts.push(t`Open sessions are not stopped: ${titles}.`);
 	}
 	return parts.join(' ');
 }
@@ -53,7 +55,7 @@ function actionEntry(
 ): MenuEntry {
 	return {
 		id,
-		label: ACTIONS[id].menu,
+		label: i18n._(ACTIONS[id].menu),
 		isEnabled: isFree && canRun(instance, id),
 		description: id === 'stop-all' ? stopAllDescription(instance) : null,
 	};
@@ -86,11 +88,11 @@ export function menuEntriesOf(
 		entries.push(actionEntry(instance, 'stop-all', isFree));
 	}
 	if (logAvailabilityOf(instance) !== 'none') {
-		entries.push(plainEntry('journal', 'Voir le journal'));
+		entries.push(plainEntry('journal', t`View the log`));
 	}
-	entries.push(plainEntry('copy_path', 'Copier le chemin'));
+	entries.push(plainEntry('copy_path', t`Copy the path`));
 	if (instance.worktree === true) {
-		entries.push(plainEntry('remove', 'Supprimer le worktree…', isFree));
+		entries.push(plainEntry('remove', t`Remove the worktree…`, isFree));
 	}
 	return entries;
 }

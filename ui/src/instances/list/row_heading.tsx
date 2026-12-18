@@ -1,3 +1,5 @@
+import { Trans } from '@lingui/react/macro';
+
 import { inactiveDays, isInactive } from '#instances/instances.ts';
 import { useRowSelection } from '#instances/list/use_row_selection.ts';
 import { TicketLink } from '#instances/ticket_link.tsx';
@@ -9,6 +11,7 @@ export function RowHeading({ instance }: Readonly<{ instance: Instance }>) {
 	const { snapshot } = usePage();
 	const { isSelected, toggle } = useRowSelection(instance.name);
 	const readAt = snapshot.read_at;
+	const days = inactiveDays(instance, readAt);
 
 	return (
 		<div className="row-heading">
@@ -23,10 +26,14 @@ export function RowHeading({ instance }: Readonly<{ instance: Instance }>) {
 			>
 				{instance.name}
 			</button>
-			{instance.worktree === false && <span className="tag">principal</span>}
+			{instance.worktree === false && (
+				<span className="tag">
+					<Trans>main</Trans>
+				</span>
+			)}
 			{isInactive(instance, readAt) && (
 				<span className="tag tag-idle">
-					inactif depuis {inactiveDays(instance, readAt)} j
+					<Trans>inactive for {days} d</Trans>
 				</span>
 			)}
 			{instance.ticket && (

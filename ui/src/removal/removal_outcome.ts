@@ -1,5 +1,7 @@
 /** What the answer to a removal means. */
 
+import { t } from '@lingui/core/macro';
+
 import { type Outcome, errorTextOf } from '#actions/outcome.ts';
 import type { Answer } from '#api.ts';
 import { sortedBlockers } from '#removal/preview.ts';
@@ -33,18 +35,18 @@ function textOf(value: unknown): string {
 
 function errorMessage(name: string, error: unknown): string | null {
 	if (error === 'no_systemd') {
-		return `systemd est injoignable : rien n'a été supprimé de ${name}`;
+		return t`systemd is unreachable: nothing of ${name} was removed`;
 	}
 	return errorTextOf(error, name);
 }
 
 function removedOutcome(name: string, result: RemovalResult): RemovalOutcome {
 	const branch =
-		result.branch === 'deleted' ? 'branche supprimée' : 'branche gardée';
+		result.branch === 'deleted' ? t`branch deleted` : t`branch kept`;
 	const warnings = Array.isArray(result.warnings) ? result.warnings : [];
 	return {
 		kind: 'success',
-		message: `${name} supprimé, ${branch}`,
+		message: t`${name} removed, ${branch}`,
 		output: warnings
 			.filter((warning) => typeof warning === 'string')
 			.join('\n'),
@@ -60,7 +62,7 @@ function refusedOutcome(
 	if (result.code === 'changed') {
 		return {
 			kind: 'busy',
-			message: `${name} a changé depuis l'aperçu : rien n'a été supprimé`,
+			message: t`${name} changed since the preview: nothing was removed`,
 			output: '',
 			removal: { kind: 'changed' },
 		};
@@ -69,7 +71,7 @@ function refusedOutcome(
 	const blockers = listed.length > 0 ? listed : [{ code: result.code }];
 	return {
 		kind: 'failure',
-		message: `devslot a refusé de supprimer ${name} : rien n'a été supprimé`,
+		message: t`devslot refused to remove ${name}: nothing was removed`,
 		output: [output, ...blockers.map(blockerSentence)]
 			.filter((line) => line !== '')
 			.join('\n'),
@@ -80,8 +82,8 @@ function refusedOutcome(
 function lostOutcome(name: string): RemovalOutcome {
 	return {
 		kind: 'unknown',
-		message: `Résultat inconnu pour ${name}`,
-		hint: 'La suppression continue peut-être. Relecture en cours',
+		message: t`Unknown result for ${name}`,
+		hint: t`The removal may still be running. Reading again`,
 		output: '',
 		removal: { kind: 'unknown' },
 	};
@@ -90,7 +92,7 @@ function lostOutcome(name: string): RemovalOutcome {
 function busyOutcome(name: string): RemovalOutcome {
 	return {
 		kind: 'busy',
-		message: `Une action est déjà en cours sur ${name}`,
+		message: t`An action is already running on ${name}`,
 		output: '',
 		removal: { kind: 'busy' },
 	};
@@ -102,8 +104,7 @@ function failedOutcome(
 	{ error, result, output }: RemovalBody
 ): RemovalOutcome {
 	const known = errorMessage(name, status === 429 ? 'busy' : error);
-	const fallback =
-		textOf(result?.message) || `La suppression de ${name} a échoué`;
+	const fallback = textOf(result?.message) || t`Removing ${name} failed`;
 	return {
 		kind: 'failure',
 		message: known ?? fallback,

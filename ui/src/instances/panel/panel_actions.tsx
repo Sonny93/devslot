@@ -1,3 +1,5 @@
+import { useLingui } from '@lingui/react/macro';
+
 import { canRun } from '#actions/availability.ts';
 import { ACTIONS } from '#actions/definitions.ts';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
@@ -9,6 +11,7 @@ function AppButton({
 	instance,
 	actionId,
 }: Readonly<{ instance: Instance; actionId: 'restart' | 'stop' }>) {
+	const { i18n, t } = useLingui();
 	const { blockedBy, run } = useInstanceControls(instance.name);
 	const keepFocus = useKeepFocus();
 	const isOff = blockedBy !== null || !canRun(instance, actionId);
@@ -25,14 +28,14 @@ function AppButton({
 			data-single-line=""
 			onClick={handleClick}
 		>
-			{actionId === 'restart' ? 'Redémarrer' : ACTIONS.stop.menu}
+			{actionId === 'restart' ? t`Restart` : i18n._(ACTIONS.stop.menu)}
 		</button>
 	);
 }
 
 /**
  * The buttons stay when the state does not let them run, so the focus never
- * falls. A failed app has « Redémarrer » as its main button already.
+ * falls. A failed app has "Restart" as its main button already.
  */
 export function PanelActions({ instance }: Readonly<{ instance: Instance }>) {
 	const hasApp = instance.app !== undefined;

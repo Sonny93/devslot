@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro';
 import { toast } from '@minimalstuff/ui';
 
 import { lastLineOf, type Outcome } from '#actions/outcome.ts';
@@ -31,6 +32,6 @@ export function toastOutcome(
 	toast.error(title, {
 		...options,
 		description: lastLineOf(output) || undefined,
-		action: { label: 'Voir le détail', onClick: showDetail },
+		action: { label: t`View details`, onClick: showDetail },
 	});
 }

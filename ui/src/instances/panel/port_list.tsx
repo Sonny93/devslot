@@ -1,11 +1,15 @@
+import { t } from '@lingui/core/macro';
+
 import type { Instance } from '#instances/types.ts';
 
 type Port = Instance['ports'][number];
 
 function targetOf({ shared, service, url }: Port): string {
 	if (shared) {
-		const database = shared.database ? `, base ${shared.database}` : '';
-		return `${shared.server} partagé${database}`;
+		const { server, database } = shared;
+		return database
+			? t`${server} shared, database ${database}`
+			: t`${server} shared`;
 	}
 	return url ?? service ?? '';
 }

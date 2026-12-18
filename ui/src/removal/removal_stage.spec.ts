@@ -1,3 +1,4 @@
+import { i18n } from '@lingui/core';
 import { describe, expect, it } from 'vitest';
 
 import type { PreviewOutcome } from '#removal/preview.ts';
@@ -41,9 +42,10 @@ describe('removalStageOf', () => {
 			answer: refusalOf('changed'),
 		});
 
-		expect(stage).toMatchObject({ id: 'ready', notice: CHANGED_NOTICE });
+		const notice = i18n._(CHANGED_NOTICE);
+		expect(stage).toMatchObject({ id: 'ready', notice });
 		expect(statusOf('app', stage, null)).toBe(
-			`${CHANGED_NOTICE} Aperçu de app : la suppression est possible.`
+			`${notice} Aperçu de app : la suppression est possible.`
 		);
 	});
 

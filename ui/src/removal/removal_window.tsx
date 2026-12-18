@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react';
 import { ModalFooter } from '@minimalstuff/ui';
 
 import type { Instance } from '#instances/types.ts';
@@ -20,6 +21,8 @@ export function RemovalWindow({
 	machine,
 	close,
 }: Readonly<RemovalWindowProps>) {
+	/* The modal is drawn from a store: it subscribes to the language itself. */
+	useLingui();
 	const { name } = instance;
 	const { stage, blockedBy, confirm, readAgain } = useRemoval(name, close);
 	const status = useLateMessage(statusOf(name, stage, blockedBy));

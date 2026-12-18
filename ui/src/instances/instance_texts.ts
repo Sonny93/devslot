@@ -1,13 +1,15 @@
+import { plural, t } from '@lingui/core/macro';
+
 import {
 	directAddressOf,
 	hasOwnServices,
 	openTargetOf,
 } from '#actions/availability.ts';
 import {
-	UNKNOWN_TEXT,
 	elapsedMilliseconds,
 	formatDuration,
 	formatShortClock,
+	unknownText,
 } from '#format.ts';
 import {
 	type AppStatus,
@@ -37,13 +39,15 @@ export function statusLineOf(
 	}
 	const since = elapsedMilliseconds(instance.app?.since, readAt);
 	const duration = formatDuration(since);
-	return { kind, text: duration ? `${label} depuis ${duration}` : label };
+	return { kind, text: duration ? t`${label} for ${duration}` : label };
 }
 
 function servicesStateOf(instance: Instance): string {
 	const { services_running: isRunning } = instance;
-	if (isRunning === true) return 'services en marche';
-	return isRunning === false ? 'services arrêtés' : 'services à l’état inconnu';
+	if (isRunning === true) return t`services running`;
+	return isRunning === false
+		? t`services stopped`
+		: t`services in an unknown state`;
 }
 
 /**
@@ -69,8 +73,11 @@ function failureNoteOf(instance: Instance, readAt: string): Note | null {
 	}
 	const cause = detail.charAt(0).toUpperCase() + detail.slice(1);
 	const since = Date.parse(instance.app?.since ?? '');
-	const time = Number.isNaN(since) ? '' : ` à ${formatShortClock(since)}`;
-	return { tone: 'bad', text: `${cause}${time}.` };
+	if (Number.isNaN(since)) {
+		return { tone: 'bad', text: `${cause}.` };
+	}
+	const clock = formatShortClock(since);
+	return { tone: 'bad', text: t`${cause} at ${clock}.` };
 }
 
 function foreignNoteOf(instance: Instance, readAt: string): Note | null {
@@ -78,15 +85,15 @@ function foreignNoteOf(instance: Instance, readAt: string): Note | null {
 	if (listener === null || appStatus(instance, readAt).kind !== 'foreign') {
 		return null;
 	}
-	const holder = `${listener.comm ?? UNKNOWN_TEXT} (pid ${listener.pid ?? UNKNOWN_TEXT})`;
+	const holder = `${listener.comm ?? unknownText()} (pid ${listener.pid ?? unknownText()})`;
 	const canOpen =
 		(openTargetOf(instance) ?? directAddressOf(instance)) !== null;
-	const advice = canOpen
-		? "Ouvrir marche ; l'arrêter ou le redémarrer"
-		: "L'arrêter ou le redémarrer";
+	const { port } = listener;
 	return {
 		tone: 'warn',
-		text: `Le port ${listener.port} est tenu par ${holder}, lancé hors devslot. ${advice} se fait depuis sa session.`,
+		text: canOpen
+			? t`Port ${port} is held by ${holder}, started outside devslot. Open works; stopping or restarting it is done from its session.`
+			: t`Port ${port} is held by ${holder}, started outside devslot. Stopping or restarting it is done from its session.`,
 	};
 }
 
@@ -106,10 +113,17 @@ export function notesOf(
 
 export function sessionTextOf(sessions: Instance['sessions']): string {
 	if (sessions.length === 0) {
-		return 'aucune session';
+		return t`no session`;
 	}
 	const titles = sessions
-		.map((session) => `« ${session.title ?? session.id ?? UNKNOWN_TEXT} »`)
+		.map((session) => {
+			const title = session.title ?? session.id ?? unknownText();
+			return t`“${title}”`;
+		})
 		.join(', ');
-	return `${sessions.length > 1 ? 'sessions' : 'session'} ${titles}`;
+	const count = sessions.length;
+	return plural(count, {
+		one: `session ${titles}`,
+		other: `sessions ${titles}`,
+	});
 }

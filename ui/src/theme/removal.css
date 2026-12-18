@@ -42,13 +42,25 @@
 	line-height: 21px;
 }
 
+/* A project name moves to the next line whole, unless longer than the line. */
+.removal-project {
+	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
 .removal [data-may-break] {
 	overflow-wrap: anywhere;
 }
 
+/* One column for every label, wider than 60px when a language needs it. */
 .check-list {
+	display: grid;
+	grid-template-columns: minmax(60px, max-content) minmax(0, 1fr);
+	column-gap: 8px;
 	margin: 0;
 	padding: 0;
+	padding-inline: 12px;
 	border: 1px solid var(--ms-color-border);
 	padding-block: 3px;
 	border-radius: var(--ms-radius-control);
@@ -57,9 +69,9 @@
 
 .check-list li {
 	display: grid;
-	grid-template-columns: 60px minmax(0, 1fr);
-	gap: 8px;
-	padding: 4px 12px;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	padding-block: 4px;
 }
 
 .check-label {

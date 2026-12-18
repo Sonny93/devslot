@@ -1,5 +1,7 @@
 /** What the removal window reads in a preview. */
 
+import { t } from '@lingui/core/macro';
+
 import { errorTextOf } from '#actions/outcome.ts';
 import type { Answer } from '#api.ts';
 import type { Blocker, Kept, ReportedProcess } from '#removal/sentences.ts';
@@ -63,7 +65,7 @@ function previewError(name: string, status: number, body: PreviewBody) {
 		kind: 'error',
 		message:
 			errorTextOf(error, name) ??
-			"L'aperçu n'a pas pu être lu : devslot ne peut pas dire ce qui serait perdu",
+			t`The preview could not be read: devslot cannot tell what would be lost`,
 		output: typeof body.output === 'string' ? body.output : '',
 	} satisfies PreviewOutcome;
 }

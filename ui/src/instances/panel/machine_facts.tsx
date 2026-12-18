@@ -1,3 +1,5 @@
+import { Trans, useLingui } from '@lingui/react/macro';
+
 import { directAddressOf } from '#actions/availability.ts';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import { formatMemory } from '#format.ts';
@@ -11,9 +13,10 @@ import { usePage } from '#page/page_context.ts';
 const TRAILING_SLASH = /\/$/;
 
 function AddressValue({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
 	const address = directAddressOf(instance);
 	if (address === null) {
-		return 'aucune';
+		return t({ message: 'none', context: 'feminine' });
 	}
 	return (
 		<a
@@ -29,36 +32,52 @@ function AddressValue({ instance }: Readonly<{ instance: Instance }>) {
 }
 
 export function MachineFacts({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
 	const { snapshot } = usePage();
 	const { pendingLabel } = useInstanceControls(instance.name);
 	const status = statusLineOf(instance, snapshot.read_at, pendingLabel);
 
 	return (
 		<dl className="card card-body facts">
-			<dt>App</dt>
+			<dt>
+				<Trans>App</Trans>
+			</dt>
 			<dd>
 				<StatusPill kind={status.kind} text={status.text} />
 			</dd>
-			<dt>Mémoire</dt>
-			<dd>{formatMemory(instance.app?.memory_bytes) || 'aucune'}</dd>
-			<dt>Services</dt>
+			<dt>
+				<Trans>Memory</Trans>
+			</dt>
+			<dd>
+				{formatMemory(instance.app?.memory_bytes) ||
+					t({ message: 'none', context: 'feminine' })}
+			</dd>
+			<dt>
+				<Trans>Services</Trans>
+			</dt>
 			<dd>
 				<ServicesValue instance={instance} />
 			</dd>
-			<dt>Adresse directe</dt>
+			<dt>
+				<Trans>Direct address</Trans>
+			</dt>
 			<dd>
 				<AddressValue instance={instance} />
 			</dd>
-			<dt>Branche</dt>
+			<dt>
+				<Trans>Branch</Trans>
+			</dt>
 			<dd className="mono" data-may-break="branch">
-				{instance.branch ?? 'inconnue'}
+				{instance.branch ?? t({ message: 'unknown', context: 'feminine' })}
 			</dd>
-			<dt>Chemin</dt>
+			<dt>
+				<Trans>Path</Trans>
+			</dt>
 			<dd>
 				<span className="mono" data-may-break="path">
 					{instance.path}
 				</span>{' '}
-				<CopyTextButton text={instance.path} subject="le chemin" />
+				<CopyTextButton text={instance.path} subject={t`the path`} />
 			</dd>
 		</dl>
 	);

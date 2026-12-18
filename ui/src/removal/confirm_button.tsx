@@ -1,3 +1,5 @@
+import { useLingui } from '@lingui/react/macro';
+
 type ConfirmButtonProps = {
 	name: string;
 	isRemoving: boolean;
@@ -13,9 +15,8 @@ export function ConfirmButton({
 	noteId,
 	onConfirm,
 }: Readonly<ConfirmButtonProps>) {
-	const label = isRemoving
-		? `Suppression de ${name} en cours`
-		: `Supprimer ${name}`;
+	const { t } = useLingui();
+	const label = isRemoving ? t`Removing ${name}` : t`Remove ${name}`;
 
 	return (
 		<button
@@ -26,7 +27,7 @@ export function ConfirmButton({
 			aria-label={label}
 			onClick={onConfirm}
 		>
-			{isRemoving ? 'Suppression…' : 'Supprimer'}
+			{isRemoving ? t`Removing…` : t`Remove`}
 		</button>
 	);
 }

@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import { Alert, Button } from '@minimalstuff/ui';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
@@ -48,7 +49,7 @@ export function NotAnsweringBanner({
 					{output && <pre className="banner-output">{output}</pre>}
 				</div>
 				<Button variant="solid" color="primary" onClick={onRetry}>
-					Réessayer
+					<Trans>Try again</Trans>
 				</Button>
 			</div>
 		</Alert>

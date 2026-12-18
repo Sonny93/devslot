@@ -9,6 +9,7 @@ import {
 	keptNoteOf,
 	matchesFilter,
 	matchesSearch,
+	projectLabel,
 	servicesOf,
 	visibleInstances,
 } from '#instances/instances.ts';
@@ -125,11 +126,9 @@ describe('filters and search', () => {
 			worktree({ project: 'zed' }),
 			worktree(),
 		];
-		expect(groupByProject(instances).map((group) => group.name)).toEqual([
-			'(sans projet)',
-			'app',
-			'zed',
-		]);
+		const names = groupByProject(instances).map((group) => group.name);
+
+		expect(names.map(projectLabel)).toEqual(['(sans projet)', 'app', 'zed']);
 	});
 });
 

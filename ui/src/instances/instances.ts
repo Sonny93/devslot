@@ -1,28 +1,32 @@
+import { type MessageDescriptor, i18n } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
+
 import {
-	UNKNOWN_TEXT,
 	elapsedMilliseconds,
 	foldText,
 	formatDuration,
+	unknownText,
 } from '#format.ts';
 import type { App, Instance, KeptWorktree, Listing } from '#instances/types.ts';
 
 const INACTIVITY_THRESHOLD_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['running', 'starting', 'stopping'];
-const NO_PROJECT_NAME = '(sans projet)';
-const FAILURE_TEXTS: Record<string, string> = {
-	'exit-code': 'code de sortie',
-	signal: 'tué par un signal',
-	'oom-kill': 'mémoire épuisée',
-	timeout: 'délai dépassé',
-	'core-dump': 'plantage (core dump)',
-	other: 'autre cause',
+/** The group of the instances without a project: a key, shown translated. */
+const NO_PROJECT_KEY = '(no project)';
+const FAILURE_TEXTS: Record<string, MessageDescriptor> = {
+	'exit-code': msg`exit code`,
+	signal: msg`killed by a signal`,
+	'oom-kill': msg`out of memory`,
+	timeout: msg`timed out`,
+	'core-dump': msg`crash (core dump)`,
+	other: msg`other cause`,
 };
 
 export const FILTERS = [
-	{ id: 'all', label: 'Tous' },
-	{ id: 'running', label: 'En marche' },
-	{ id: 'inactive', label: 'Inactifs' },
+	{ id: 'all', label: msg`All` },
+	{ id: 'running', label: msg`Running` },
+	{ id: 'inactive', label: msg`Inactive` },
 ] as const;
 
 export type FilterId = (typeof FILTERS)[number]['id'];
@@ -53,7 +57,11 @@ export function instancesOf(listing: Listing | undefined): Instance[] {
 }
 
 export function projectOf(instance: Instance): string {
-	return instance.project ?? NO_PROJECT_NAME;
+	return instance.project ?? NO_PROJECT_KEY;
+}
+
+export function projectLabel(project: string): string {
+	return project === NO_PROJECT_KEY ? t`(no project)` : project;
 }
 
 export function foreignListener(instance: Instance) {
@@ -113,7 +121,7 @@ export function matchesSearch(instance: Instance, query: string): boolean {
 		return true;
 	}
 	const haystack = [
-		projectOf(instance),
+		projectLabel(projectOf(instance)),
 		instance.name,
 		instance.branch,
 		instance.description,
@@ -163,29 +171,33 @@ export function filterCounts(
 function failureText(app: App): string {
 	const reason = FAILURE_TEXTS[app.failure ?? ''];
 	if (reason === undefined) {
-		return `cause ${UNKNOWN_TEXT}`;
+		return t`unknown cause`;
 	}
 	return app.failure === 'exit-code' && app.exit_status != null
-		? `${reason} ${app.exit_status}`
-		: reason;
+		? `${i18n._(reason)} ${app.exit_status}`
+		: i18n._(reason);
 }
 
 function knownStatus(app: App, readAtText: string): AppStatus {
 	const duration = formatDuration(elapsedMilliseconds(app.since, readAtText));
-	const since = duration === '' ? '' : `depuis ${duration}`;
+	const since = duration === '' ? '' : t`for ${duration}`;
 	switch (app.state) {
 		case 'running':
-			return { kind: 'running', label: 'En marche', detail: since };
+			return { kind: 'running', label: t`Running`, detail: since };
 		case 'starting':
-			return { kind: 'starting', label: 'Démarrage', detail: since };
+			return { kind: 'starting', label: t`Starting`, detail: since };
 		case 'stopping':
-			return { kind: 'stopping', label: 'Arrêt', detail: since };
+			return { kind: 'stopping', label: t`Stopping`, detail: since };
 		case 'stopped':
-			return { kind: 'stopped', label: 'Arrêtée', detail: since };
+			return {
+				kind: 'stopped',
+				label: t({ message: 'Stopped', context: 'app' }),
+				detail: since,
+			};
 		case 'failed':
-			return { kind: 'failed', label: 'Échec', detail: failureText(app) };
+			return { kind: 'failed', label: t`Failed`, detail: failureText(app) };
 		default:
-			return { kind: 'unknown', label: UNKNOWN_TEXT, detail: '' };
+			return { kind: 'unknown', label: unknownText(), detail: '' };
 	}
 }
 
@@ -199,12 +211,12 @@ export function appStatus(
 	}
 	const { app } = instance;
 	if (app === undefined) {
-		return { kind: 'none', label: "Pas d'app", detail: '' };
+		return { kind: 'none', label: t`No app`, detail: '' };
 	}
 	if (app === null) {
 		return {
 			kind: 'unknown',
-			label: "État inconnu (systemd n'a pas répondu)",
+			label: t`Unknown state (systemd did not answer)`,
 			detail: '',
 		};
 	}
@@ -212,8 +224,8 @@ export function appStatus(
 	if (app.state !== 'running' && listener !== null) {
 		return {
 			kind: 'foreign',
-			label: 'Hors devslot',
-			detail: `${listener.comm ?? UNKNOWN_TEXT} (pid ${listener.pid ?? UNKNOWN_TEXT})`,
+			label: t`Outside devslot`,
+			detail: `${listener.comm ?? unknownText()} (pid ${listener.pid ?? unknownText()})`,
 		};
 	}
 	return knownStatus(app, readAtText);
@@ -229,7 +241,11 @@ export function keptNoteOf(
 	keptWorktrees: readonly KeptWorktree[] | undefined
 ): string | null {
 	const entry = keptWorktrees?.find((kept) => kept.instance === instance.name);
-	return entry ? `Gardé par devslot le ${entry.date} : ${entry.reason}` : null;
+	if (!entry) {
+		return null;
+	}
+	const { date, reason } = entry;
+	return t`Kept by devslot on ${date}: ${reason}`;
 }
 
 export function servicesOf(instance: Instance) {

@@ -1,10 +1,10 @@
 /** The services an instance runs for itself, off the shared servers. */
 
-import { UNKNOWN_TEXT, safeLink } from '#format.ts';
+import { t } from '@lingui/core/macro';
+
+import { safeLink } from '#format.ts';
 import { instancesOf } from '#instances/instances.ts';
 import type { Instance, Listing, Service } from '#instances/types.ts';
-
-const BUILT_IMAGE_TEXT = 'image construite par le projet';
 
 type OwnService = { name: string; facts: string; openUrl: string | null };
 
@@ -18,12 +18,14 @@ export type OwnServicesView = {
 
 function imageTextOf({ image, build }: Service): string {
 	if (typeof image === 'string') return image;
-	return build === true ? BUILT_IMAGE_TEXT : `image ${UNKNOWN_TEXT}`;
+	return build === true ? t`image built by the project` : t`unknown image`;
 }
 
 function stateTextOf({ running }: Service): string {
-	if (running === true) return 'en marche';
-	return running === false ? 'arrêté' : 'état inconnu';
+	if (running === true) return t`running`;
+	return running === false
+		? t({ message: 'stopped', context: 'service' })
+		: t`unknown state`;
 }
 
 function serviceOf({ ports }: Instance, service: Service): OwnService {
@@ -34,7 +36,7 @@ function serviceOf({ ports }: Instance, service: Service): OwnService {
 	const facts = [
 		imageTextOf(service),
 		stateTextOf(service),
-		...published.map(({ port }) => `port ${port}`),
+		...published.map(({ port }) => t`port ${port}`),
 	];
 	const links = published.map(({ url }) => safeLink(url, 'local'));
 	return {

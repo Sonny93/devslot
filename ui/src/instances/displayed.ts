@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+
 import {
 	type Selection,
 	instancesOf,
@@ -40,10 +42,10 @@ export function emptyListText(
 	{ filterId, query }: Readonly<Selection>
 ): string {
 	if (instanceCount === 0) {
-		return 'Aucune instance sur cette machine.';
+		return t`No instance on this machine.`;
 	}
 	if (filterId === 'inactive' && query === '') {
-		return 'Aucun worktree inactif : rien à nettoyer ici.';
+		return t`No inactive worktree: nothing to clean up here.`;
 	}
-	return 'Aucun worktree ne correspond.';
+	return t`No worktree matches.`;
 }

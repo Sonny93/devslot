@@ -20,16 +20,22 @@
 		"format:check": "oxfmt --check",
 		"typecheck": "tsc -p ui/tsconfig.app.json && tsc -p ui/tsconfig.node.json",
 		"knip": "knip",
-		"checks": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm test && pnpm build",
+		"i18n:check": "lingui check sync --clean && lingui check missing",
+		"checks": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm i18n:check && pnpm test && pnpm build",
 		"release": "release-it"
 	},
 	"dependencies": {
+		"@lingui/core": "^6.13.0",
+		"@lingui/react": "^6.13.0",
 		"@minimalstuff/ui": "^6.0.0",
 		"@tanstack/react-query": "^5.108.7",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1"
 	},
 	"devDependencies": {
+		"@lingui/cli": "^6.13.0",
+		"@lingui/format-po": "^6.13.0",
+		"@lingui/vite-plugin": "^6.13.0",
 		"@minimalstuff/tooling": "^0.13.0",
 		"@release-it/keep-a-changelog": "^8.0.1",
 		"@types/node": "^26.6.12",

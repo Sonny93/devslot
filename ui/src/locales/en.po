@@ -1,0 +1,1137 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-18 22:34+0100\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#: ui/src/instances/instance_texts.ts
+msgid "“{title}”"
+msgstr "“{title}”"
+
+#: ui/src/instances/instances.ts
+msgid "(no project)"
+msgstr "(no project)"
+
+#. placeholder {0}: names.length
+#: ui/src/removal/check_rows.ts
+msgid "{0, plural, one {{databases} on the shared server {server}: removed with it} other {{databases} on the shared server {server}: removed with it}}"
+msgstr "{0, plural, one {{databases} on the shared server {server}: removed with it} other {{databases} on the shared server {server}: removed with it}}"
+
+#. placeholder {0}: running.length
+#: ui/src/shell/summary.ts
+msgid "{0, plural, one {# app running} other {# apps running}}"
+msgstr "{0, plural, one {# app running} other {# apps running}}"
+
+#. placeholder {0}: served.length
+#. placeholder {0}: users.length
+#: ui/src/services/shared_servers.ts
+#: ui/src/shell/summary.ts
+msgid "{0, plural, one {# instance} other {# instances}}"
+msgstr "{0, plural, one {# instance} other {# instances}}"
+
+#. placeholder {0}: ports.length
+#: ui/src/instances/list/row_aside.tsx
+msgid "{0, plural, one {# port} other {# ports}}"
+msgstr "{0, plural, one {# port} other {# ports}}"
+
+#. placeholder {0}: servers.length
+#: ui/src/shell/summary.ts
+msgid "{0, plural, one {# shared server} other {# shared servers}}"
+msgstr "{0, plural, one {# shared server} other {# shared servers}}"
+
+#. placeholder {0}: instances.length
+#. placeholder {0}: scoped.length
+#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/summary.ts
+msgid "{0, plural, one {# worktree} other {# worktrees}}"
+msgstr "{0, plural, one {# worktree} other {# worktrees}}"
+
+#: ui/src/instances/ticket_link.tsx
+msgid "{action} the ticket of {name} on {domain}"
+msgstr "{action} the ticket of {name} on {domain}"
+
+#: ui/src/instances/instance_texts.ts
+msgid "{cause} at {clock}."
+msgstr "{cause} at {clock}."
+
+#: ui/src/removal/sentences.ts
+msgid "{count, plural, one {# commit found nowhere else: it would be lost.} other {# commits found nowhere else: they would be lost.}}"
+msgstr "{count, plural, one {# commit found nowhere else: it would be lost.} other {# commits found nowhere else: they would be lost.}}"
+
+#: ui/src/page/use_count_announcement.ts
+msgid "{count, plural, one {# instance shown} other {# instances shown}}"
+msgstr "{count, plural, one {# instance shown} other {# instances shown}}"
+
+#: ui/src/removal/sentences.ts
+msgid "{count, plural, one {# uncommitted change.} other {# uncommitted changes.}}"
+msgstr "{count, plural, one {# uncommitted change.} other {# uncommitted changes.}}"
+
+#: ui/src/instances/instance_texts.ts
+msgid "{count, plural, one {session {titles}} other {sessions {titles}}}"
+msgstr "{count, plural, one {session {titles}} other {sessions {titles}}}"
+
+#: ui/src/format.ts
+msgid "{days} d"
+msgstr "{days} d"
+
+#: ui/src/format.ts
+msgid "{gigabytes} GB"
+msgstr "{gigabytes} GB"
+
+#: ui/src/format.ts
+msgid "{hours} h"
+msgstr "{hours} h"
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "{idle} ago"
+msgstr "{idle} ago"
+
+#: ui/src/instances/instance_texts.ts
+msgid "{label} for {duration}"
+msgstr "{label} for {duration}"
+
+#: ui/src/format.ts
+msgid "{megabytes} MB"
+msgstr "{megabytes} MB"
+
+#: ui/src/format.ts
+msgid "{minutes} min"
+msgstr "{minutes} min"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "{name} changed since the preview: nothing was removed"
+msgstr "{name} changed since the preview: nothing was removed"
+
+#: ui/src/removal/check_rows.ts
+msgid "{name} is kept (not merged, or a name that differs from the folder)"
+msgstr "{name} is kept (not merged, or a name that differs from the folder)"
+
+#: ui/src/removal/check_rows.ts
+msgid "{name} is merged: removed too"
+msgstr "{name} is merged: removed too"
+
+#: ui/src/actions/outcome.ts
+#: ui/src/logs/logs.ts
+msgid "{name} no longer exists"
+msgstr "{name} no longer exists"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "{name} removed, {branch}"
+msgstr "{name} removed, {branch}"
+
+#: ui/src/actions/outcome.ts
+msgid "{name} running"
+msgstr "{name} running"
+
+#: ui/src/instances/panel/services_value.tsx
+msgid "{name} shared (port {port})"
+msgstr "{name} shared (port {port})"
+
+#: ui/src/actions/outcome.ts
+msgid "{name} stopped, services included"
+msgstr "{name} stopped, services included"
+
+#: ui/src/services/shared_servers.ts
+msgid "{running, plural, one {# app running} other {# apps running}}"
+msgstr "{running, plural, one {# app running} other {# apps running}}"
+
+#: ui/src/shell/sidebar.tsx
+msgid "{running} running"
+msgstr "{running} running"
+
+#: ui/src/shell/sidebar.tsx
+msgid "{runningServers} running"
+msgstr "{runningServers} running"
+
+#: ui/src/instances/panel/port_list.tsx
+msgid "{server} shared"
+msgstr "{server} shared"
+
+#: ui/src/instances/panel/port_list.tsx
+msgid "{server} shared, database {database}"
+msgstr "{server} shared, database {database}"
+
+#: ui/src/shell/summary.ts
+msgid "{serverCount} for {servedCount}"
+msgstr "{serverCount} for {servedCount}"
+
+#: ui/src/instances/list/instance_list.tsx
+msgid "{total, plural, one {# worktree} other {# worktrees}}"
+msgstr "{total, plural, one {# worktree} other {# worktrees}}"
+
+#: ui/src/shell/sidebar.tsx
+msgid "{total, plural, one {worktree} other {worktrees}}"
+msgstr "{total, plural, one {worktree} other {worktrees}}"
+
+#: ui/src/shell/sidebar.tsx
+msgid "<0>ds ui</0> listens on <1>127.0.0.1:{port}</1>, never on the network."
+msgstr "<0>ds ui</0> listens on <1>127.0.0.1:{port}</1>, never on the network."
+
+#: ui/src/removal/sentences.ts
+msgid "A Claude Code session uses it: {session}."
+msgstr "A Claude Code session uses it: {session}."
+
+#: ui/src/removal/sentences.ts
+msgid "A process runs in it: {running}."
+msgstr "A process runs in it: {running}."
+
+#: ui/src/removal/sentences.ts
+msgid "a process was running in it"
+msgstr "a process was running in it"
+
+#: ui/src/removal/sentences.ts
+msgid "a session was using it"
+msgstr "a session was using it"
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "Activity"
+msgstr "Activity"
+
+#: ui/src/instances/instances.ts
+msgid "All"
+msgstr "All"
+
+#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/summary.ts
+msgid "All projects"
+msgstr "All projects"
+
+#: ui/src/actions/menu_entries.ts
+msgid "Also stops, if they run in its folder: {listeners}."
+msgstr "Also stops, if they run in its folder: {listeners}."
+
+#: ui/src/actions/outcome.ts
+#: ui/src/removal/removal_outcome.ts
+msgid "An action is already running on {name}"
+msgstr "An action is already running on {name}"
+
+#: ui/src/removal/removal_stage.ts
+msgid "An action is already running on this instance: wait for it to end."
+msgstr "An action is already running on this instance: wait for it to end."
+
+#: ui/src/services/own_services_card.tsx
+msgid "An image devslot does not share, or an instance started with <0>--isolated</0>: they follow the instance and go away with its worktree."
+msgstr "An image devslot does not share, or an instance started with <0>--isolated</0>: they follow the instance and go away with its worktree."
+
+#: ui/src/removal/check_rows.ts
+msgid "and"
+msgstr "and"
+
+#: ui/src/removal/sentences.ts
+msgid "Another creation or removal of this worktree is running."
+msgstr "Another creation or removal of this worktree is running."
+
+#: ui/src/removal/sentences.ts
+msgid "another removal was running"
+msgstr "another removal was running"
+
+#: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/services/server_users.tsx
+msgid "App"
+msgstr "App"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "App log"
+msgstr "App log"
+
+#: ui/src/actions/outcome.ts
+msgid "App of {name} restarted"
+msgstr "App of {name} restarted"
+
+#: ui/src/actions/outcome.ts
+msgid "App of {name} stopped"
+msgstr "App of {name} stopped"
+
+#: ui/src/instances/panel/last_action_section.tsx
+msgid "at {clock}"
+msgstr "at {clock}"
+
+#: ui/src/removal/check_rows.ts
+#: ui/src/removal/removal_body.tsx
+msgid "Blocks"
+msgstr "Blocks"
+
+#: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/removal/check_rows.ts
+msgid "Branch"
+msgstr "Branch"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Branch <0>{branch}</0>, project {project} on {machine}"
+msgstr "Branch <0>{branch}</0>, project {project} on {machine}"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "branch deleted"
+msgstr "branch deleted"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "branch kept"
+msgstr "branch kept"
+
+#: ui/src/shell/language_select.tsx
+msgid "Browser language"
+msgstr "Browser language"
+
+#: ui/src/removal/removal_buttons.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: ui/src/removal/removal_buttons.tsx
+msgid "Close"
+msgstr "Close"
+
+#: ui/src/shell/instance_panel.tsx
+msgid "Close the panel"
+msgstr "Close the panel"
+
+#: ui/src/services/shared_servers.ts
+msgid "common"
+msgstr "common"
+
+#: ui/src/services/shared_servers.ts
+msgid "Container not found"
+msgstr "Container not found"
+
+#: ui/src/instances/panel/copy_text_button.tsx
+msgid "Copied"
+msgstr "Copied"
+
+#: ui/src/instances/panel/copy_text_button.tsx
+msgid "Copy"
+msgstr "Copy"
+
+#: ui/src/actions/menu_entries.ts
+msgid "Copy the path"
+msgstr "Copy the path"
+
+#: ui/src/actions/copy_path.ts
+msgid "Could not copy"
+msgstr "Could not copy"
+
+#: ui/src/instances/instances.ts
+msgid "crash (core dump)"
+msgstr "crash (core dump)"
+
+#: ui/src/removal/check_rows.ts
+#: ui/src/services/shared_servers.ts
+msgid "Database"
+msgstr "Database"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "detached"
+msgstr "detached"
+
+#: ui/src/removal/check_rows.ts
+msgid "Detached HEAD: no branch"
+msgstr "Detached HEAD: no branch"
+
+#: ui/src/removal/sentences.ts
+msgid "devslot could not check everything: nothing proves that this worktree holds no work to lose."
+msgstr "devslot could not check everything: nothing proves that this worktree holds no work to lose."
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "devslot does not have its log: the app runs outside devslot."
+msgstr "devslot does not have its log: the app runs outside devslot."
+
+#: ui/src/instances/panel/remove_section.tsx
+msgid "devslot first shows what would be lost. The interface never forces."
+msgstr "devslot first shows what would be lost. The interface never forces."
+
+#: ui/src/removal/sentences.ts
+msgid "devslot had not been able to check everything"
+msgstr "devslot had not been able to check everything"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "devslot refused to remove {name}: nothing was removed"
+msgstr "devslot refused to remove {name}: nothing was removed"
+
+#: ui/src/actions/outcome.ts
+#: ui/src/logs/logs.ts
+msgid "devslot was updated: ds ui stop && ds ui start"
+msgstr "devslot was updated: ds ui stop && ds ui start"
+
+#: ui/src/state/reading.ts
+msgid "devslot was updated: ds ui stop && ds ui start."
+msgstr "devslot was updated: ds ui stop && ds ui start."
+
+#: ui/src/removal/refusal_box.tsx
+#: ui/src/removal/removal_stage.ts
+msgid "devslot would refuse this removal"
+msgstr "devslot would refuse this removal"
+
+#: ui/src/instances/panel/machine_facts.tsx
+msgid "Direct address"
+msgstr "Direct address"
+
+#: ui/src/services/services_page.tsx
+msgid "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
+msgstr "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
+
+#: ui/src/state/reading.ts
+msgid "ds ls failed."
+msgstr "ds ls failed."
+
+#: ui/src/services/shared_servers.ts
+msgid "Each instance has its database and its role. The database goes with the worktree."
+msgstr "Each instance has its database and its role. The database goes with the worktree."
+
+#: ui/src/instances/instances.ts
+msgid "exit code"
+msgstr "exit code"
+
+#: ui/src/instances/instances.ts
+msgid "Failed"
+msgstr "Failed"
+
+#: ui/src/instances/list/filter_bar.tsx
+msgid "Filter the instances"
+msgstr "Filter the instances"
+
+#: ui/src/removal/refusal_box.tsx
+msgid "Fix the cause in the worktree, then come back."
+msgstr "Fix the cause in the worktree, then come back."
+
+#: ui/src/instances/instances.ts
+msgid "for {duration}"
+msgstr "for {duration}"
+
+#: ui/src/services/shared_servers.ts
+msgid "From another machine, the address answers when the tunnel of an instance that uses it is open."
+msgstr "From another machine, the address answers when the tunnel of an instance that uses it is open."
+
+#: ui/src/removal/sentences.ts
+msgid "git could not examine the worktree."
+msgstr "git could not examine the worktree."
+
+#: ui/src/removal/sentences.ts
+msgid "git had not been able to examine it"
+msgstr "git had not been able to examine it"
+
+#: ui/src/removal/check_rows.ts
+msgid "Ignored files (.env, local databases) go with the folder, as does the data of the instance."
+msgstr "Ignored files (.env, local databases) go with the folder, as does the data of the instance."
+
+#: ui/src/services/own_services.ts
+msgid "image built by the project"
+msgstr "image built by the project"
+
+#: ui/src/instances/instances.ts
+msgid "Inactive"
+msgstr "Inactive"
+
+#: ui/src/instances/list/row_heading.tsx
+msgid "inactive for {days} d"
+msgstr "inactive for {days} d"
+
+#: ui/src/services/server_users.tsx
+msgid "Instance"
+msgstr "Instance"
+
+#: ui/src/services/server_users.tsx
+msgid "Instances that use {name}"
+msgstr "Instances that use {name}"
+
+#: ui/src/services/shared_servers.ts
+msgid "interface"
+msgstr "interface"
+
+#: ui/src/removal/sentences.ts
+msgid "it had changed during the removal"
+msgstr "it had changed during the removal"
+
+#: ui/src/removal/sentences.ts
+msgid "it had commits found nowhere else"
+msgstr "it had commits found nowhere else"
+
+#: ui/src/removal/sentences.ts
+msgid "it had uncommitted changes"
+msgstr "it had uncommitted changes"
+
+#: ui/src/removal/sentences.ts
+msgid "it held unsaved work"
+msgstr "it held unsaved work"
+
+#: ui/src/removal/sentences.ts
+msgid "it is the main checkout"
+msgstr "it is the main checkout"
+
+#: ui/src/removal/sentences.ts
+msgid "it was locked"
+msgstr "it was locked"
+
+#: ui/src/removal/sentences.ts
+msgid "its app had not stopped"
+msgstr "its app had not stopped"
+
+#: ui/src/removal/check_rows.ts
+msgid "Kept"
+msgstr "Kept"
+
+#: ui/src/instances/instances.ts
+msgid "Kept by devslot on {date}: {reason}"
+msgstr "Kept by devslot on {date}: {reason}"
+
+#: ui/src/removal/sentences.ts
+msgid "Kept by devslot on {date}: {reason}."
+msgstr "Kept by devslot on {date}: {reason}."
+
+#: ui/src/instances/instances.ts
+msgid "killed by a signal"
+msgstr "killed by a signal"
+
+#: ui/src/shell/language_select.tsx
+msgid "Language"
+msgstr "Language"
+
+#: ui/src/instances/panel/last_action_section.tsx
+msgid "Last action"
+msgstr "Last action"
+
+#: ui/src/state/reading.ts
+msgid "Last successful read at {lastReadClock}."
+msgstr "Last successful read at {lastReadClock}."
+
+#: ui/src/removal/check_rows.ts
+msgid "Left running"
+msgstr "Left running"
+
+#: ui/src/format.ts
+msgid "less than a minute"
+msgstr "less than a minute"
+
+#: ui/src/instances/panel/journal_lines.tsx
+msgid "Log of {name}"
+msgstr "Log of {name}"
+
+#: ui/src/instances/panel/use_journal.ts
+msgid "Log read"
+msgstr "Log read"
+
+#: ui/src/instances/panel/use_journal.ts
+msgid "Log read again"
+msgstr "Log read again"
+
+#: ui/src/services/shared_servers.ts
+msgid "Mailbox"
+msgstr "Mailbox"
+
+#: ui/src/instances/list/row_heading.tsx
+msgid "main"
+msgstr "main"
+
+#: ui/src/shell/instance_panel.tsx
+msgid "Main checkout of {project}"
+msgstr "Main checkout of {project}"
+
+#: ui/src/instances/panel/remove_section.tsx
+msgid "Main checkout of {project}: it cannot be removed from here."
+msgstr "Main checkout of {project}: it cannot be removed from here."
+
+#: ui/src/instances/panel/machine_facts.tsx
+msgid "Memory"
+msgstr "Memory"
+
+#: ui/src/shell/header.tsx
+msgid "No answer since {since}"
+msgstr "No answer since {since}"
+
+#: ui/src/instances/instances.ts
+msgid "No app"
+msgstr "No app"
+
+#: ui/src/removal/check_rows.ts
+msgid "No Claude Code session inside"
+msgstr "No Claude Code session inside"
+
+#: ui/src/removal/check_rows.ts
+msgid "No commit found nowhere else"
+msgstr "No commit found nowhere else"
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "No description noted."
+msgstr "No description noted."
+
+#: ui/src/instances/displayed.ts
+msgid "No inactive worktree: nothing to clean up here."
+msgstr "No inactive worktree: nothing to clean up here."
+
+#: ui/src/instances/displayed.ts
+msgid "No instance on this machine."
+msgstr "No instance on this machine."
+
+#: ui/src/services/server_users.tsx
+msgid "No instance uses it."
+msgstr "No instance uses it."
+
+#: ui/src/removal/check_rows.ts
+msgid "No other program inside"
+msgstr "No other program inside"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "No output kept for this app."
+msgstr "No output kept for this app."
+
+#: ui/src/instances/panel/last_action_section.tsx
+msgid "No output."
+msgstr "No output."
+
+#: ui/src/removal/check_rows.ts
+msgid "No process inside"
+msgstr "No process inside"
+
+#: ui/src/shell/sidebar.tsx
+msgid "No project matches."
+msgstr "No project matches."
+
+#: ui/src/services/own_services_card.tsx
+msgid "No service of its own read."
+msgstr "No service of its own read."
+
+#: ui/src/instances/instance_texts.ts
+msgid "no session"
+msgstr "no session"
+
+#: ui/src/services/services_page.tsx
+msgid "No shared server for now."
+msgstr "No shared server for now."
+
+#: ui/src/removal/check_rows.ts
+msgid "No uncommitted change"
+msgstr "No uncommitted change"
+
+#: ui/src/instances/displayed.ts
+msgid "No worktree matches."
+msgstr "No worktree matches."
+
+#: ui/src/instances/panel/machine_facts.tsx
+msgctxt "feminine"
+msgid "none"
+msgstr "none"
+
+#: ui/src/instances/panel/services_value.tsx
+#: ui/src/instances/panel/work_section.tsx
+msgctxt "masculine"
+msgid "none"
+msgstr "none"
+
+#: ui/src/shell/summary.ts
+msgid "Nothing read yet."
+msgstr "Nothing read yet."
+
+#: ui/src/removal/check_rows.ts
+msgid "Nothing to lose, as far as devslot knows."
+msgstr "Nothing to lose, as far as devslot knows."
+
+#: ui/src/removal/check_rows.ts
+msgid "OK"
+msgstr "OK"
+
+#: ui/src/instances/panel/panel_content.tsx
+msgid "On <0>{machine}</0>"
+msgstr "On <0>{machine}</0>"
+
+#: ui/src/services/shared_servers.ts
+msgid "One mailbox for all the instances: the mails of each app end up together."
+msgstr "One mailbox for all the instances: the mails of each app end up together."
+
+#: ui/src/services/services_page.tsx
+msgid "One server per image, one database per instance"
+msgstr "One server per image, one database per instance"
+
+#: ui/src/actions/availability.ts
+#: ui/src/instances/open_link.tsx
+#: ui/src/instances/panel/work_section.tsx
+#: ui/src/instances/ticket_link.tsx
+msgid "Open"
+msgstr "Open"
+
+#: ui/src/instances/open_link.tsx
+#: ui/src/services/open_link.tsx
+msgid "Open {name}"
+msgstr "Open {name}"
+
+#: ui/src/services/open_link.tsx
+msgid "Open {name} (new tab)"
+msgstr "Open {name} (new tab)"
+
+#: ui/src/actions/menu_entries.ts
+msgid "Open sessions are not stopped: {titles}."
+msgstr "Open sessions are not stopped: {titles}."
+
+#: ui/src/actions/instance_menu.tsx
+msgid "Other actions for {name}"
+msgstr "Other actions for {name}"
+
+#: ui/src/instances/instances.ts
+msgid "other cause"
+msgstr "other cause"
+
+#: ui/src/removal/sentences.ts
+msgid "other reason ({code})"
+msgstr "other reason ({code})"
+
+#: ui/src/removal/sentences.ts
+msgid "other reason ({code})."
+msgstr "other reason ({code})."
+
+#: ui/src/instances/instances.ts
+msgid "out of memory"
+msgstr "out of memory"
+
+#: ui/src/removal/removal_output.tsx
+msgid "Output of the command"
+msgstr "Output of the command"
+
+#: ui/src/instances/panel/last_action_section.tsx
+msgid "Output of the last action"
+msgstr "Output of the last action"
+
+#: ui/src/instances/instances.ts
+msgid "Outside devslot"
+msgstr "Outside devslot"
+
+#: ui/src/shell/summary.ts
+msgid "overview"
+msgstr "overview"
+
+#: ui/src/instances/panel/machine_facts.tsx
+msgid "Path"
+msgstr "Path"
+
+#: ui/src/actions/copy_path.ts
+msgid "Path copied"
+msgstr "Path copied"
+
+#: ui/src/services/shared_servers.ts
+msgctxt "label"
+msgid "port"
+msgstr "port"
+
+#: ui/src/actions/menu_entries.ts
+#: ui/src/services/own_services.ts
+msgid "port {port}"
+msgstr "port {port}"
+
+#: ui/src/instances/instance_texts.ts
+msgid "Port {port} is held by {holder}, started outside devslot. Open works; stopping or restarting it is done from its session."
+msgstr "Port {port} is held by {holder}, started outside devslot. Open works; stopping or restarting it is done from its session."
+
+#: ui/src/instances/instance_texts.ts
+msgid "Port {port} is held by {holder}, started outside devslot. Stopping or restarting it is done from its session."
+msgstr "Port {port} is held by {holder}, started outside devslot. Stopping or restarting it is done from its session."
+
+#: ui/src/removal/removal_stage.ts
+msgid "Preview of {name}: {verdict}."
+msgstr "Preview of {name}: {verdict}."
+
+#: ui/src/shell/summary.ts
+msgid "project"
+msgstr "project"
+
+#: ui/src/shell/header.tsx
+msgid "Project, worktree, branch"
+msgstr "Project, worktree, branch"
+
+#: ui/src/shell/header.tsx
+msgid "Project, worktree, branch: search"
+msgstr "Project, worktree, branch: search"
+
+#: ui/src/shell/header.tsx
+#: ui/src/shell/project_navigation.tsx
+#: ui/src/shell/sidebar.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: ui/src/shell/sidebar.tsx
+msgid "Projects and pages"
+msgstr "Projects and pages"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "Read again"
+msgstr "Read again"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "Read at {readClock}."
+msgstr "Read at {readClock}."
+
+#: ui/src/removal/removal_buttons.tsx
+msgid "Read the preview again"
+msgstr "Read the preview again"
+
+#: ui/src/actions/outcome.ts
+msgid "Reading again"
+msgstr "Reading again"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "Reading the log…"
+msgstr "Reading the log…"
+
+#: ui/src/removal/removal_stage.ts
+msgid "Reading the preview of {name}"
+msgstr "Reading the preview of {name}"
+
+#: ui/src/removal/removal_body.tsx
+msgid "Reading the preview… It can take more than a minute if git is slow."
+msgstr "Reading the preview… It can take more than a minute if git is slow."
+
+#: ui/src/shell/header.tsx
+msgid "Reading…"
+msgstr "Reading…"
+
+#: ui/src/shell/header.tsx
+msgid "Refresh"
+msgstr "Refresh"
+
+#: ui/src/removal/confirm_button.tsx
+msgid "Remove"
+msgstr "Remove"
+
+#: ui/src/removal/confirm_button.tsx
+msgid "Remove {name}"
+msgstr "Remove {name}"
+
+#: ui/src/removal/open_removal_window.tsx
+msgid "Remove the worktree {name}?"
+msgstr "Remove the worktree {name}?"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Remove the worktree <0>{name}</0>?"
+msgstr "Remove the worktree <0>{name}</0>?"
+
+#: ui/src/actions/menu_entries.ts
+#: ui/src/instances/panel/remove_section.tsx
+msgid "Remove the worktree…"
+msgstr "Remove the worktree…"
+
+#: ui/src/removal/confirm_button.tsx
+#: ui/src/removal/removal_stage.ts
+msgid "Removing {name}"
+msgstr "Removing {name}"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "Removing {name} failed"
+msgstr "Removing {name} failed"
+
+#: ui/src/actions/definitions.ts
+#: ui/src/removal/confirm_button.tsx
+msgid "Removing…"
+msgstr "Removing…"
+
+#: ui/src/actions/availability.ts
+#: ui/src/instances/panel/panel_actions.tsx
+msgid "Restart"
+msgstr "Restart"
+
+#: ui/src/actions/definitions.ts
+msgid "Restart the app"
+msgstr "Restart the app"
+
+#: ui/src/actions/outcome.ts
+msgid "Restarting {name} failed"
+msgstr "Restarting {name} failed"
+
+#: ui/src/actions/definitions.ts
+msgid "Restarting…"
+msgstr "Restarting…"
+
+#: ui/src/instances/panel/services_value.tsx
+#: ui/src/services/own_services.ts
+msgid "running"
+msgstr "running"
+
+#: ui/src/instances/instances.ts
+#: ui/src/services/shared_servers.ts
+msgid "Running"
+msgstr "Running"
+
+#: ui/src/shell/summary.ts
+msgid "services"
+msgstr "services"
+
+#: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/summary.ts
+msgid "Services"
+msgstr "Services"
+
+#: ui/src/instances/instance_texts.ts
+msgid "services in an unknown state"
+msgstr "services in an unknown state"
+
+#: ui/src/services/own_services_card.tsx
+msgid "Services not read yet (at the next ds up): {unreadNames}."
+msgstr "Services not read yet (at the next ds up): {unreadNames}."
+
+#: ui/src/actions/outcome.ts
+msgid "Services of {name} started"
+msgstr "Services of {name} started"
+
+#: ui/src/actions/outcome.ts
+msgid "Services of {name} stopped"
+msgstr "Services of {name} stopped"
+
+#: ui/src/services/own_services_card.tsx
+msgid "Services of a single instance"
+msgstr "Services of a single instance"
+
+#: ui/src/instances/instance_texts.ts
+msgid "services running"
+msgstr "services running"
+
+#: ui/src/instances/instance_texts.ts
+msgid "services stopped"
+msgstr "services stopped"
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "Session"
+msgstr "Session"
+
+#: ui/src/actions/availability.ts
+#: ui/src/actions/definitions.ts
+msgid "Start"
+msgstr "Start"
+
+#: ui/src/actions/availability.ts
+msgid "Start the services"
+msgstr "Start the services"
+
+#: ui/src/instances/instances.ts
+msgid "Starting"
+msgstr "Starting"
+
+#: ui/src/actions/outcome.ts
+msgid "Starting {name} failed"
+msgstr "Starting {name} failed"
+
+#: ui/src/actions/availability.ts
+#: ui/src/actions/definitions.ts
+msgid "Starting…"
+msgstr "Starting…"
+
+#: ui/src/actions/definitions.ts
+msgid "Stop all"
+msgstr "Stop all"
+
+#: ui/src/actions/definitions.ts
+msgid "Stop the app"
+msgstr "Stop the app"
+
+#: ui/src/instances/panel/services_value.tsx
+#: ui/src/services/own_services.ts
+msgctxt "service"
+msgid "stopped"
+msgstr "stopped"
+
+#: ui/src/instances/instances.ts
+msgctxt "app"
+msgid "Stopped"
+msgstr "Stopped"
+
+#: ui/src/removal/check_rows.ts
+msgctxt "processes"
+msgid "Stopped"
+msgstr "Stopped"
+
+#: ui/src/services/shared_servers.ts
+msgctxt "server"
+msgid "Stopped"
+msgstr "Stopped"
+
+#: ui/src/instances/instances.ts
+msgid "Stopping"
+msgstr "Stopping"
+
+#: ui/src/actions/outcome.ts
+msgid "Stopping everything of {name} failed"
+msgstr "Stopping everything of {name} failed"
+
+#: ui/src/actions/definitions.ts
+msgid "Stopping everything…"
+msgstr "Stopping everything…"
+
+#: ui/src/actions/outcome.ts
+msgid "Stopping the app of {name} failed"
+msgstr "Stopping the app of {name} failed"
+
+#: ui/src/actions/definitions.ts
+msgid "Stopping…"
+msgstr "Stopping…"
+
+#: ui/src/actions/menu_entries.ts
+msgid "Stops the app and the services{names}."
+msgstr "Stops the app and the services{names}."
+
+#: ui/src/actions/menu_entries.ts
+msgid "Stops the services{names}."
+msgstr "Stops the services{names}."
+
+#: ui/src/removal/removal_outcome.ts
+msgid "systemd is unreachable: nothing of {name} was removed"
+msgstr "systemd is unreachable: nothing of {name} was removed"
+
+#: ui/src/actions/outcome.ts
+msgid "systemd is unreachable: nothing was done on {name}"
+msgstr "systemd is unreachable: nothing was done on {name}"
+
+#: ui/src/actions/outcome.ts
+msgid "The app of {name} did not start"
+msgstr "The app of {name} did not start"
+
+#: ui/src/removal/sentences.ts
+msgid "The app of the instance could not be stopped."
+msgstr "The app of the instance could not be stopped."
+
+#: ui/src/state/reading.ts
+msgid "The devslot interface no longer answers."
+msgstr "The devslot interface no longer answers."
+
+#: ui/src/removal/removal_stage.ts
+msgid "The interface no longer answers: the removal is impossible for now."
+msgstr "The interface no longer answers: the removal is impossible for now."
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "the log"
+msgstr "the log"
+
+#: ui/src/logs/logs.ts
+msgid "The log could not be read: try again with “Read again”"
+msgstr "The log could not be read: try again with “Read again”"
+
+#: ui/src/instances/panel/last_action_section.tsx
+msgid "the output"
+msgstr "the output"
+
+#: ui/src/instances/panel/machine_facts.tsx
+msgid "the path"
+msgstr "the path"
+
+#: ui/src/removal/preview.ts
+msgid "The preview could not be read: devslot cannot tell what would be lost"
+msgstr "The preview could not be read: devslot cannot tell what would be lost"
+
+#: ui/src/removal/removal_stage.ts
+msgid "the removal is possible"
+msgstr "the removal is possible"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "The removal may still be running. Reading again"
+msgstr "The removal may still be running. Reading again"
+
+#: ui/src/removal/removal_stage.ts
+msgid "The result is unknown: the removal may still be running. Close this window and look at the list once it is read again."
+msgstr "The result is unknown: the removal may still be running. Close this window and look at the list once it is read again."
+
+#: ui/src/removal/refusal_box.tsx
+msgid "The same preview in a terminal:"
+msgstr "The same preview in a terminal:"
+
+#: ui/src/actions/outcome.ts
+msgid "The server is busy: try again in a moment"
+msgstr "The server is busy: try again in a moment"
+
+#: ui/src/logs/logs.ts
+msgid "The server is busy: try again with “Read again”"
+msgstr "The server is busy: try again with “Read again”"
+
+#: ui/src/instances/panel/journal_section.tsx
+msgid "The whole output: <0>ds logs</0> in the worktree."
+msgstr "The whole output: <0>ds logs</0> in the worktree."
+
+#: ui/src/removal/removal_stage.ts
+msgid "The worktree changed since the preview: nothing was removed. Here is the new preview."
+msgstr "The worktree changed since the preview: nothing was removed. Here is the new preview."
+
+#: ui/src/removal/sentences.ts
+msgid "The worktree changed since the preview."
+msgstr "The worktree changed since the preview."
+
+#: ui/src/removal/sentences.ts
+msgid "The worktree is locked: git worktree unlock first, in a terminal."
+msgstr "The worktree is locked: git worktree unlock first, in a terminal."
+
+#: ui/src/removal/sentences.ts
+msgid "This is the main checkout: it cannot be removed."
+msgstr "This is the main checkout: it cannot be removed."
+
+#: ui/src/state/reading.ts
+msgid "This page is older than the server: reload the page."
+msgstr "This page is older than the server: reload the page."
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "Ticket"
+msgstr "Ticket"
+
+#: ui/src/instances/instances.ts
+msgid "timed out"
+msgstr "timed out"
+
+#: ui/src/shell/sidebar.tsx
+msgid "To stop it: <0>ds ui stop</0>"
+msgstr "To stop it: <0>ds ui stop</0>"
+
+#: ui/src/shell/not_answering_banner.tsx
+msgid "Try again"
+msgstr "Try again"
+
+#: ui/src/format.ts
+msgid "unknown"
+msgstr "unknown"
+
+#: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/instances/panel/work_section.tsx
+msgctxt "feminine"
+msgid "unknown"
+msgstr "unknown"
+
+#: ui/src/instances/instances.ts
+msgid "unknown cause"
+msgstr "unknown cause"
+
+#: ui/src/services/own_services.ts
+msgid "unknown image"
+msgstr "unknown image"
+
+#: ui/src/actions/outcome.ts
+#: ui/src/removal/removal_outcome.ts
+msgid "Unknown result for {name}"
+msgstr "Unknown result for {name}"
+
+#: ui/src/instances/panel/services_value.tsx
+#: ui/src/services/own_services.ts
+msgid "unknown state"
+msgstr "unknown state"
+
+#: ui/src/services/shared_servers.ts
+msgid "Unknown state"
+msgstr "Unknown state"
+
+#: ui/src/instances/instances.ts
+msgid "Unknown state (systemd did not answer)"
+msgstr "Unknown state (systemd did not answer)"
+
+#: ui/src/shell/header.tsx
+msgid "Up to date, read at {readAt}"
+msgstr "Up to date, read at {readAt}"
+
+#: ui/src/actions/toast_outcome.ts
+msgid "View details"
+msgstr "View details"
+
+#: ui/src/actions/menu_entries.ts
+msgid "View the log"
+msgstr "View the log"
+
+#: ui/src/instances/panel/services_value.tsx
+msgid "View the services"
+msgstr "View the services"
+
+#: ui/src/instances/panel/work_section.tsx
+msgid "Work in progress"
+msgstr "Work in progress"
+
+#: ui/src/shell/instance_panel.tsx
+msgid "Worktree of {project}"
+msgstr "Worktree of {project}"

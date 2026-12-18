@@ -12,7 +12,9 @@ import { STATE_KEY, stateQueryOptions } from '#state/state_query.ts';
 
 export const ACTION_KEY = ['action'] as const;
 
-export type RecordedOutcome = Outcome & {
+export type RecordedOutcome = {
+	/** Built at each call: its texts follow the language of the page. */
+	outcomeNow: () => Outcome;
 	at: number;
 	/** Nothing is left to show it on: another worktree may take the name. */
 	isInstanceGone?: boolean;
@@ -94,8 +96,8 @@ export function instanceActionOptions(
 	const run = async (actionId: ActionId): Promise<RecordedOutcome> => {
 		const target = targetOf(client, name);
 		const answer = await postAction(name, actionId);
-		const outcome = outcomeOf(actionId, name, answer, target);
-		return { ...outcome, at: Date.now() };
+		const outcomeNow = () => outcomeOf(actionId, name, answer, target);
+		return { outcomeNow, at: Date.now() };
 	};
 	return instanceMutationOptions(client, name, run, report);
 }

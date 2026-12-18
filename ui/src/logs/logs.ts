@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+
 import { isOutOfDevslot } from '#actions/availability.ts';
 import type { Answer } from '#api.ts';
 import type { Instance } from '#instances/types.ts';
@@ -15,13 +17,10 @@ type LogBody = {
 };
 
 const BUSY_STATUS = 429;
-const UNREADABLE_TEXT =
-	"Le journal n'a pas pu être lu : réessayez avec « Relire »";
-
 const ERROR_TEXTS = new Map<unknown, (name: string) => string>([
-	['outdated', () => 'devslot a été mis à jour : ds ui stop && ds ui start'],
-	['unknown_instance', (name) => `${name} n'existe plus`],
-	['busy', () => 'Le serveur est occupé : réessayez avec « Relire »'],
+	['outdated', () => t`devslot was updated: ds ui stop && ds ui start`],
+	['unknown_instance', (name) => t`${name} no longer exists`],
+	['busy', () => t`The server is busy: try again with “Read again”`],
 ]);
 
 export function logAvailabilityOf(instance: Instance): LogAvailability {
@@ -62,5 +61,10 @@ export function logOutcomeOf(
 	}
 	const error = status === BUSY_STATUS ? 'busy' : answer?.error;
 	const describe = ERROR_TEXTS.get(error);
-	return { kind: 'error', message: describe?.(name) ?? UNREADABLE_TEXT };
+	return {
+		kind: 'error',
+		message:
+			describe?.(name) ??
+			t`The log could not be read: try again with “Read again”`,
+	};
 }

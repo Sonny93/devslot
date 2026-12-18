@@ -1,3 +1,5 @@
+import { Trans } from '@lingui/react/macro';
+
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import {
 	JournalSection,
@@ -35,6 +37,7 @@ export function PanelContent({
 }: Readonly<PanelContentProps>) {
 	const { snapshot } = usePage();
 	const { blockedBy } = useInstanceControls(instance.name);
+	const { machine } = snapshot;
 
 	return (
 		<div
@@ -47,9 +50,9 @@ export function PanelContent({
 			<Journal instance={instance} isOpen={isOpen} />
 			<PanelSection
 				title={
-					<>
-						Sur <span className="mono">{snapshot.machine}</span>
-					</>
+					<Trans>
+						On <span className="mono">{machine}</span>
+					</Trans>
 				}
 			>
 				<MachineFacts instance={instance} />

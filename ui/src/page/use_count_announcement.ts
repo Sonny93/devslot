@@ -1,6 +1,5 @@
+import { plural } from '@lingui/core/macro';
 import { useEffect, useRef } from 'react';
-
-import { pluralize } from '#format.ts';
 
 const TYPING_PAUSE_MS = 600;
 
@@ -16,7 +15,12 @@ export function useCountAnnouncement(
 		if (saidKeyRef.current === selectionKey) return;
 		const timer = setTimeout(() => {
 			saidKeyRef.current = selectionKey;
-			announce(pluralize(count, 'instance affichée', 'instances affichées'));
+			announce(
+				plural(count, {
+					one: '# instance shown',
+					other: '# instances shown',
+				})
+			);
 		}, TYPING_PAUSE_MS);
 		return () => clearTimeout(timer);
 	}, [count, selectionKey, announce]);

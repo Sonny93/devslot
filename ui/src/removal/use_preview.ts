@@ -7,8 +7,8 @@ import { type PreviewOutcome, previewOutcomeOf } from '#removal/preview.ts';
 export function usePreview(name: string): UseQueryResult<PreviewOutcome> {
 	return useQuery({
 		queryKey: ['removal', name],
-		queryFn: async ({ signal }) =>
-			previewOutcomeOf(name, await fetchRemovalPreview(name, signal)),
+		queryFn: ({ signal }) => fetchRemovalPreview(name, signal),
+		select: (answer) => previewOutcomeOf(name, answer),
 		gcTime: 0,
 		staleTime: Infinity,
 		refetchOnMount: 'always',

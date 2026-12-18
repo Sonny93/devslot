@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useRef } from 'react';
 
 import { ConfirmButton } from '#removal/confirm_button.tsx';
@@ -28,6 +29,7 @@ export function RemovalButtons({
 	onReadAgain,
 	onClose,
 }: Readonly<RemovalButtonsProps>) {
+	const { t } = useLingui();
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const note = blockNoteOf(stage, blockedBy);
 	const isRemoving = stage.id === 'removing';
@@ -52,7 +54,7 @@ export function RemovalButtons({
 				className={closeClassName}
 				onClick={onClose}
 			>
-				{isCancel ? 'Annuler' : 'Fermer'}
+				{isCancel ? t`Cancel` : t`Close`}
 			</button>
 			{isConfirmable(stage) && (
 				<ConfirmButton
@@ -65,7 +67,7 @@ export function RemovalButtons({
 			)}
 			{stage.id === 'error' && (
 				<button type="button" className="button" onClick={onReadAgain}>
-					Relire l'aperçu
+					<Trans>Read the preview again</Trans>
 				</button>
 			)}
 		</div>

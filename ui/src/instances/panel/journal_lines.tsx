@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { useEffect, useRef } from 'react';
 
 import { lineToneOf } from '#logs/logs.ts';
@@ -7,6 +8,7 @@ export function JournalLines({
 	name,
 	lines,
 }: Readonly<{ name: string; lines: readonly string[] }>) {
+	const { t } = useLingui();
 	const boxRef = useRef<HTMLElement>(null);
 
 	useEffect(() => {
@@ -18,7 +20,7 @@ export function JournalLines({
 		<section
 			ref={boxRef}
 			className="log mono"
-			aria-label={`Journal de ${name}`}
+			aria-label={t`Log of ${name}`}
 			// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrolls: the keyboard must reach it
 			tabIndex={0}
 			data-scroll-container=""

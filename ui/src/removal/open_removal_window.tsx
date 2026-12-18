@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro';
 import { Modal } from '@minimalstuff/ui';
 
 import type { Instance } from '#instances/types.ts';
@@ -20,8 +21,9 @@ export function openRemovalWindow({
 			return document.querySelector<HTMLElement>(openerSelector);
 		},
 	};
+	const { name } = instance;
 	void Modal.call({
-		'aria-label': `Supprimer le worktree ${instance.name} ?`,
+		'aria-label': t`Remove the worktree ${name}?`,
 		size: 'md',
 		returnFocusRef,
 		children: (close) => (

@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import { useId } from 'react';
 
 import { InstanceLink } from '#services/instance_link.tsx';
@@ -33,13 +34,17 @@ export function OwnServicesCard({ view }: Readonly<{ view: OwnServicesView }>) {
 	return (
 		<section className="card" aria-labelledby={titleId}>
 			<div className="own-heading">
-				<h2 id={titleId}>Services propres à une instance</h2>
+				<h2 id={titleId}>
+					<Trans>Services of a single instance</Trans>
+				</h2>
 				<p className="muted-small">
-					Image que devslot ne partage pas, ou instance lancée avec{' '}
-					<span className="mono" data-single-line="">
-						--isolated
-					</span>{' '}
-					: ils suivent l'instance et disparaissent avec son worktree.
+					<Trans>
+						An image devslot does not share, or an instance started with{' '}
+						<span className="mono" data-single-line="">
+							--isolated
+						</span>
+						: they follow the instance and go away with its worktree.
+					</Trans>
 				</p>
 			</div>
 			{groups.length > 0 ? (
@@ -53,11 +58,15 @@ export function OwnServicesCard({ view }: Readonly<{ view: OwnServicesView }>) {
 					))}
 				</ul>
 			) : (
-				<p className="card-note muted-small">Aucun service propre lu.</p>
+				<p className="card-note muted-small">
+					<Trans>No service of its own read.</Trans>
+				</p>
 			)}
 			{unreadNames && (
 				<p className="card-note muted-small" data-may-break="log">
-					Services pas encore lus (au prochain ds up) : {unreadNames}.
+					<Trans>
+						Services not read yet (at the next ds up): {unreadNames}.
+					</Trans>
 				</p>
 			)}
 		</section>

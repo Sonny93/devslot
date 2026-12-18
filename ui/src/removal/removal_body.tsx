@@ -1,3 +1,6 @@
+import { t } from '@lingui/core/macro';
+import { Trans } from '@lingui/react/macro';
+
 import type { Instance } from '#instances/types.ts';
 import { CheckList } from '#removal/check_list.tsx';
 import { PreviewContent } from '#removal/preview_content.tsx';
@@ -13,8 +16,9 @@ export function RemovalBody({ stage, instance }: Readonly<RemovalBodyProps>) {
 		case 'loading':
 			return (
 				<p className="muted-small">
-					Lecture de l'aperçu… Cela peut durer plus d'une minute si git est
-					lent.
+					<Trans>
+						Reading the preview… It can take more than a minute if git is slow.
+					</Trans>
 				</p>
 			);
 		case 'ready':
@@ -29,7 +33,7 @@ export function RemovalBody({ stage, instance }: Readonly<RemovalBodyProps>) {
 		case 'refused': {
 			const rows = stage.blockers.map((blocker) => ({
 				tone: 'blocked' as const,
-				label: 'Bloque',
+				label: t`Blocks`,
 				text: blockerSentence(blocker),
 			}));
 			return (

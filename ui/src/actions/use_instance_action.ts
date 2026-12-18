@@ -1,3 +1,4 @@
+import { i18n } from '@lingui/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -19,13 +20,13 @@ export function useInstanceAction(name: string): (actionId: ActionId) => void {
 		showSection(name, 'last_action');
 	};
 	const report = (outcome: RecordedOutcome) =>
-		toastOutcome(name, outcome, showDetail);
+		toastOutcome(name, outcome.outcomeNow(), showDetail);
 	const { mutate } = useMutation(instanceActionOptions(client, name, report));
 
 	return (actionId) => {
 		const mutationKey = actionKeyOf(name);
 		if (client.isMutating({ mutationKey, exact: true }) > 0) return;
-		announce(`${ACTIONS[actionId].pending} ${name}`);
+		announce(`${i18n._(ACTIONS[actionId].pending)} ${name}`);
 		mutate(actionId);
 	};
 }

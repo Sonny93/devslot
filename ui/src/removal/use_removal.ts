@@ -26,7 +26,10 @@ import { useIsShown } from '#removal/use_is_shown.ts';
 import { usePreview } from '#removal/use_preview.ts';
 import { leaveSelection } from '#route/leave_selection.ts';
 
-type RecordedRemoval = RemovalOutcome & RecordedOutcome;
+type RecordedRemoval = Omit<RecordedOutcome, 'outcomeNow'> & {
+	outcomeNow: () => RemovalOutcome;
+	removal: RemovalOutcome['removal'];
+};
 
 type UseRemovalReturn = {
 	stage: RemovalStage;
@@ -39,9 +42,11 @@ async function removeInstance(
 	name: string,
 	digest: string
 ): Promise<RecordedRemoval> {
-	const outcome = removalOutcomeOf(name, await postRemoval(name, digest));
-	const isInstanceGone = outcome.removal.kind === 'removed';
-	return { ...outcome, at: Date.now(), isInstanceGone };
+	const answer = await postRemoval(name, digest);
+	const outcomeNow = () => removalOutcomeOf(name, answer);
+	const { removal } = outcomeNow();
+	const isInstanceGone = removal.kind === 'removed';
+	return { outcomeNow, removal, at: Date.now(), isInstanceGone };
 }
 
 /**
@@ -64,7 +69,7 @@ export function useRemoval(name: string, close: () => void): UseRemovalReturn {
 			return;
 		}
 		if (isShown()) close();
-		toastOutcome(name, outcome, () => {
+		toastOutcome(name, outcome.outcomeNow(), () => {
 			focusRow(name);
 			showSection(name, 'last_action');
 		});
@@ -82,7 +87,7 @@ export function useRemoval(name: string, close: () => void): UseRemovalReturn {
 	const stage = removalStageOf({
 		preview: preview.isFetching ? undefined : preview.data,
 		isRemoving: pending === 'remove',
-		answer,
+		answer: answer?.outcomeNow() ?? null,
 	});
 
 	const confirm = () => {

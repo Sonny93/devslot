@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+
 import type { ActionId } from '#actions/definitions.ts';
 import type { Answer } from '#api.ts';
 
@@ -16,34 +18,34 @@ type ActionBody = { ok?: unknown; error?: unknown; output?: unknown };
 type Sentence = (name: string) => string;
 
 const SUCCESS_TEXTS: Record<ActionId, Sentence> = {
-	start: (name) => `${name} en marche`,
-	restart: (name) => `app de ${name} redémarrée`,
-	stop: (name) => `app de ${name} arrêtée`,
-	'stop-all': (name) => `${name} arrêtée, services compris`,
+	start: (name) => t`${name} running`,
+	restart: (name) => t`App of ${name} restarted`,
+	stop: (name) => t`App of ${name} stopped`,
+	'stop-all': (name) => t`${name} stopped, services included`,
 };
 
 const SERVICES_SUCCESS_TEXTS: Record<ActionId, Sentence> = {
 	...SUCCESS_TEXTS,
-	start: (name) => `Services de ${name} démarrés`,
-	'stop-all': (name) => `Services de ${name} arrêtés`,
+	start: (name) => t`Services of ${name} started`,
+	'stop-all': (name) => t`Services of ${name} stopped`,
 };
 
 const FAILURE_TEXTS: Record<ActionId, Sentence> = {
-	start: (name) => `Le démarrage de ${name} a échoué`,
-	restart: (name) => `Le redémarrage de ${name} a échoué`,
-	stop: (name) => `L'arrêt de l'app de ${name} a échoué`,
-	'stop-all': (name) => `L'arrêt complet de ${name} a échoué`,
+	start: (name) => t`Starting ${name} failed`,
+	restart: (name) => t`Restarting ${name} failed`,
+	stop: (name) => t`Stopping the app of ${name} failed`,
+	'stop-all': (name) => t`Stopping everything of ${name} failed`,
 };
 
 const ERROR_TEXTS = new Map<unknown, Sentence>([
-	['outdated', () => 'devslot a été mis à jour : ds ui stop && ds ui start'],
+	['outdated', () => t`devslot was updated: ds ui stop && ds ui start`],
 	[
 		'no_systemd',
-		(name) => `systemd est injoignable : rien n'a été fait sur ${name}`,
+		(name) => t`systemd is unreachable: nothing was done on ${name}`,
 	],
-	['unknown_instance', (name) => `${name} n'existe plus`],
-	['busy', () => 'Le serveur est occupé : réessayez dans un instant'],
-	['app_failed', (name) => `L'app de ${name} n'a pas démarré`],
+	['unknown_instance', (name) => t`${name} no longer exists`],
+	['busy', () => t`The server is busy: try again in a moment`],
+	['app_failed', (name) => t`The app of ${name} did not start`],
 ]);
 
 /** The sentence of an error code of the server, `null` for one it has none for. */
@@ -62,8 +64,8 @@ export function outcomeOf(
 	target: ActionTarget = 'app'
 ): Outcome {
 	if (body === null || typeof body !== 'object') {
-		const message = `Résultat inconnu pour ${name}`;
-		return { kind: 'unknown', message, hint: 'Relecture en cours', output: '' };
+		const message = t`Unknown result for ${name}`;
+		return { kind: 'unknown', message, hint: t`Reading again`, output: '' };
 	}
 	const { ok, error, output: rawOutput } = body as ActionBody;
 	const output = typeof rawOutput === 'string' ? rawOutput : '';
@@ -72,7 +74,7 @@ export function outcomeOf(
 		return { kind: 'success', message: texts[actionId](name), output };
 	}
 	if (status === 409 && error === 'instance_busy') {
-		const message = `Une action est déjà en cours sur ${name}`;
+		const message = t`An action is already running on ${name}`;
 		return { kind: 'busy', message, output: '' };
 	}
 	const message = errorTextOf(error, name) ?? FAILURE_TEXTS[actionId](name);

@@ -1,5 +1,7 @@
+import { Trans, useLingui } from '@lingui/react/macro';
+
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
-import { projectOf } from '#instances/instances.ts';
+import { projectLabel, projectOf } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
@@ -29,16 +31,20 @@ function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
 				onClick={open}
 			>
 				<Icon name="trash" />
-				Supprimer le worktree…
+				<Trans>Remove the worktree…</Trans>
 			</button>
 			<p className="muted-small">
-				devslot montre d'abord ce qui serait perdu. L'interface ne force jamais.
+				<Trans>
+					devslot first shows what would be lost. The interface never forces.
+				</Trans>
 			</p>
 		</>
 	);
 }
 
 export function RemoveSection({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
+	const project = projectLabel(projectOf(instance));
 	if (instance.worktree === null) {
 		return null;
 	}
@@ -48,8 +54,7 @@ export function RemoveSection({ instance }: Readonly<{ instance: Instance }>) {
 				<RemoveButton instance={instance} />
 			) : (
 				<p className="muted-small">
-					Checkout principal de {projectOf(instance)} : il ne se supprime pas
-					d'ici.
+					{t`Main checkout of ${project}: it cannot be removed from here.`}
 				</p>
 			)}
 		</div>

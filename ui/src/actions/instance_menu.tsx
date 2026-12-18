@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { Menu, MenuItem } from '@minimalstuff/ui';
 
 import { copyPath } from '#actions/copy_path.ts';
@@ -9,6 +10,8 @@ import { openRemovalWindow } from '#removal/open_removal_window.tsx';
 import { Icon } from '#shell/icons.tsx';
 
 export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
+	const { name } = instance;
 	const { blockedBy, run } = useInstanceControls(instance.name);
 	const { snapshot, showSection } = usePage();
 	const entries = menuEntriesOf(instance, blockedBy === null);
@@ -34,7 +37,7 @@ export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
 				<button
 					type="button"
 					className="button button-ghost button-icon"
-					aria-label={`Autres actions pour ${instance.name}`}
+					aria-label={t`Other actions for ${name}`}
 					data-menu-of={instance.name}
 				>
 					<Icon name="more" />

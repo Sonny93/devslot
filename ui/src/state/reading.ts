@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+
 import type { Answer } from '#api.ts';
 import type { Snapshot } from '#instances/types.ts';
 
@@ -68,16 +70,16 @@ export function nextReading(
 
 export function bannerMessage(failure: Failure, lastReadClock: string): string {
 	const since = lastReadClock
-		? ` Dernière lecture réussie à ${lastReadClock}.`
+		? ` ${t`Last successful read at ${lastReadClock}.`}`
 		: '';
 	switch (failure.kind) {
 		case 'listing_failed':
-			return `ds ls a échoué.${since}`;
+			return `${t`ds ls failed.`}${since}`;
 		case 'outdated':
-			return `devslot a été mis à jour : ds ui stop && ds ui start.${since}`;
+			return `${t`devslot was updated: ds ui stop && ds ui start.`}${since}`;
 		case 'newer_version':
-			return `Cette page est plus ancienne que le serveur : rechargez la page.${since}`;
+			return `${t`This page is older than the server: reload the page.`}${since}`;
 		case 'unreachable':
-			return `L'interface devslot ne répond plus.${since}`;
+			return `${t`The devslot interface no longer answers.`}${since}`;
 	}
 }

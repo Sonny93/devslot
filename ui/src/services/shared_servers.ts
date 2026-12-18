@@ -3,37 +3,47 @@
  * it. No React here.
  */
 
-import { UNKNOWN_TEXT, formatMemory, safeLink } from '#format.ts';
+import { type MessageDescriptor, i18n } from '@lingui/core';
+import { msg, plural, t } from '@lingui/core/macro';
+
+import { formatMemory, safeLink, unknownText } from '#format.ts';
 import { type AppStatus, instancesOf } from '#instances/instances.ts';
 import type { Instance, Listing, SharedServer } from '#instances/types.ts';
 
 const SMTP_TARGET = 1025;
 const MAILBOX_UI_TARGET = 8025;
-const COMMON_MAILBOX_TEXT = 'commune';
-const TUNNEL_NOTE =
-	"À distance, l'adresse répond quand le tunnel d'une instance qui l'utilise est ouvert.";
-const UNKNOWN_STATE: ServerState = { kind: 'unknown', text: 'État inconnu' };
+const TUNNEL_NOTE = msg`From another machine, the address answers when the tunnel of an instance that uses it is open.`;
+const UNKNOWN_STATE: ServerStateEntry = {
+	kind: 'unknown',
+	text: msg`Unknown state`,
+};
 
 type ServerState = { kind: AppStatus['kind']; text: string };
 
-const STATES: Record<string, ServerState> = {
-	running: { kind: 'running', text: 'En marche' },
-	stopped: { kind: 'stopped', text: 'Arrêté' },
-	missing: { kind: 'failed', text: 'Conteneur introuvable' },
+type ServerStateEntry = { kind: AppStatus['kind']; text: MessageDescriptor };
+
+const STATES: Record<string, ServerStateEntry> = {
+	running: { kind: 'running', text: msg`Running` },
+	stopped: {
+		kind: 'stopped',
+		text: msg({ message: 'Stopped', context: 'server' }),
+	},
+	missing: { kind: 'failed', text: msg`Container not found` },
 };
 
-type Family = { usersColumn: string; footnote: string };
+type Family = {
+	usersColumn: MessageDescriptor;
+	footnote: MessageDescriptor;
+};
 
 const FAMILIES: Record<string, Family> = {
 	postgres: {
-		usersColumn: 'Base',
-		footnote:
-			'Chaque instance a sa base et son rôle. La base part avec le worktree.',
+		usersColumn: msg`Database`,
+		footnote: msg`Each instance has its database and its role. The database goes with the worktree.`,
 	},
 	mailpit: {
-		usersColumn: 'Boîte',
-		footnote:
-			"Une seule boîte pour toutes les instances : les mails de chaque app s'y retrouvent ensemble.",
+		usersColumn: msg`Mailbox`,
+		footnote: msg`One mailbox for all the instances: the mails of each app end up together.`,
 	},
 };
 
@@ -61,7 +71,7 @@ function detailsOf(
 		(name) => typeof name === 'string'
 	);
 	if (databases.length > 0) return databases;
-	return [family === 'mailpit' ? COMMON_MAILBOX_TEXT : UNKNOWN_TEXT];
+	return [family === 'mailpit' ? t`common` : unknownText()];
 }
 
 /** Said only where an address to open meets an instance reached by a tunnel. */
@@ -72,8 +82,10 @@ function footnoteOf(
 ): string | null {
 	const isTunneled =
 		openUrl !== null && users.some(({ instance }) => instance.tunneler);
-	const notes = [family?.footnote, isTunneled ? TUNNEL_NOTE : undefined];
-	return notes.filter(Boolean).join(' ') || null;
+	const notes = [family?.footnote, isTunneled ? TUNNEL_NOTE : undefined]
+		.filter((note) => note !== undefined)
+		.map((note) => i18n._(note));
+	return notes.join(' ') || null;
 }
 
 /** The name of the server is never split: it is only compared. */
@@ -91,7 +103,9 @@ function userOf(
 
 function portLabel(target: number | undefined): string {
 	if (target === SMTP_TARGET) return 'SMTP';
-	return target === MAILBOX_UI_TARGET ? 'interface' : 'port';
+	return target === MAILBOX_UI_TARGET
+		? t`interface`
+		: t({ message: 'port', context: 'label' });
 }
 
 function portsTextOf({ ports = [] }: SharedServer): string {
@@ -109,8 +123,14 @@ function usageTextOf(users: readonly ServerUser[]): string {
 	const running = users.filter(
 		({ instance }) => instance.app?.state === 'running'
 	).length;
-	const instances = `${users.length} instance${users.length > 1 ? 's' : ''}`;
-	const apps = `${running} app${running > 1 ? 's' : ''} en marche`;
+	const instances = plural(users.length, {
+		one: '# instance',
+		other: '# instances',
+	});
+	const apps = plural(running, {
+		one: '# app running',
+		other: '# apps running',
+	});
 	return `${instances}, ${apps}`;
 }
 
@@ -128,16 +148,16 @@ function viewOf(
 		.map((instance) => userOf(instance, server))
 		.filter((user) => user !== null);
 	const family = familyOf(server.family);
-	const state = STATES[server.state ?? ''] ?? UNKNOWN_STATE;
+	const { kind, text } = STATES[server.state ?? ''] ?? UNKNOWN_STATE;
 	const openUrl = openUrlOf(server);
 	return {
 		name: server.name,
-		image: server.image ?? UNKNOWN_TEXT,
-		state,
+		image: server.image ?? unknownText(),
+		state: { kind, text: i18n._(text) },
 		memory: server.state === 'running' ? formatMemory(server.memory_bytes) : '',
 		portsText: portsTextOf(server),
 		openUrl,
-		usersColumn: family?.usersColumn ?? 'Base',
+		usersColumn: i18n._(family?.usersColumn ?? msg`Database`),
 		footnote: footnoteOf(family, openUrl, users),
 		users,
 		usageText: usageTextOf(users),

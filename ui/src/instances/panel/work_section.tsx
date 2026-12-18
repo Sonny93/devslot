@@ -1,3 +1,5 @@
+import { Trans, useLingui } from '@lingui/react/macro';
+
 import { elapsedMilliseconds, formatDuration } from '#format.ts';
 import { sessionTextOf } from '#instances/instance_texts.ts';
 import { PanelSection } from '#instances/panel/panel_section.tsx';
@@ -6,40 +8,52 @@ import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
 
 function TicketValue({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
 	const { name, ticket } = instance;
 	if (ticket === null) {
-		return 'aucun';
+		return t({ message: 'none', context: 'masculine' });
 	}
 	return (
 		<span className="value-with-control">
 			<span className="mono ellipsis" title={ticket.url}>
 				{ticket.url}
 			</span>
-			<TicketLink name={name} ticket={ticket} label="Ouvrir" />
+			<TicketLink name={name} ticket={ticket} label={t`Open`} />
 		</span>
 	);
 }
 
 /** What somebody is doing in this worktree. */
 export function WorkSection({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
 	const { snapshot } = usePage();
 	const idle = formatDuration(
 		elapsedMilliseconds(instance.last_activity, snapshot.read_at)
 	);
 
 	return (
-		<PanelSection title="Travail en cours">
+		<PanelSection title={t`Work in progress`}>
 			<div className="card card-body">
-				<p>{instance.description ?? 'Aucune description notée.'}</p>
+				<p>{instance.description ?? t`No description noted.`}</p>
 				<dl className="facts">
-					<dt>Session</dt>
+					<dt>
+						<Trans>Session</Trans>
+					</dt>
 					<dd>{sessionTextOf(instance.sessions)}</dd>
-					<dt>Ticket</dt>
+					<dt>
+						<Trans>Ticket</Trans>
+					</dt>
 					<dd>
 						<TicketValue instance={instance} />
 					</dd>
-					<dt>Activité</dt>
-					<dd>{idle ? `il y a ${idle}` : 'inconnue'}</dd>
+					<dt>
+						<Trans>Activity</Trans>
+					</dt>
+					<dd>
+						{idle
+							? t`${idle} ago`
+							: t({ message: 'unknown', context: 'feminine' })}
+					</dd>
 				</dl>
 			</div>
 		</PanelSection>
