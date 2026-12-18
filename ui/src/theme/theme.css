@@ -57,6 +57,7 @@
 	--app-background: #f4f5f8;
 	/* The green of the mock-up is under 4.5:1 on the selected entry. */
 	--ok-ink-on-selected: #166534;
+	--warn-ink-on-selected: #854d0e;
 	--side-background: #fafbfc;
 	color-scheme: light;
 }
@@ -64,6 +65,7 @@
 :root.dark {
 	--app-background: #0e1015;
 	--ok-ink-on-selected: #4ade80;
+	--warn-ink-on-selected: #fbbf24;
 	--side-background: #12151b;
 	color-scheme: dark;
 }

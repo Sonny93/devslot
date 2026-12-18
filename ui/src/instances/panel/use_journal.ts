@@ -24,11 +24,17 @@ export function useJournal(name: string, isEnabled: boolean) {
 	const hasReadRef = useRef(false);
 	const { dataUpdatedAt } = query;
 
+	const failure = query.data?.kind === 'error' ? query.data.message : null;
+
 	useEffect(() => {
 		if (dataUpdatedAt === 0) return;
+		if (failure !== null) {
+			announce(failure);
+			return;
+		}
 		announce(hasReadRef.current ? 'Journal relu' : 'Journal lu');
 		hasReadRef.current = true;
-	}, [dataUpdatedAt, announce]);
+	}, [dataUpdatedAt, failure, announce]);
 
 	return {
 		journal: query.data,

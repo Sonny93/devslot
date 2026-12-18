@@ -85,6 +85,14 @@
 	box-shadow: inset 3px 0 0 var(--ms-color-primary);
 }
 
+.row[data-selected] .tone-ok {
+	color: var(--ok-ink-on-selected);
+}
+
+.row[data-selected] .tone-warn {
+	color: var(--warn-ink-on-selected);
+}
+
 .row-top {
 	display: flex;
 	align-items: center;

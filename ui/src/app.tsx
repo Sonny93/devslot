@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { useDismissToastsOnEscape } from '#hooks/use_dismiss_toasts_on_escape.ts';
 import { useHeldPanel } from '#hooks/use_held_panel.ts';
 import { useInertBehind } from '#hooks/use_inert_behind.ts';
 import { useMediaQuery } from '#hooks/use_media_query.ts';
@@ -47,6 +48,7 @@ export function App() {
 	const isNarrow = useMediaQuery(NARROW_QUERY);
 	const isWide = useMediaQuery(WIDE_QUERY);
 	useSearchShortcut(searchRef);
+	useDismissToastsOnEscape();
 	const { message, announce } = useAnnouncer();
 	const selection = { filterId, query, project };
 	const selectedName = selectionFromHash(hash);
@@ -123,6 +125,7 @@ export function App() {
 					/>
 					{panel && (
 						<InstancePanel
+							key={panel.instance.name}
 							instance={panel.instance}
 							isOpen={Boolean(selected)}
 							hiddenFailure={

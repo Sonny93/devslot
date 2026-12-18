@@ -133,6 +133,7 @@ const STATES: readonly State[] = [
 		axeRules: { region: { enabled: false } },
 	},
 	{ name: 'panel-failed', hash: FAILED_PANEL, reach: readTheJournal },
+	{ name: 'row-selected-running', hash: '#instance=my-links' },
 	{ name: 'panel-last-action', reach: openTheLastAction },
 	{ name: 'toast-success', reach: succeed },
 	{ name: 'toast-failure', reach: fail },

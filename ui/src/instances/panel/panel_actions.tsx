@@ -3,12 +3,14 @@ import { ACTIONS } from '#actions/definitions.ts';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import { PrimaryButton } from '#instances/primary_button.tsx';
 import type { Instance } from '#instances/types.ts';
+import { useKeepFocus } from '#page/use_keep_focus.ts';
 
 function AppButton({
 	instance,
 	actionId,
 }: Readonly<{ instance: Instance; actionId: 'restart' | 'stop' }>) {
 	const { blockedBy, run } = useInstanceControls(instance.name);
+	const keepFocus = useKeepFocus();
 	const isOff = blockedBy !== null || !canRun(instance, actionId);
 	const handleClick = () => {
 		if (!isOff) run(actionId);
@@ -16,6 +18,7 @@ function AppButton({
 
 	return (
 		<button
+			ref={keepFocus}
 			type="button"
 			className="button"
 			aria-disabled={isOff || undefined}
