@@ -358,17 +358,21 @@ ul {
 .banner-body {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
+	align-items: flex-start;
 	gap: 12px;
 }
 
 .banner-body > .icon {
-	align-self: flex-start;
 	margin-top: 2px;
+	color: var(--ms-color-danger-ink);
+}
+
+.banner {
+	border-color: transparent;
 }
 
 .banner-headline {
-	color: var(--ms-color-danger-ink);
+	color: var(--ms-color-ink);
 	font-weight: 600;
 }
 
