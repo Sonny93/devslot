@@ -5,7 +5,7 @@ import { formatClock, formatShortClock } from '#format.ts';
 import { Icon } from '#shell/icons.tsx';
 import type { Reading } from '#state/reading.ts';
 
-const SEARCH_LABEL = 'Chercher un projet, un worktree ou une branche';
+const SEARCH_LABEL = 'Projet, worktree, branche : chercher';
 
 type HeaderProps = {
 	reading: Reading | undefined;
@@ -39,6 +39,7 @@ export function Header({
 }: Readonly<HeaderProps>) {
 	const machine = reading?.snapshot?.machine;
 	const freshness = freshnessOf(reading);
+	const isFailing = Boolean(reading?.failure);
 
 	return (
 		<header className="topbar">
@@ -86,8 +87,8 @@ export function Header({
 				variant="outline"
 				color="neutral"
 				className="secondary-button refresh-button"
-				disabled={Boolean(reading?.failure)}
-				onClick={onRefresh}
+				aria-disabled={isFailing}
+				onClick={isFailing ? undefined : onRefresh}
 			>
 				<Icon name="refresh" />
 				Actualiser

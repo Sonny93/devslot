@@ -1,6 +1,8 @@
 import { Drawer } from '@minimalstuff/ui';
 import { useEffect, useRef, useState } from 'react';
 
+import { useHeldPanel } from '#hooks/use_held_panel.ts';
+import { useInertBehind } from '#hooks/use_inert_behind.ts';
 import { useMediaQuery } from '#hooks/use_media_query.ts';
 import { useSearchShortcut } from '#hooks/use_search_shortcut.ts';
 import { instancesOf } from '#instances/instances.ts';
@@ -34,7 +36,11 @@ export function App() {
 	const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const hash = useLocationHash();
-	const [nameAtLoad] = useState(() => selectionFromHash(window.location.hash));
+	const [nameAtLoad, setNameAtLoad] = useState(() =>
+		selectionFromHash(window.location.hash)
+	);
+	const shellRef = useRef<HTMLDivElement>(null);
+	const mainRef = useRef<HTMLElement>(null);
 	const isNarrow = useMediaQuery(NARROW_QUERY);
 	const isWide = useMediaQuery(WIDE_QUERY);
 	useSearchShortcut(searchRef);
@@ -47,6 +53,12 @@ export function App() {
 	const selected = instancesOf(listing).find(
 		(instance) => instance.name === selectedName
 	);
+
+	if (nameAtLoad !== null && selectedName !== nameAtLoad) {
+		setNameAtLoad(null);
+	}
+	const panel = useHeldPanel(selected, nameAtLoad !== null);
+	useInertBehind(shellRef, Boolean(selected) && !isWide, isNarrow);
 
 	useEffect(() => {
 		document.title = documentTitleOf(machine, page === 'services');
@@ -68,7 +80,7 @@ export function App() {
 	};
 
 	return (
-		<div className="shell">
+		<div className="shell" ref={shellRef}>
 			<Header
 				reading={reading}
 				query={query}
@@ -79,7 +91,7 @@ export function App() {
 			/>
 			<div className="shell-body">
 				{!isNarrow && <Sidebar {...sidebar} />}
-				<main className="content">
+				<main className="content" ref={mainRef} tabIndex={-1}>
 					<PageHeading
 						machine={machine}
 						heading={headingOf(listing, page, project)}
@@ -89,14 +101,17 @@ export function App() {
 							failure={reading.failure}
 							lastReadAt={snapshot?.read_at}
 							onRetry={readAgain}
+							fallbackFocusRef={mainRef}
 						/>
 					)}
 				</main>
-				{selected && (
+				{panel && (
 					<InstancePanel
-						instance={selected}
+						instance={panel.instance}
+						isOpen={Boolean(selected)}
 						isOverlay={!isWide}
-						takesFocus={selectedName !== nameAtLoad}
+						takesFocus={!panel.isFromLoad}
+						returnFocusRef={panel.isFromLoad ? mainRef : undefined}
 						onClose={() => goTo('')}
 					/>
 				)}

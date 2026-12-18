@@ -1,10 +1,14 @@
 import { SidePanel } from '@minimalstuff/ui';
+import type { RefObject } from 'react';
 
 import { projectOf } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 
 type PanelProps = {
 	instance: Instance;
+	isOpen: boolean;
+	/** Where focus goes on close when nothing opened the panel. */
+	returnFocusRef: RefObject<HTMLElement | null> | undefined;
 	/** Beside the list on wide screens, over it below. */
 	isOverlay: boolean;
 	/** `false` for the instance already selected when the page loaded. */
@@ -14,6 +18,8 @@ type PanelProps = {
 
 export function InstancePanel({
 	instance,
+	isOpen,
+	returnFocusRef,
 	isOverlay,
 	takesFocus,
 	onClose,
@@ -23,7 +29,8 @@ export function InstancePanel({
 
 	return (
 		<SidePanel
-			isOpen
+			isOpen={isOpen}
+			returnFocusRef={returnFocusRef}
 			focusOnOpen={takesFocus}
 			panelClassName="instance-panel"
 			size="sm"

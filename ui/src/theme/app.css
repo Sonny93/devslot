@@ -145,7 +145,12 @@ ul {
 	white-space: nowrap;
 }
 
-.secondary-button:hover:not(:disabled) {
+.secondary-button[aria-disabled='true'] {
+	cursor: not-allowed;
+	opacity: 0.5;
+}
+
+.secondary-button:hover:not([aria-disabled='true']) {
 	background: var(--ms-color-neutral-soft);
 }
 
@@ -194,6 +199,10 @@ ul {
 
 .search-input:placeholder-shown::-webkit-search-cancel-button {
 	display: none;
+}
+
+.search-input::placeholder {
+	color: var(--ms-color-ink-subtle);
 }
 
 .search-input:focus-visible {
@@ -275,6 +284,7 @@ ul {
 	font-weight: 500;
 }
 
+.side-entry:hover .side-running,
 .side-entry[aria-current='page'] .side-running {
 	color: var(--ok-ink-on-selected);
 }

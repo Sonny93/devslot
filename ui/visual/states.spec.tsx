@@ -171,8 +171,8 @@ describe.each(THEMES)('colours of the mock-up, %s theme', (theme) => {
 
 		expect([
 			colorOf('.freshness', 'color'),
-			colorOf('[role="alert"]', 'background-color'),
-			colorOf('[role="alert"] button', 'background-color'),
+			colorOf('.banner', 'background-color'),
+			colorOf('.banner button', 'background-color'),
 		]).toEqual(expectedChannels(theme, ['red', 'redSoft', 'primary']));
 	});
 });
@@ -220,7 +220,7 @@ describe('geometry of the mock-up at 1440px', () => {
 
 		expect({
 			panelWidth: widthOf('aside'),
-			panelRadius: styleOf('[role="alert"]').borderTopLeftRadius,
+			panelRadius: styleOf('.banner').borderTopLeftRadius,
 		}).toEqual({
 			panelWidth: MOCKUP_GEOMETRY.panelWidth,
 			panelRadius: MOCKUP_GEOMETRY.panelRadius,
