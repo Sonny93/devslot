@@ -1,5 +1,5 @@
 import { blockedByOf } from '#actions/availability.ts';
-import { ACTIONS } from '#actions/definitions.ts';
+import { pendingLabelOf } from '#actions/definitions.ts';
 import { usePendingAction } from '#actions/use_action_history.ts';
 import { useInstanceAction } from '#actions/use_instance_action.ts';
 import { usePage } from '#page/page_context.ts';
@@ -16,7 +16,7 @@ export function useInstanceControls(name: string) {
 	});
 	return {
 		blockedBy,
-		pendingLabel: pending === null ? null : ACTIONS[pending].pending,
+		pendingLabel: pending === null ? null : pendingLabelOf(pending),
 		run,
 	};
 }

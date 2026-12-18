@@ -1,3 +1,4 @@
+import { ModalProvider } from '@minimalstuff/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { useDismissToastsOnEscape } from '#hooks/use_dismiss_toasts_on_escape.ts';
@@ -149,6 +150,8 @@ export function App() {
 				{isNarrow && <ProjectNavigation {...navigation} />}
 				<output className="visually-hidden">{message}</output>
 			</div>
+			{/* Under the page context: the removal window reads it. */}
+			<ModalProvider />
 		</PageContext>
 	);
 }

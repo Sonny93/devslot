@@ -7,7 +7,11 @@ import { STATE_KEY } from '#state/state_query.ts';
 
 export const ACTION_KEY = ['action'] as const;
 
-export type RecordedOutcome = Outcome & { at: number };
+export type RecordedOutcome = Outcome & {
+	at: number;
+	/** Nothing is left to show it on: another worktree may take the name. */
+	isInstanceGone?: boolean;
+};
 
 export function actionKeyOf(name: string) {
 	return [...ACTION_KEY, name] as const;
@@ -41,22 +45,23 @@ async function readStateAfterAnswer(client: QueryClient) {
 }
 
 /**
- * An action of an instance. A read started before the action never replaces
+ * A request that changes an instance. A read started before it never replaces
  * what it changed, and the instance stays pending until the state is read
- * again. Every callback lives here, so it runs even once the button is gone.
+ * again. Every callback lives here, so it runs even once its control is gone.
  */
-export function instanceActionOptions(
+export function instanceMutationOptions<
+	TVariables,
+	TRecorded extends RecordedOutcome,
+>(
 	client: QueryClient,
 	name: string,
-	report: (outcome: RecordedOutcome) => void
+	run: (variables: TVariables) => Promise<TRecorded>,
+	report: (outcome: TRecorded) => void
 ) {
 	return {
 		mutationKey: actionKeyOf(name),
 		gcTime: Infinity,
-		mutationFn: async (actionId: ActionId): Promise<RecordedOutcome> => {
-			const answer = await postAction(name, actionId);
-			return { ...outcomeOf(actionId, name, answer), at: Date.now() };
-		},
+		mutationFn: run,
 		onMutate: () => client.cancelQueries({ queryKey: STATE_KEY }),
 		onSuccess: report,
 		onSettled: async () => {
@@ -64,4 +69,16 @@ export function instanceActionOptions(
 			await readStateAfterAnswer(client);
 		},
 	};
+}
+
+export function instanceActionOptions(
+	client: QueryClient,
+	name: string,
+	report: (outcome: RecordedOutcome) => void
+) {
+	const run = async (actionId: ActionId): Promise<RecordedOutcome> => {
+		const answer = await postAction(name, actionId);
+		return { ...outcomeOf(actionId, name, answer), at: Date.now() };
+	};
+	return instanceMutationOptions(client, name, run, report);
 }

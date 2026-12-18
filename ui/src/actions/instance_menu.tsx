@@ -5,18 +5,24 @@ import { type MenuEntry, menuEntriesOf } from '#actions/menu_entries.ts';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
+import { openRemovalWindow } from '#removal/open_removal_window.tsx';
 import { Icon } from '#shell/icons.tsx';
 
 export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
 	const { blockedBy, run } = useInstanceControls(instance.name);
-	const { showSection } = usePage();
+	const { snapshot, showSection } = usePage();
 	const entries = menuEntriesOf(instance, blockedBy === null);
 
 	const select = ({ id }: MenuEntry) => {
 		if (id === 'journal') return showSection(instance.name, 'journal');
 		if (id === 'copy_path') return copyPath(instance.path);
-		/* The removal dialog is not built yet. */
-		if (id === 'remove') return;
+		if (id === 'remove') {
+			return openRemovalWindow({
+				instance,
+				machine: snapshot.machine,
+				openerSelector: `[data-menu-of="${CSS.escape(instance.name)}"]`,
+			});
+		}
 		run(id);
 	};
 
@@ -29,6 +35,7 @@ export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
 					type="button"
 					className="button button-ghost button-icon"
 					aria-label={`Autres actions pour ${instance.name}`}
+					data-menu-of={instance.name}
 				>
 					<Icon name="more" />
 				</button>

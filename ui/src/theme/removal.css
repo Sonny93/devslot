@@ -1,0 +1,129 @@
+/* The removal window of the mock-up. */
+
+.removal {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	color: var(--ms-color-ink);
+	font-size: 13px;
+	line-height: 19px;
+}
+
+.removal p {
+	margin: 0;
+}
+
+.removal-heading {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.removal-mark {
+	display: inline-flex;
+	width: 36px;
+	height: 36px;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	border-radius: 999px;
+	background: var(--ms-color-danger-soft);
+	color: var(--ms-color-danger-ink);
+}
+
+.removal-title {
+	min-width: 0;
+}
+
+.removal-title h2 {
+	margin: 0;
+	font-size: 15px;
+	line-height: 21px;
+}
+
+.removal [data-may-break] {
+	overflow-wrap: anywhere;
+}
+
+.check-list {
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--ms-color-border);
+	border-radius: var(--ms-radius-control);
+	list-style: none;
+}
+
+.check-list li {
+	display: grid;
+	grid-template-columns: 60px minmax(0, 1fr);
+	gap: 8px;
+	padding: 7px 12px;
+}
+
+.check-list li + li {
+	border-top: 1px solid var(--ms-color-border);
+}
+
+.check-label {
+	font-weight: 600;
+}
+
+.check-ok {
+	color: var(--ms-color-success-ink);
+}
+
+.check-blocked {
+	color: var(--ms-color-danger-ink);
+}
+
+.check-fate {
+	color: var(--ms-color-primary-ink);
+}
+
+.removal-summary {
+	color: var(--ms-color-ink-muted);
+}
+
+.refusal-box {
+	display: flex;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: var(--ms-radius-control);
+	background: var(--ms-color-danger-soft);
+}
+
+.refusal-box .icon {
+	margin-top: 1px;
+	color: var(--ms-color-danger-ink);
+}
+
+.refusal-box > div {
+	min-width: 0;
+}
+
+.refusal-title {
+	font-weight: 600;
+}
+
+.removal-footer {
+	display: flex;
+	width: 100%;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.removal-note {
+	width: 100%;
+}
+
+.button-danger-solid,
+.button-danger-solid:hover:not([aria-disabled='true']) {
+	border-color: var(--ms-color-danger);
+	background: var(--ms-color-danger);
+	color: #ffffff;
+}
+
+.button-danger-solid:hover:not([aria-disabled='true']) {
+	filter: brightness(1.08);
+}

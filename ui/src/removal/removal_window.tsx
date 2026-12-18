@@ -1,0 +1,44 @@
+import { ModalFooter } from '@minimalstuff/ui';
+
+import type { Instance } from '#instances/types.ts';
+import { RemovalBody } from '#removal/removal_body.tsx';
+import { RemovalButtons } from '#removal/removal_buttons.tsx';
+import { RemovalHeading } from '#removal/removal_heading.tsx';
+import { statusOf } from '#removal/removal_stage.ts';
+import { useRemoval } from '#removal/use_removal.ts';
+
+type RemovalWindowProps = {
+	instance: Instance;
+	machine: string;
+	close: () => void;
+};
+
+/** The preview of a removal, then the removal itself. It never forces. */
+export function RemovalWindow({
+	instance,
+	machine,
+	close,
+}: Readonly<RemovalWindowProps>) {
+	const { name } = instance;
+	const { stage, blockedBy, confirm, readAgain } = useRemoval(name, close);
+
+	return (
+		<div className="removal">
+			<RemovalHeading instance={instance} machine={machine} />
+			<RemovalBody stage={stage} instance={instance} />
+			<output className="visually-hidden">
+				{statusOf(name, stage, blockedBy)}
+			</output>
+			<ModalFooter>
+				<RemovalButtons
+					name={name}
+					stage={stage}
+					blockedBy={blockedBy}
+					onConfirm={confirm}
+					onReadAgain={readAgain}
+					onClose={close}
+				/>
+			</ModalFooter>
+		</div>
+	);
+}

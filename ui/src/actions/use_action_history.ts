@@ -1,17 +1,21 @@
 import { useMutationState } from '@tanstack/react-query';
 
 import { actionKeyOf, type RecordedOutcome } from '#actions/action_options.ts';
-import type { ActionId } from '#actions/definitions.ts';
+import type { ActionId, PendingId } from '#actions/definitions.ts';
 
 /** The action of the instance this page is waiting for. */
-export function usePendingAction(name: string): ActionId | null {
+export function usePendingAction(name: string): PendingId | null {
 	const pending = useMutationState({
 		filters: {
 			mutationKey: actionKeyOf(name),
 			exact: true,
 			status: 'pending',
 		},
-		select: (mutation) => mutation.state.variables as ActionId,
+		/* The variables of an action are its id, those of a removal an object. */
+		select: (mutation): PendingId => {
+			const { variables } = mutation.state;
+			return typeof variables === 'string' ? (variables as ActionId) : 'remove';
+		},
 	});
 	return pending.at(-1) ?? null;
 }
@@ -26,5 +30,6 @@ export function useLastAction(name: string): RecordedOutcome | null {
 		},
 		select: (mutation) => mutation.state.data as RecordedOutcome,
 	});
-	return answered.at(-1) ?? null;
+	const last = answered.at(-1);
+	return last && !last.isInstanceGone ? last : null;
 }

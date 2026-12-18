@@ -8,6 +8,8 @@ export type Answer = {
 const STATE_TIMEOUT_MS = 10_000;
 const ACTION_TIMEOUT_MS = 12 * 60 * 1000;
 const LOG_TIMEOUT_MS = 35_000;
+/** The server stops a preview after 100 s: the page waits a little longer. */
+const PREVIEW_TIMEOUT_MS = 105_000;
 
 /** A request the network refused answers with status 0 and no body. */
 async function send(path: string, options: RequestInit): Promise<Answer> {
@@ -45,4 +47,18 @@ export function fetchLogs(name: string, signal: AbortSignal): Promise<Answer> {
 	return send(instancePath(name, 'logs'), {
 		signal: AbortSignal.any([signal, AbortSignal.timeout(LOG_TIMEOUT_MS)]),
 	});
+}
+
+export function fetchRemovalPreview(
+	name: string,
+	signal: AbortSignal
+): Promise<Answer> {
+	return send(instancePath(name, 'removal'), {
+		signal: AbortSignal.any([signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS)]),
+	});
+}
+
+/** The digest ties the removal to the preview the user read: never forced. */
+export function postRemoval(name: string, digest: string): Promise<Answer> {
+	return postAction(name, `remove/${encodeURIComponent(digest)}`);
 }

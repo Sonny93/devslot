@@ -37,6 +37,11 @@ const ERROR_TEXTS = new Map<unknown, Sentence>([
 	['app_failed', (name) => `L'app de ${name} n'a pas démarré`],
 ]);
 
+/** The sentence of an error code of the server, `null` for one it has none for. */
+export function errorTextOf(error: unknown, name: string): string | null {
+	return ERROR_TEXTS.get(error)?.(name) ?? null;
+}
+
 /**
  * What an answer to an action means. A lost connection is "unknown", never a
  * failure: the action goes on in its own unit.
@@ -59,8 +64,8 @@ export function outcomeOf(
 		const message = `Une action est déjà en cours sur ${name}`;
 		return { kind: 'busy', message, output: '' };
 	}
-	const describe = ERROR_TEXTS.get(error) ?? FAILURE_TEXTS[actionId];
-	return { kind: 'failure', message: describe(name), output };
+	const message = errorTextOf(error, name) ?? FAILURE_TEXTS[actionId](name);
+	return { kind: 'failure', message, output };
 }
 
 /** The line a failure is summed up with: the last one the command wrote. */
