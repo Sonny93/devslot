@@ -13,6 +13,20 @@ describe('outcomeOf', () => {
 		});
 	});
 
+	it.each([
+		['start', 'Services de web démarrés'],
+		['stop-all', 'Services de web arrêtés'],
+	] as const)(
+		'should speak of the services for a successful %s without app',
+		(actionId, message) => {
+			const answer = { status: 200, body: { ok: true } };
+
+			expect(outcomeOf(actionId, 'web', answer, 'services').message).toBe(
+				message
+			);
+		}
+	);
+
 	it('should treat a lost answer as an unknown result, never a failure', () => {
 		const outcome = outcomeOf('start', 'web', { status: 0, body: null });
 

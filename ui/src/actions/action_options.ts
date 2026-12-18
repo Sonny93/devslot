@@ -1,9 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { ActionId } from '#actions/definitions.ts';
-import { type Outcome, outcomeOf } from '#actions/outcome.ts';
+import {
+	type ActionTarget,
+	type Outcome,
+	outcomeOf,
+} from '#actions/outcome.ts';
 import { postAction } from '#api.ts';
-import { STATE_KEY } from '#state/state_query.ts';
+import { instancesOf } from '#instances/instances.ts';
+import { STATE_KEY, stateQueryOptions } from '#state/state_query.ts';
 
 export const ACTION_KEY = ['action'] as const;
 
@@ -71,14 +76,26 @@ export function instanceMutationOptions<
 	};
 }
 
+/** Read before the request: the answer may come once the instance is gone. */
+function targetOf(client: QueryClient, name: string): ActionTarget {
+	const listing = client.getQueryData(stateQueryOptions.queryKey)?.snapshot
+		?.listing;
+	const instance = instancesOf(listing).find((listed) => listed.name === name);
+	return instance !== undefined && instance.app === undefined
+		? 'services'
+		: 'app';
+}
+
 export function instanceActionOptions(
 	client: QueryClient,
 	name: string,
 	report: (outcome: RecordedOutcome) => void
 ) {
 	const run = async (actionId: ActionId): Promise<RecordedOutcome> => {
+		const target = targetOf(client, name);
 		const answer = await postAction(name, actionId);
-		return { ...outcomeOf(actionId, name, answer), at: Date.now() };
+		const outcome = outcomeOf(actionId, name, answer, target);
+		return { ...outcome, at: Date.now() };
 	};
 	return instanceMutationOptions(client, name, run, report);
 }

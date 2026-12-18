@@ -1,0 +1,32 @@
+{
+	"name": "demo-shop-08c5",
+	"project": "demo-shop",
+	"path": "/home/sonny/dev/.worktrees/demo-shop/demo",
+	"worktree": true,
+	"slot": 9,
+	"host": "demo-shop-08c5.localhost",
+	"app_url": null,
+	"services_running": true,
+	"branch": "feat/demo",
+	"sessions": [],
+	"other_listeners": [],
+	"ports": [
+		{
+			"var": "REDIS_PORT",
+			"port": 20452,
+			"kind": "service",
+			"service": "redis"
+		}
+	],
+	"services": [
+		{
+			"name": "redis",
+			"image": "redis:7-alpine",
+			"build": false,
+			"running": true
+		}
+	],
+	"last_activity": "2026-12-17T10:00:00",
+	"description": null,
+	"ticket": null
+}

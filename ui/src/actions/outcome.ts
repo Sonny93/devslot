@@ -9,6 +9,9 @@ export type Outcome = {
 	output: string;
 };
 
+/** What an action of the instance acts on: services alone without an app. */
+export type ActionTarget = 'app' | 'services';
+
 type ActionBody = { ok?: unknown; error?: unknown; output?: unknown };
 type Sentence = (name: string) => string;
 
@@ -17,6 +20,12 @@ const SUCCESS_TEXTS: Record<ActionId, Sentence> = {
 	restart: (name) => `app de ${name} redémarrée`,
 	stop: (name) => `app de ${name} arrêtée`,
 	'stop-all': (name) => `${name} arrêtée, services compris`,
+};
+
+const SERVICES_SUCCESS_TEXTS: Record<ActionId, Sentence> = {
+	...SUCCESS_TEXTS,
+	start: (name) => `Services de ${name} démarrés`,
+	'stop-all': (name) => `Services de ${name} arrêtés`,
 };
 
 const FAILURE_TEXTS: Record<ActionId, Sentence> = {
@@ -49,7 +58,8 @@ export function errorTextOf(error: unknown, name: string): string | null {
 export function outcomeOf(
 	actionId: ActionId,
 	name: string,
-	{ status, body }: Answer
+	{ status, body }: Answer,
+	target: ActionTarget = 'app'
 ): Outcome {
 	if (body === null || typeof body !== 'object') {
 		const message = `Résultat inconnu pour ${name}`;
@@ -58,7 +68,8 @@ export function outcomeOf(
 	const { ok, error, output: rawOutput } = body as ActionBody;
 	const output = typeof rawOutput === 'string' ? rawOutput : '';
 	if (status === 200 && ok === true) {
-		return { kind: 'success', message: SUCCESS_TEXTS[actionId](name), output };
+		const texts = target === 'app' ? SUCCESS_TEXTS : SERVICES_SUCCESS_TEXTS;
+		return { kind: 'success', message: texts[actionId](name), output };
 	}
 	if (status === 409 && error === 'instance_busy') {
 		const message = `Une action est déjà en cours sur ${name}`;

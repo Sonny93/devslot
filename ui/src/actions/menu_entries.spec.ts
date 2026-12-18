@@ -87,6 +87,15 @@ describe('menuEntriesOf', () => {
 });
 
 describe('stopAllDescription', () => {
+	it('should name no app for an instance without one', () => {
+		const instance = buildInstance({
+			app: undefined,
+			services: [{ name: 'redis', running: true }],
+		});
+
+		expect(stopAllDescription(instance)).toBe('Arrête les services (redis).');
+	});
+
 	it('should name the services, the processes and the sessions', () => {
 		const description = stopAllDescription(
 			buildInstance({

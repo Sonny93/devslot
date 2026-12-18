@@ -38,6 +38,10 @@
 	gap: 8px;
 }
 
+.panel-actions:empty {
+	display: none;
+}
+
 .panel-actions > * {
 	flex: 1 1 auto;
 }

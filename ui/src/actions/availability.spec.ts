@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	blockedByOf,
+	canRun,
 	hasOwnServices,
 	openTargetOf,
 	primaryActionOf,
@@ -79,6 +80,39 @@ describe('primaryActionOf', () => {
 		['systemd did not answer', { app: null }],
 	])('should offer nothing when %s', (_case, overrides) => {
 		expect(primaryActionOf(buildInstance(overrides)).kind).toBe('none');
+	});
+});
+
+describe('the start of an instance without app', () => {
+	it.each([
+		['stopped', false, [{ name: 'db', running: false }], true],
+		['running', true, [{ name: 'db', running: true }], false],
+		['in an unknown state', null, [{ name: 'db', running: null }], true],
+		['absent', false, [], false],
+	])(
+		'should be offered or not when its services are %s',
+		(_case, servicesRunning, services, isOffered) => {
+			const instance = buildInstance({
+				app: undefined,
+				services,
+				services_running: servicesRunning,
+			});
+
+			expect(canRun(instance, 'start')).toBe(isOffered);
+			expect(primaryActionOf(instance).kind).toBe(
+				isOffered ? 'action' : 'none'
+			);
+		}
+	);
+
+	it('should keep Tout arrêter once its services run', () => {
+		const instance = buildInstance({
+			app: undefined,
+			services: OWN_SERVICE,
+			services_running: true,
+		});
+
+		expect(canRun(instance, 'stop-all')).toBe(true);
 	});
 });
 

@@ -37,6 +37,8 @@ export type Instance = {
 	other_listeners: { port: number; pid: number | null; comm: string | null }[];
 	ports: Port[];
 	services?: Service[];
+	/** Whether a compose container of the instance runs, `null` when unknown. */
+	services_running?: boolean | null;
 	last_activity: string | null;
 	description: string | null;
 	ticket: { url: string; host: string } | null;

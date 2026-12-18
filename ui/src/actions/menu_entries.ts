@@ -29,11 +29,10 @@ export function stopAllDescription(instance: Instance): string {
 	const titles = instance.sessions.map(
 		(session) => session.title ?? session.id ?? UNKNOWN_TEXT
 	);
-	const parts = [
-		services.length > 0
-			? `Arrête l'app et les services (${services.join(', ')}).`
-			: "Arrête l'app et les services.",
-	];
+	const stopped =
+		instance.app === undefined ? 'les services' : "l'app et les services";
+	const names = services.length > 0 ? ` (${services.join(', ')})` : '';
+	const parts = [`Arrête ${stopped}${names}.`];
 	if (listeners.length > 0) {
 		parts.push(
 			`Arrête aussi, s'ils tournent dans son dossier : ${listeners.join(', ')}.`

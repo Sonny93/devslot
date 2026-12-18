@@ -30,6 +30,11 @@ export function hasOwnServices(instance: Instance): boolean {
 	return instance.ports.some((port) => port.kind === 'service' && !port.shared);
 }
 
+/** For an instance without app, whose start is the one of its services. */
+function canStartServices(instance: Instance): boolean {
+	return hasOwnServices(instance) && instance.services_running !== true;
+}
+
 export function isOutOfDevslot(instance: Instance): boolean {
 	const { app } = instance;
 	return (
@@ -65,7 +70,7 @@ export function primaryActionOf(instance: Instance): PrimaryAction {
 		return openButtonOf(instance);
 	}
 	if (app === undefined) {
-		return hasOwnServices(instance)
+		return canStartServices(instance)
 			? { kind: 'action', id: 'start', label: 'Démarrer les services' }
 			: { kind: 'none' };
 	}
@@ -92,7 +97,7 @@ export function canRun(instance: Instance, actionId: ActionId): boolean {
 		return false;
 	}
 	if (instance.app === undefined) {
-		return actionId === 'start' && hasOwnServices(instance);
+		return actionId === 'start' && canStartServices(instance);
 	}
 	return ENABLING_STATES[actionId].includes(instance.app?.state ?? '');
 }

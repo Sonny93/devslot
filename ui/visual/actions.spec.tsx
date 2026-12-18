@@ -17,6 +17,7 @@ import {
 	stateAnswer,
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
+import servicesOnly from '#ui/visual/fixtures/services_only.json' with { type: 'json' };
 
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
@@ -116,6 +117,56 @@ describe('an action of a row', () => {
 		await userEvent.keyboard('{ArrowDown}{Enter}');
 
 		expect(postAction).toHaveBeenCalledExactlyOnceWith('my-links', 'stop');
+	});
+});
+
+describe('an instance without app', () => {
+	const NAME = servicesOnly.name;
+	const startServices = () =>
+		page.getByRole('button', { name: `Démarrer les services ${NAME}` });
+	const reportServices = (isRunning: boolean) =>
+		stateAnswer([
+			{ ...servicesOnly, services_running: isRunning },
+			...FIXTURE_INSTANCES,
+		]);
+
+	it('should lose its button, not the focus, once its services run', async () => {
+		vi.mocked(fetchState).mockResolvedValue(reportServices(false));
+		window.dispatchEvent(new Event('focus'));
+		await expect.element(startServices()).toBeVisible();
+		(startServices().element() as HTMLElement).focus();
+		vi.mocked(fetchState).mockResolvedValue(reportServices(true));
+
+		await userEvent.keyboard('{Enter}');
+
+		await expect
+			.element(toastTitle(new RegExp(`^Services de .* démarrés$`)))
+			.toBeVisible();
+		await expect.element(startServices()).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: NAME, exact: true }))
+			.toHaveFocus();
+	});
+
+	it('should give the focus to the panel title once its button is gone', async () => {
+		vi.mocked(fetchState).mockResolvedValue(reportServices(false));
+		window.dispatchEvent(new Event('focus'));
+		await expect.element(startServices()).toBeVisible();
+		window.location.hash = `#instance=${NAME}`;
+		const panel = page.getByRole('complementary', { name: NAME });
+		const button = panel.getByRole('button', {
+			name: `Démarrer les services ${NAME}`,
+		});
+		await expect.element(button).toBeVisible();
+		(button.element() as HTMLElement).focus();
+		vi.mocked(fetchState).mockResolvedValue(reportServices(true));
+
+		await userEvent.keyboard('{Enter}');
+
+		await expect.element(button).not.toBeInTheDocument();
+		await expect
+			.element(panel.getByRole('heading', { level: 2, name: NAME }))
+			.toHaveFocus();
 	});
 });
 

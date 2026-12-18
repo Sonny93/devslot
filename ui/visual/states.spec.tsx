@@ -18,6 +18,7 @@ import {
 	stateAnswer,
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
+import servicesOnly from '#ui/visual/fixtures/services_only.json' with { type: 'json' };
 import { layoutDefects } from '#ui/visual/layout_checks.ts';
 import {
 	type ColorName,
@@ -54,6 +55,13 @@ function removeAnApp() {
 		instance.name === 'blog' ? instance : { ...instance, app }
 	);
 	vi.mocked(fetchState).mockResolvedValue(stateAnswer(instances));
+}
+
+/** An instance without app whose own services run, beside the others. */
+function addServicesOnly() {
+	vi.mocked(fetchState).mockResolvedValue(
+		stateAnswer([servicesOnly, ...FIXTURE_INSTANCES])
+	);
 }
 
 async function filterInactive() {
@@ -142,6 +150,12 @@ const STATES: readonly State[] = [
 	{ name: 'normal' },
 	{ name: 'not-answering', reach: loseTheServer },
 	{ name: 'no-app', arrange: removeAnApp },
+	{ name: 'services-only', arrange: addServicesOnly },
+	{
+		name: 'services-only-panel',
+		arrange: addServicesOnly,
+		hash: '#instance=demo-shop-08c5',
+	},
 	{ name: 'filter-inactive', reach: filterInactive },
 	{ name: 'empty-list', reach: emptyTheList },
 	{

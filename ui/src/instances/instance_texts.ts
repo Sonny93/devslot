@@ -1,4 +1,8 @@
-import { directAddressOf, openTargetOf } from '#actions/availability.ts';
+import {
+	directAddressOf,
+	hasOwnServices,
+	openTargetOf,
+} from '#actions/availability.ts';
 import {
 	UNKNOWN_TEXT,
 	elapsedMilliseconds,
@@ -34,6 +38,28 @@ export function statusLineOf(
 	const since = elapsedMilliseconds(instance.app?.since, readAt);
 	const duration = formatDuration(since);
 	return { kind, text: duration ? `${label} depuis ${duration}` : label };
+}
+
+function servicesStateOf(instance: Instance): string {
+	const { services_running: isRunning } = instance;
+	if (isRunning === true) return 'services en marche';
+	return isRunning === false ? 'services arrêtés' : 'services à l’état inconnu';
+}
+
+/**
+ * The state line of a row. Without an app it also tells the services of the
+ * instance, which the panel says apart.
+ */
+export function rowStatusLineOf(
+	instance: Instance,
+	readAt: string,
+	pendingLabel: string | null
+): { kind: AppStatus['kind']; text: string } {
+	const status = statusLineOf(instance, readAt, pendingLabel);
+	if (status.kind !== 'none' || !hasOwnServices(instance)) {
+		return status;
+	}
+	return { ...status, text: `${status.text}, ${servicesStateOf(instance)}` };
 }
 
 function failureNoteOf(instance: Instance, readAt: string): Note | null {

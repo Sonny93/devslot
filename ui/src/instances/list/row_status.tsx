@@ -1,6 +1,6 @@
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import { formatMemory } from '#format.ts';
-import { sessionTextOf, statusLineOf } from '#instances/instance_texts.ts';
+import { rowStatusLineOf, sessionTextOf } from '#instances/instance_texts.ts';
 import { StatusPill } from '#instances/status_pill.tsx';
 import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
@@ -8,7 +8,7 @@ import { usePage } from '#page/page_context.ts';
 export function RowStatus({ instance }: Readonly<{ instance: Instance }>) {
 	const { snapshot } = usePage();
 	const { pendingLabel } = useInstanceControls(instance.name);
-	const status = statusLineOf(instance, snapshot.read_at, pendingLabel);
+	const status = rowStatusLineOf(instance, snapshot.read_at, pendingLabel);
 	const memory = formatMemory(instance.app?.memory_bytes);
 	const session = sessionTextOf(instance.sessions);
 

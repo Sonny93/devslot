@@ -6,7 +6,7 @@ type Look = { icon: IconName; tone: string };
 const LOOKS: Record<AppStatus['kind'], Look> = {
 	running: { icon: 'running', tone: 'tone-ok' },
 	stopped: { icon: 'stopped', tone: 'tone-off' },
-	none: { icon: 'stopped', tone: 'tone-off' },
+	none: { icon: 'info', tone: 'tone-off' },
 	unknown: { icon: 'info', tone: 'tone-off' },
 	failed: { icon: 'failed', tone: 'tone-bad' },
 	foreign: { icon: 'foreign', tone: 'tone-warn' },
