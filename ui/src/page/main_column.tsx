@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { type RefObject, useLayoutEffect } from 'react';
 
 import { emptyListText, shownInstances } from '#instances/displayed.ts';
 import { type Selection, instancesOf } from '#instances/instances.ts';
@@ -37,6 +37,10 @@ export function MainColumn({
 	const isList = page === 'instances';
 	const selectionKey = `${selection.filterId}:${selection.query}`;
 	useCountAnnouncement(shown.length, selectionKey, announce);
+	// The column scrolls, not the window: another page starts at its top.
+	useLayoutEffect(() => {
+		mainRef.current?.scrollTo(0, 0);
+	}, [mainRef, page, selection.project]);
 
 	return (
 		<main className="content" ref={mainRef} tabIndex={-1}>

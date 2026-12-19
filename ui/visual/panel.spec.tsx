@@ -122,11 +122,12 @@ describe('a panel taller than the screen', () => {
 		const panel = find('aside');
 		const content = find('[data-ms-slot="side-panel-content"]');
 
-		window.scrollTo(0, document.documentElement.scrollHeight);
+		find('main').scrollTo(0, find('main').scrollHeight);
 
 		expect(panel.getBoundingClientRect().height).toBeLessThanOrEqual(500);
 		expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
-		expect(panel.getBoundingClientRect().top).toBe(0);
-		window.scrollTo(0, 0);
+		expect(panel.getBoundingClientRect().top).toBe(
+			find('.topbar').getBoundingClientRect().bottom
+		);
 	});
 });
