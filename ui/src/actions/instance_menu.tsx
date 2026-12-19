@@ -9,9 +9,10 @@ import { usePage } from '#page/page_context.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
 import { Icon } from '#shell/icons.tsx';
 
-export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
-	const { t } = useLingui();
-	const { name } = instance;
+/** The entries of an instance, the same in its ⋯ menu and its context menu. */
+export function InstanceMenuItems({
+	instance,
+}: Readonly<{ instance: Instance }>) {
 	const { blockedBy, run } = useInstanceControls(instance.name);
 	const { snapshot, showSection } = usePage();
 	const entries = menuEntriesOf(instance, blockedBy === null);
@@ -29,6 +30,25 @@ export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
 		run(id);
 	};
 
+	return entries.map((entry) => (
+		<MenuItem
+			key={entry.id}
+			disabled={!entry.isEnabled}
+			danger={entry.id === 'remove'}
+			onClick={() => select(entry)}
+		>
+			<span data-single-line="">{entry.label}</span>
+			{entry.description && (
+				<span className="menu-description">{entry.description}</span>
+			)}
+		</MenuItem>
+	));
+}
+
+export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
+	const { t } = useLingui();
+	const { name } = instance;
+
 	return (
 		<Menu
 			align="end"
@@ -44,19 +64,7 @@ export function InstanceMenu({ instance }: Readonly<{ instance: Instance }>) {
 				</button>
 			}
 		>
-			{entries.map((entry) => (
-				<MenuItem
-					key={entry.id}
-					disabled={!entry.isEnabled}
-					danger={entry.id === 'remove'}
-					onClick={() => select(entry)}
-				>
-					<span data-single-line="">{entry.label}</span>
-					{entry.description && (
-						<span className="menu-description">{entry.description}</span>
-					)}
-				</MenuItem>
-			))}
+			<InstanceMenuItems instance={instance} />
 		</Menu>
 	);
 }

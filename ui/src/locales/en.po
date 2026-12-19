@@ -190,6 +190,10 @@ msgstr "a process was running in it"
 msgid "a session was using it"
 msgstr "a session was using it"
 
+#: ui/src/instances/list/instance_row.tsx
+msgid "Actions of {name}"
+msgstr "Actions of {name}"
+
 #: ui/src/instances/panel/work_section.tsx
 msgid "Activity"
 msgstr "Activity"

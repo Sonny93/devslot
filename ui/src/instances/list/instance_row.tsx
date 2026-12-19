@@ -1,5 +1,8 @@
+import { useLingui } from '@lingui/react/macro';
+import { ContextMenu } from '@minimalstuff/ui';
 import type { MouseEvent } from 'react';
 
+import { InstanceMenuItems } from '#actions/instance_menu.tsx';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
 import { holdFocus } from '#instances/list/hold_focus.ts';
 import { RowAside } from '#instances/list/row_aside.tsx';
@@ -9,10 +12,16 @@ import { RowStatus } from '#instances/list/row_status.tsx';
 import { useRowSelection } from '#instances/list/use_row_selection.ts';
 import type { Instance } from '#instances/types.ts';
 
+/** A link keeps the menu of the browser: the event stops before the row. */
+function keepBrowserMenuOnLinks(event: MouseEvent) {
+	if ((event.target as Element).closest('a')) event.stopPropagation();
+}
+
 export function InstanceRow({ instance }: Readonly<{ instance: Instance }>) {
 	const { isSelected, toggle } = useRowSelection(instance.name);
 	const { blockedBy } = useInstanceControls(instance.name);
-	const { description } = instance;
+	const { t } = useLingui();
+	const { name, description } = instance;
 	/* A click on the row is a shortcut to the button of the name. The menu is
 	   drawn elsewhere in the document but its events still pass here. */
 	const handleClick = (event: MouseEvent<HTMLLIElement>) => {
@@ -31,19 +40,29 @@ export function InstanceRow({ instance }: Readonly<{ instance: Instance }>) {
 			aria-busy={blockedBy === 'busy' || undefined}
 			onClick={handleClick}
 		>
-			<div className="row-top">
-				<div className="row-main">
-					<RowHeading instance={instance} />
-					{description && (
-						<p className="row-description ellipsis" title={description}>
-							{description}
-						</p>
-					)}
-					<RowStatus instance={instance} />
+			<ContextMenu
+				aria-label={t`Actions of ${name}`}
+				panelClassName="instance-menu"
+				items={<InstanceMenuItems instance={instance} />}
+			>
+				{/* Only filters the events of the links, it offers nothing. */}
+				{/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+				<div className="row-body" onContextMenu={keepBrowserMenuOnLinks}>
+					<div className="row-top">
+						<div className="row-main">
+							<RowHeading instance={instance} />
+							{description && (
+								<p className="row-description ellipsis" title={description}>
+									{description}
+								</p>
+							)}
+							<RowStatus instance={instance} />
+						</div>
+						<RowAside instance={instance} />
+					</div>
+					<RowNotes instance={instance} />
 				</div>
-				<RowAside instance={instance} />
-			</div>
-			<RowNotes instance={instance} />
+			</ContextMenu>
 		</li>
 	);
 }
