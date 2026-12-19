@@ -141,11 +141,18 @@ fn has_own_uid(context: &ScanContext, pid: i32) -> bool {
     context.root.real_uid(pid) == Some(context.own_uid)
 }
 
+/// With the root of the file system every process is inside, and no folder is
+/// resolved: a stalled network mount would block the scan.
 pub fn runs_in_worktree(context: &ScanContext, pid: i32) -> bool {
-    context
-        .root
-        .working_directory(pid)
-        .is_some_and(|directory| directory.starts_with(context.worktree))
+    if context.worktree.parent().is_none() {
+        return true;
+    }
+    let directory = if matches!(context.worktree.try_exists(), Ok(false)) {
+        context.root.working_directory_unresolved(pid)
+    } else {
+        context.root.working_directory(pid)
+    };
+    directory.is_some_and(|directory| directory.starts_with(context.worktree))
 }
 
 fn belongs_to_instance(context: &ScanContext, inodes: &HashSet<u64>, pid: i32) -> bool {

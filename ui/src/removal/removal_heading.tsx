@@ -26,10 +26,17 @@ export function RemovalHeading({
 			</span>
 			<div className="removal-title">
 				<h2>
-					<Trans>
-						Remove the worktree{' '}
-						<span data-may-break="instance-title">{name}</span>?
-					</Trans>
+					{instance.worktree === true ? (
+						<Trans>
+							Remove the worktree{' '}
+							<span data-may-break="instance-title">{name}</span>?
+						</Trans>
+					) : (
+						<Trans>
+							Remove the instance{' '}
+							<span data-may-break="instance-title">{name}</span>?
+						</Trans>
+					)}
 				</h2>
 				<p className="muted-small">
 					<Trans>

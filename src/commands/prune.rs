@@ -3,22 +3,25 @@
 //! opted-out paths whose folder is gone too. App units that no registry entry
 //! owns are stopped as well.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::app_unit::{
-    SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, forget_fingerprint, stop_app, unit_name,
-};
+use crate::app_unit::{SYSTEM_CGROUP_ROOT, SystemdUserManager, UnitManager, stop_app, unit_name};
 use crate::cli::confirm::{ConfirmationPolicy, exit_code_unless_confirmed};
 use crate::cli::exit_code;
+use crate::commands::gone_instance::{
+    forget_instance_state, is_gone, launched_processes, processes_in_folder,
+    stop_launched_processes,
+};
 use crate::commands::machine::Machine;
 use crate::commands::registering::LOCK_TIMEOUT;
 use crate::commands::shared_step::release_shared;
 use crate::compose::runner::{ComposeRunner, DockerRunner, delete_project_data};
-use crate::ensure_cache::{remove_checkout_entries, sweep_stale};
+use crate::ensure_cache::sweep_stale;
 use crate::error::ToolError;
-use crate::instance_processes::is_session_alive;
+use crate::instance_processes::{
+    ProcessControl, SystemProcesses, is_session_alive, join_summaries,
+};
 use crate::registry::record::{InstanceRecord, Registry, RegistryChange};
 use crate::registry::store::RegistryStore;
 use crate::session_leases;
@@ -32,15 +35,6 @@ pub struct Cleanup {
     pub cleaned: Vec<PathBuf>,
     /// How many instances could not be cleaned.
     pub failures: usize,
-}
-
-/// Whether the folder at `path` is gone: only a `NotFound` answer counts, so
-/// an unreadable parent never makes a live checkout look deleted.
-pub fn is_gone(path: &Path) -> bool {
-    matches!(
-        std::fs::symlink_metadata(path),
-        Err(error) if error.kind() == ErrorKind::NotFound
-    )
 }
 
 /// Deletes the data of the instances whose folder is gone and forgets them.
@@ -79,6 +73,7 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
     let cleanup = clean_instances(
         &runner,
         &units,
+        &SystemProcesses,
         Path::new(SYSTEM_CGROUP_ROOT),
         &gone_instances,
         &|instance| {
@@ -94,14 +89,12 @@ pub fn run_prune(policy: ConfirmationPolicy) -> Result<u8, ToolError> {
         .read()
         .map_or_default(|registry| orphan_units_of(orphan_units, &registry));
     let orphan_failures = stop_orphan_units(&units, &still_orphans);
-    for path in forget(&machine.store, &cleanup.cleaned)? {
-        remove_checkout_entries(machine.paths.state_directory(), &path);
-    }
+    let forgotten = forget(&machine.store, &cleanup.cleaned)?;
     for instance in gone_instances
         .iter()
-        .filter(|instance| cleanup.cleaned.contains(&instance.path))
+        .filter(|instance| forgotten.contains(&instance.path))
     {
-        forget_fingerprint(machine.paths.state_directory(), &instance.name);
+        forget_instance_state(machine.paths.state_directory(), instance);
     }
     Ok(if cleanup.failures + orphan_failures == 0 {
         exit_code::SUCCESS
@@ -116,6 +109,10 @@ fn list_gone(instances: &[InstanceRecord], opted_out: &[&PathBuf], orphan_units:
     }
     for instance in instances {
         eprintln!("  {}  {}", instance.name, instance.path.display());
+        let launched = launched_processes(&SystemProcesses, &instance.name);
+        if !launched.is_empty() {
+            eprintln!("    processes to stop: {}", join_summaries(&launched));
+        }
     }
     for path in opted_out {
         eprintln!("  (opted out)  {}", path.display());
@@ -176,7 +173,7 @@ fn refuse_unless_confirmed(
         return None;
     }
     let prompt = format!(
-        "Delete the containers and volumes of {} instances, forget them and stop {} apps no instance owns? [y/N] ",
+        "Stop the processes and delete the containers and volumes of {} instances, forget them and stop {} apps no instance owns? [y/N] ",
         instances.len(),
         orphan_units.len()
     );
@@ -193,14 +190,15 @@ pub fn is_still_prunable(registry: &Registry, instance: &InstanceRecord) -> bool
             .is_some_and(|current| current.name == instance.name)
 }
 
-/// Stops the app, then deletes the containers, volumes and networks of each
+/// Stops the app and what devslot launched, then deletes the containers, volumes and networks of each
 /// instance by label, under the name the registry holds. Right before each
 /// one, `is_prunable` must still say yes; otherwise it is skipped. An
-/// instance whose app cannot be stopped or whose data cannot be deleted stays
+/// instance whose app or processes cannot be stopped or whose data cannot be deleted stays
 /// out of `cleaned`.
 pub fn clean_instances(
     runner: &dyn ComposeRunner,
     units: &dyn UnitManager,
+    processes: &dyn ProcessControl,
     cgroup_root: &Path,
     instances: &[InstanceRecord],
     is_prunable: &dyn Fn(&InstanceRecord) -> bool,
@@ -217,6 +215,24 @@ pub fn clean_instances(
         if let Err(error) = stop_app(units, cgroup_root, &instance.name) {
             eprintln!(
                 "ds: warning: could not stop the app of {} ({error}); it stays in the registry",
+                instance.name
+            );
+            cleanup.failures += 1;
+            continue;
+        }
+        let in_folder = processes_in_folder(processes, instance);
+        if !in_folder.is_empty() {
+            eprintln!(
+                "ds: warning: {} still runs in the folder of {}; it stays in the registry",
+                join_summaries(&in_folder),
+                instance.name
+            );
+            cleanup.failures += 1;
+            continue;
+        }
+        if let Err(error) = stop_launched_processes(processes, &instance.name) {
+            eprintln!(
+                "ds: warning: {}: {error}; it stays in the registry",
                 instance.name
             );
             cleanup.failures += 1;
@@ -298,6 +314,7 @@ mod tests {
 
     use super::*;
     use crate::app_unit::testing::FakeUnits;
+    use crate::commands::gone_instance::testing::FakeLaunched;
     use crate::compose::runner::testing::FakeComposeRunner;
     use crate::discovery::PortKind;
     use crate::paths::{DevslotPaths, PathVariables};
@@ -346,30 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn should_tell_a_deleted_folder_from_one_that_exists() {
-        let directory = tempfile::tempdir().unwrap();
-
-        assert!(!is_gone(directory.path()));
-        assert!(is_gone(&directory.path().join("deleted")));
-    }
-
-    #[test]
-    fn should_not_call_a_dangling_symlink_gone() {
-        let directory = tempfile::tempdir().unwrap();
-        let link = directory.path().join("link");
-        std::os::unix::fs::symlink(directory.path().join("nowhere"), &link).unwrap();
-
-        assert!(!is_gone(&link));
-    }
-
-    #[test]
-    fn should_not_call_a_path_gone_when_its_parent_cannot_be_read() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-
-        assert!(!is_gone(&file.path().join("inside")));
-    }
-
-    #[test]
     fn should_clean_each_instance_by_the_project_label_of_its_registry_name() {
         let runner = FakeComposeRunner::default();
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
@@ -377,6 +370,7 @@ mod tests {
         let cleanup = clean_instances(
             &runner,
             &FakeUnits::default(),
+            &FakeLaunched::default(),
             Path::new(NO_CGROUPS),
             &instances,
             &|_| true,
@@ -392,6 +386,24 @@ mod tests {
     }
 
     #[test]
+    fn should_keep_the_instance_whose_launched_process_survives() {
+        let runner = FakeComposeRunner::default();
+        let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
+
+        let cleanup = clean_instances(
+            &runner,
+            &FakeUnits::default(),
+            &FakeLaunched::surviving("a-1", 4100),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| true,
+        );
+
+        assert_eq!(cleanup.failures, 1);
+        assert_eq!(runner.calls().len(), 0);
+    }
+
+    #[test]
     fn should_keep_the_instance_and_count_a_failure_when_the_cleanup_fails() {
         let runner = FakeComposeRunner::default().with_failing_commands(vec!["docker ps"]);
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
@@ -399,6 +411,7 @@ mod tests {
         let cleanup = clean_instances(
             &runner,
             &FakeUnits::default(),
+            &FakeLaunched::default(),
             Path::new(NO_CGROUPS),
             &instances,
             &|_| true,
@@ -421,6 +434,7 @@ mod tests {
         let cleanup = clean_instances(
             &runner,
             &FakeUnits::default(),
+            &FakeLaunched::default(),
             Path::new(NO_CGROUPS),
             &instances,
             &|_| false,
@@ -438,9 +452,14 @@ mod tests {
             .with_running(&unit_name("b-1"));
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        let cleanup = clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
-            true
-        });
+        let cleanup = clean_instances(
+            &runner,
+            &units,
+            &FakeLaunched::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| true,
+        );
 
         assert_eq!(cleanup.cleaned, vec![PathBuf::from("/gone/a")]);
         assert!(!units.holds(&unit_name("a-1")));
@@ -455,9 +474,14 @@ mod tests {
             .with_failing_stop();
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        let cleanup = clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
-            true
-        });
+        let cleanup = clean_instances(
+            &runner,
+            &units,
+            &FakeLaunched::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| true,
+        );
 
         assert_eq!(
             cleanup,
@@ -475,9 +499,14 @@ mod tests {
         let units = FakeUnits::default().with_running(&unit_name("a-1"));
         let instances = [record(Path::new("/gone/a"), "a-1", 20050)];
 
-        clean_instances(&runner, &units, Path::new(NO_CGROUPS), &instances, &|_| {
-            false
-        });
+        clean_instances(
+            &runner,
+            &units,
+            &FakeLaunched::default(),
+            Path::new(NO_CGROUPS),
+            &instances,
+            &|_| false,
+        );
 
         assert!(units.holds(&unit_name("a-1")));
     }

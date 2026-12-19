@@ -305,14 +305,97 @@ fn should_list_the_allocated_ports_when_the_local_file_is_malformed() {
 fn should_list_the_allocated_ports_when_the_folder_of_an_instance_was_deleted() {
     let machines = two_instances();
     let second_name = name_of(&machines.second);
+    let volumes = volumes_of(&machines.machine, &second_name);
     let before = list_json(&machines.first);
     std::fs::remove_dir_all(machines.second.path()).unwrap();
 
-    let report = list_json(&machines.first);
+    let run = listing(
+        &machines.first,
+        &["ls", "--json"],
+        &[("DOCKER_FAKE_VOLUMES", &volumes)],
+    );
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
 
     let mut expected = listed(&before, &second_name).clone();
     expected["branch"] = Value::Null;
+    expected["folder"] = Value::from("missing");
     assert_eq!(listed(&report, &second_name), &expected);
+}
+
+/// The volume listing of a machine where `name` owns one volume.
+fn volumes_of(machine: &Machine, name: &str) -> String {
+    let line = format!("{name}_data\t{name}\n");
+    machine
+        .write_scratch("volumes.txt", &line)
+        .display()
+        .to_string()
+}
+
+#[test]
+fn should_say_folder_missing_in_text_for_a_gone_instance_that_holds_a_volume() {
+    let machines = two_instances();
+    let volumes = volumes_of(&machines.machine, &name_of(&machines.second));
+    std::fs::remove_dir_all(machines.second.path()).unwrap();
+
+    let run = listing(
+        &machines.first,
+        &["ls"],
+        &[("DOCKER_FAKE_VOLUMES", &volumes)],
+    );
+
+    assert!(run.stdout.contains("(folder missing)"), "{}", run.stdout);
+}
+
+#[test]
+fn should_forget_a_gone_instance_that_holds_nothing_and_say_so_on_stderr() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    let second_name = name_of(&machines.second);
+    std::fs::remove_dir_all(machines.second.path()).unwrap();
+
+    let run = listing(&machines.first, &["ls", "--json"], &[]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let line = format!("ds: forgot {second_name} (");
+    assert!(run.stderr.contains(&line), "{}", run.stderr);
+    assert!(!run.stdout.contains(&second_name));
+    assert_eq!(machines.machine.instance_names(), vec![first_name]);
+}
+
+#[test]
+fn should_keep_a_gone_instance_when_docker_fails_to_list_the_volumes() {
+    let machines = two_instances();
+    std::fs::remove_dir_all(machines.second.path()).unwrap();
+
+    let run = listing(
+        &machines.first,
+        &["ls"],
+        &[("DOCKER_FAKE_FAIL_COMMANDS", "volume_ls")],
+    );
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("ds: warning:"), "{}", run.stderr);
+    assert_eq!(machines.machine.instance_names().len(), 2);
+}
+
+#[test]
+fn should_forget_a_gone_instance_once_when_two_listings_run_together() {
+    let machines = two_instances();
+    let first_name = name_of(&machines.first);
+    std::fs::remove_dir_all(machines.second.path()).unwrap();
+
+    let runs: Vec<support::Run> = std::thread::scope(|scope| {
+        let listings = [(); 2].map(|()| scope.spawn(|| listing(&machines.first, &["ls"], &[])));
+        listings.map(|handle| handle.join().unwrap()).into()
+    });
+
+    let forgotten = runs
+        .iter()
+        .filter(|run| run.stderr.contains("ds: forgot "))
+        .count();
+    assert!(runs.iter().all(|run| run.status == 0));
+    assert_eq!(forgotten, 1);
+    assert_eq!(machines.machine.instance_names(), vec![first_name]);
 }
 
 #[test]

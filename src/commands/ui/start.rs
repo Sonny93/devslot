@@ -22,10 +22,12 @@ use super::status::{actions_text, is_running, running_details};
 
 const WAIT_FOR_PORT: Duration = Duration::from_secs(3);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const FORWARDED_VARIABLES: [&str; 6] = [
+const FORWARDED_VARIABLES: [&str; 8] = [
     "XDG_CONFIG_HOME",
     "XDG_STATE_HOME",
     "DEVSLOT_DOCKER",
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT",
     "DEVSLOT_SYSTEMD_RUN",
     "DEVSLOT_SYSTEMCTL",
     "DEVSLOT_JOURNALCTL",

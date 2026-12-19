@@ -7,7 +7,8 @@ use crate::checks::finding::{Finding, Level};
 use crate::discovery::ManagedPort;
 use crate::kept_worktrees::KeptWorktree;
 use crate::report::{
-    DoctorReport, InfoPort, InfoReport, ListReport, RegisteredInfo, UnregisteredInfo,
+    DoctorReport, FolderState, InfoPort, InfoReport, ListReport, ListedInstance, RegisteredInfo,
+    UnregisteredInfo,
 };
 use crate::shell_quote::shell_quote;
 use crate::tunneler::TunnelerHint;
@@ -207,11 +208,18 @@ fn render_instance_table(report: &ListReport) -> String {
                 instance.slot.to_string(),
                 services.to_owned(),
                 instance.app.word().to_owned(),
-                instance.path.clone(),
+                path_cell(instance),
             ]
         })
         .collect();
     render_table(header, rows)
+}
+
+fn path_cell(instance: &ListedInstance) -> String {
+    match instance.folder {
+        FolderState::Present => instance.path.clone(),
+        FolderState::Missing => format!("{} (folder missing)", instance.path),
+    }
 }
 
 /// Renders the answer of `ds info` as text.
@@ -539,6 +547,7 @@ mod tests {
 
     fn listed(name: &str, services_running: Option<bool>) -> crate::report::ListedInstance {
         crate::report::ListedInstance {
+            folder: FolderState::Present,
             name: name.to_owned(),
             project: None,
             path: format!("/work/{name}"),

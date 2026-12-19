@@ -77,6 +77,10 @@ msgstr "{count, plural, one {# modification non commitée.} other {# modificatio
 msgid "{count, plural, one {session {titles}} other {sessions {titles}}}"
 msgstr "{count, plural, one {session {titles}} other {sessions {titles}}}"
 
+#: ui/src/removal/gone_rows.ts
+msgid "{database} on the shared server {server}"
+msgstr "{database} sur le serveur partagé {server}"
+
 #: ui/src/format.ts
 msgid "{days} d"
 msgstr "{days} j"
@@ -243,6 +247,7 @@ msgid "another removal was running"
 msgstr "une autre suppression était en cours"
 
 #: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/removal/gone_rows.ts
 #: ui/src/services/server_users.tsx
 msgid "App"
 msgstr "App"
@@ -264,6 +269,7 @@ msgid "at {clock}"
 msgstr "à {clock}"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 #: ui/src/removal/removal_body.tsx
 msgid "Blocks"
 msgstr "Bloque"
@@ -309,6 +315,10 @@ msgstr "commune"
 msgid "Container not found"
 msgstr "Conteneur introuvable"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Containers"
+msgstr "Conteneurs"
+
 #: ui/src/instances/panel/copy_text_button.tsx
 msgid "Copied"
 msgstr "Copié"
@@ -330,6 +340,7 @@ msgid "crash (core dump)"
 msgstr "plantage (core dump)"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 #: ui/src/services/shared_servers.ts
 msgid "Database"
 msgstr "Base"
@@ -380,6 +391,10 @@ msgstr "devslot refuserait cette suppression"
 msgid "Direct address"
 msgstr "Adresse directe"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Docker or systemd did not answer: what is left is unknown."
+msgstr "Docker ou systemd n'a pas répondu : impossible de savoir ce qui reste."
+
 #: ui/src/services/services_page.tsx
 msgid "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
 msgstr "ds crée un serveur partagé au premier besoin d'une instance et le supprime quand plus aucune ne l'utilise. Arrêter une app ne le touche jamais."
@@ -400,9 +415,21 @@ msgstr "code de sortie"
 msgid "Failed"
 msgstr "Échec"
 
+#: ui/src/removal/gone_rows.ts
+msgid "failed, its unit is removed"
+msgstr "en échec, son unité est supprimée"
+
 #: ui/src/removal/refusal_box.tsx
 msgid "Fix the cause in the worktree, then come back."
 msgstr "Régler la cause dans le worktree, puis revenir."
+
+#: ui/src/removal/gone_rows.ts
+msgid "Folder"
+msgstr "Dossier"
+
+#: ui/src/instances/instances.ts
+msgid "Folder not found"
+msgstr "Dossier introuvable"
 
 #: ui/src/instances/instances.ts
 msgid "for {duration}"
@@ -627,6 +654,10 @@ msgctxt "masculine"
 msgid "none"
 msgstr "aucun"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Nothing is left but the entry in the list."
+msgstr "Il ne reste que l'entrée dans la liste."
+
 #: ui/src/shell/summary.ts
 msgid "Nothing read yet."
 msgstr "Pas encore de lecture."
@@ -636,6 +667,7 @@ msgid "Nothing to lose, as far as devslot knows."
 msgstr "Rien à perdre d'après devslot."
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 msgid "OK"
 msgstr "OK"
 
@@ -650,6 +682,10 @@ msgstr "Une seule boîte pour toutes les instances : les mails de chaque app s'y
 #: ui/src/services/services_page.tsx
 msgid "One server per image, one database per instance"
 msgstr "Un serveur par image, une base par instance"
+
+#: ui/src/removal/check_rows.ts
+msgid "Only what is listed above is deleted. The git branch is kept."
+msgstr "Seul ce qui est listé ci-dessus est supprimé. La branche git est conservée."
 
 #: ui/src/actions/availability.ts
 #: ui/src/instances/open_link.tsx
@@ -804,6 +840,19 @@ msgid "Remove {name}"
 msgstr "Supprimer {name}"
 
 #: ui/src/removal/open_removal_window.tsx
+msgid "Remove the instance {name}?"
+msgstr "Supprimer l'instance {name} ?"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Remove the instance <0>{name}</0>?"
+msgstr "Supprimer l'instance <0>{name}</0> ?"
+
+#: ui/src/actions/menu_entries.ts
+#: ui/src/instances/panel/remove_section.tsx
+msgid "Remove the instance…"
+msgstr "Supprimer l'instance…"
+
+#: ui/src/removal/open_removal_window.tsx
 msgid "Remove the worktree {name}?"
 msgstr "Supprimer le worktree {name} ?"
 
@@ -856,6 +905,10 @@ msgstr "en marche"
 #: ui/src/services/shared_servers.ts
 msgid "Running"
 msgstr "En marche"
+
+#: ui/src/removal/gone_rows.ts
+msgid "running, it is stopped first"
+msgstr "en marche, elle est d'abord arrêtée"
 
 #: ui/src/shell/summary.ts
 msgid "services"
@@ -945,6 +998,7 @@ msgid "Stopped"
 msgstr "Arrêtée"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 msgctxt "processes"
 msgid "Stopped"
 msgstr "Arrêtés"
@@ -953,6 +1007,10 @@ msgstr "Arrêtés"
 msgctxt "server"
 msgid "Stopped"
 msgstr "Arrêté"
+
+#: ui/src/removal/gone_rows.ts
+msgid "stopped, its unit is removed"
+msgstr "arrêtée, son unité est supprimée"
 
 #: ui/src/instances/instances.ts
 msgid "Stopping"
@@ -1001,6 +1059,10 @@ msgstr "L'app de l'instance n'a pas pu être arrêtée."
 #: ui/src/state/reading.ts
 msgid "The devslot interface no longer answers."
 msgstr "L'interface devslot ne répond plus."
+
+#: ui/src/removal/gone_rows.ts
+msgid "The folder no longer exists."
+msgstr "Le dossier n'existe plus."
 
 #: ui/src/removal/removal_stage.ts
 msgid "The interface no longer answers: the removal is impossible for now."
@@ -1141,6 +1203,10 @@ msgstr "Voir le journal"
 #: ui/src/instances/panel/services_value.tsx
 msgid "View the services"
 msgstr "Voir les services"
+
+#: ui/src/removal/gone_rows.ts
+msgid "Volumes"
+msgstr "Volumes"
 
 #: ui/src/instances/instances.ts
 msgctxt "sessions"

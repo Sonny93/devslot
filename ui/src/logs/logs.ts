@@ -2,6 +2,7 @@ import { t } from '@lingui/core/macro';
 
 import { isOutOfDevslot } from '#actions/availability.ts';
 import type { Answer } from '#api.ts';
+import { isFolderMissing } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 
 export type LogAvailability = 'none' | 'out_of_devslot' | 'readable';
@@ -24,6 +25,9 @@ const ERROR_TEXTS = new Map<unknown, (name: string) => string>([
 ]);
 
 export function logAvailabilityOf(instance: Instance): LogAvailability {
+	if (isFolderMissing(instance)) {
+		return 'none';
+	}
 	if (instance.app === undefined) {
 		return 'none';
 	}

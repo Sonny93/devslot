@@ -49,6 +49,7 @@ export type Selection = {
 export type AppStatus = {
 	kind:
 		| 'pending'
+		| 'gone'
 		| 'none'
 		| 'unknown'
 		| 'foreign'
@@ -84,6 +85,11 @@ export function foreignListener(instance: Instance) {
 	);
 }
 
+/** devslot could tell that nothing is left at the path of the instance. */
+export function isFolderMissing(instance: Instance): boolean {
+	return instance.folder === 'missing';
+}
+
 function isRunning(instance: Instance): boolean {
 	const isAppAlive =
 		instance.app != null && LIVE_STATES.includes(instance.app.state);
@@ -100,7 +106,8 @@ export function inactiveDays(
 
 /** A linked worktree with no app, no session and no activity for a week. */
 export function isInactive(instance: Instance, readAtText: string): boolean {
-	if (instance.worktree !== true || isRunning(instance)) {
+	const isCandidate = instance.worktree === true && !isFolderMissing(instance);
+	if (!isCandidate || isRunning(instance)) {
 		return false;
 	}
 	if (instance.sessions.length > 0) {
@@ -230,6 +237,9 @@ export function appStatus(
 ): AppStatus {
 	if (pendingLabel !== null) {
 		return { kind: 'pending', label: pendingLabel, detail: '' };
+	}
+	if (isFolderMissing(instance)) {
+		return { kind: 'gone', label: t`Folder not found`, detail: '' };
 	}
 	const { app } = instance;
 	if (app === undefined) {

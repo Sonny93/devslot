@@ -4,6 +4,7 @@ import { t } from '@lingui/core/macro';
 import { canRun, hasOwnServices } from '#actions/availability.ts';
 import { ACTIONS, type ActionId } from '#actions/definitions.ts';
 import { unknownText } from '#format.ts';
+import { isFolderMissing } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 import { logAvailabilityOf } from '#logs/logs.ts';
 
@@ -69,6 +70,14 @@ function plainEntry(
 	return { id, label, isEnabled, description: null };
 }
 
+function removeEntry(instance: Instance, isFree: boolean): MenuEntry {
+	const label =
+		instance.worktree === true
+			? t`Remove the worktree…`
+			: t`Remove the instance…`;
+	return plainEntry('remove', label, isFree);
+}
+
 /**
  * The entries of the menu of a row, in order. `isFree` is false while an action
  * runs on the instance or the interface does not answer.
@@ -77,6 +86,9 @@ export function menuEntriesOf(
 	instance: Instance,
 	isFree: boolean
 ): MenuEntry[] {
+	if (isFolderMissing(instance)) {
+		return [removeEntry(instance, isFree)];
+	}
 	const entries: MenuEntry[] = [];
 	if (instance.app !== undefined) {
 		entries.push(
@@ -92,7 +104,7 @@ export function menuEntriesOf(
 	}
 	entries.push(plainEntry('copy_path', t`Copy the path`));
 	if (instance.worktree === true) {
-		entries.push(plainEntry('remove', t`Remove the worktree…`, isFree));
+		entries.push(removeEntry(instance, isFree));
 	}
 	return entries;
 }

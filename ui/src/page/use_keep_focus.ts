@@ -33,3 +33,18 @@ export function useKeepFocus() {
 		};
 	}, []);
 }
+
+/**
+ * A ref for a part of the panel that may disappear: the focus it held goes to
+ * the title of the panel.
+ */
+export function useFocusTitleOnRemoval() {
+	return useCallback((node: HTMLElement | null) => {
+		if (node === null) return;
+		const panel = node.closest('aside');
+		return () => {
+			if (!node.contains(document.activeElement)) return;
+			queueMicrotask(() => panel?.querySelector('h2')?.focus());
+		};
+	}, []);
+}

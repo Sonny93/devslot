@@ -2089,7 +2089,7 @@ fn should_exit_2_before_anything_runs_when_the_instance_name_is_invalid() {
 }
 
 #[test]
-fn should_exit_1_and_point_to_prune_when_the_folder_of_the_named_instance_is_gone() {
+fn should_exit_1_and_point_to_the_removal_when_the_folder_of_the_named_instance_is_gone() {
     let (project, name) = registered_project_running_an_app();
     let worktree = project.add_worktree("gone");
     worktree.run(&["up", "--no-run"]);
@@ -2104,7 +2104,8 @@ fn should_exit_1_and_point_to_prune_when_the_folder_of_the_named_instance_is_gon
         );
 
         assert_eq!(run.status, 1, "{verb}: {}", run.stderr);
-        assert!(run.stderr.contains("run ds prune"), "{verb}");
+        let command = format!("worktree rm --instance {worktree_name}");
+        assert!(run.stderr.contains(&command), "{verb}: {}", run.stderr);
     }
     assert!(project.machine().instance_names().contains(&name));
 }

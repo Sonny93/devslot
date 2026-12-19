@@ -3,6 +3,7 @@ import { useLingui } from '@lingui/react/macro';
 import { canRun } from '#actions/availability.ts';
 import { ACTIONS } from '#actions/definitions.ts';
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
+import { isFolderMissing } from '#instances/instances.ts';
 import { PrimaryButton } from '#instances/primary_button.tsx';
 import type { Instance } from '#instances/types.ts';
 import { useKeepFocus } from '#page/use_keep_focus.ts';
@@ -40,6 +41,9 @@ function AppButton({
 export function PanelActions({ instance }: Readonly<{ instance: Instance }>) {
 	const hasApp = instance.app !== undefined;
 	const isFailed = instance.app?.state === 'failed';
+	if (isFolderMissing(instance)) {
+		return <div className="panel-actions" />;
+	}
 
 	return (
 		<div className="panel-actions">

@@ -22,7 +22,8 @@
 # The subcommands named in $DOCKER_FAKE_FAIL_COMMANDS (space separated, e.g.
 # `up down`) exit 1 after logging.
 # `ps` prints the file $DOCKER_FAKE_PS when set, else `[]`.
-# `volume ls` prints the file $DOCKER_FAKE_VOLUMES when set, else nothing.
+# `volume ls` prints the file $DOCKER_FAKE_VOLUMES when set, else nothing
+# (see `list_of_project` for its lines).
 # `docker ps -aq` prints the file $DOCKER_FAKE_CONTAINERS when set, `network ls`
 # prints the file $DOCKER_FAKE_NETWORKS when set; `docker rm` and `network rm`
 # print each name they removed, like docker, and exit 0 after logging. Their names in $DOCKER_FAKE_FAIL_COMMANDS are
@@ -113,6 +114,26 @@ for failing_command in ${DOCKER_FAKE_FAIL_COMMANDS:-}; do
   fi
 done
 
+# Prints the names of a listing file, one per line, as `<name>` or
+# `<name><TAB><project>`. A project filter keeps the names of that project and
+# those without one; `--format` prints the projects instead.
+list_of_project() {
+  listing="$1"
+  shift
+  wanted=""
+  is_formatted=""
+  for argument in "$@"; do
+    case "$argument" in
+      label=com.docker.compose.project=*) wanted="${argument#label=com.docker.compose.project=}" ;;
+      --format) is_formatted="yes" ;;
+    esac
+  done
+  awk -F '\t' -v wanted="$wanted" -v formatted="$is_formatted" '
+    formatted != "" { if (NF > 1) print $2; next }
+    wanted == "" || NF < 2 || $2 == wanted { print $1 }
+  ' "$listing"
+}
+
 case "$subcommand" in
   up | down | rm | "volume rm") exit 0 ;;
   "docker rm" | "network rm")
@@ -132,7 +153,7 @@ case "$subcommand" in
         exit 0
         ;;
     esac
-    if [ -n "${DOCKER_FAKE_CONTAINERS:-}" ]; then cat "$DOCKER_FAKE_CONTAINERS"; fi
+    if [ -n "${DOCKER_FAKE_CONTAINERS:-}" ]; then list_of_project "$DOCKER_FAKE_CONTAINERS" "$@"; fi
     exit 0
     ;;
   "network ls")
@@ -144,7 +165,7 @@ case "$subcommand" in
     exit 0
     ;;
   "volume ls")
-    if [ -n "${DOCKER_FAKE_VOLUMES:-}" ]; then cat "$DOCKER_FAKE_VOLUMES"; fi
+    if [ -n "${DOCKER_FAKE_VOLUMES:-}" ]; then list_of_project "$DOCKER_FAKE_VOLUMES" "$@"; fi
     exit 0
     ;;
 esac

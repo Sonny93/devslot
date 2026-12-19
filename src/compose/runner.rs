@@ -23,6 +23,7 @@ const LISTING_TIMEOUT: Duration = Duration::from_secs(30);
 const MODEL_TIMEOUT: Duration = Duration::from_secs(30);
 const NOT_PUBLISHED: u16 = 0;
 const CONTAINER_LISTING_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.ID}}\t{{.Names}}";
+const VOLUME_PROJECT_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}";
 /// The states `docker inspect` also reports as running.
 const RUNNING_STATES: [&str; 3] = ["running", "restarting", "paused"];
 
@@ -46,6 +47,9 @@ pub struct ContainerListing {
     pub running_services: RunningServices,
     /// Every container by name, stopped ones included.
     pub containers: BTreeMap<String, ListedContainer>,
+    /// The names of the containers of each compose project, stopped ones
+    /// included.
+    pub project_containers: BTreeMap<String, Vec<String>>,
 }
 
 fn parse_container_listing(text: &str) -> ContainerListing {
@@ -71,6 +75,18 @@ fn add_listed_line(listing: &mut ContainerListing, line: &str) {
             is_running,
         };
         listing.containers.insert(name.to_owned(), container);
+    }
+    if !project.is_empty() {
+        let containers = listing
+            .project_containers
+            .entry(project.to_owned())
+            .or_default();
+        containers.extend(
+            names
+                .split(',')
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
+        );
     }
     if is_running && !project.is_empty() {
         let services = listing
@@ -175,6 +191,10 @@ pub trait ComposeRunner {
         volume_key: Option<&str>,
     ) -> Result<Vec<String>, RunnerError>;
 
+    /// The compose projects that own at least one volume, for the whole
+    /// machine, in one call.
+    fn volume_projects(&self) -> Result<BTreeSet<String>, RunnerError>;
+
     /// The compose projects that have at least one running container, with
     /// the services of those containers, for the whole machine, found by
     /// label alone in one call.
@@ -206,7 +226,22 @@ pub fn delete_project_data(
 ) -> Result<(), RunnerError> {
     runner.remove_containers(&runner.project_containers(project_name)?)?;
     runner.remove_volumes(&runner.project_volumes(project_name, None)?)?;
-    runner.remove_networks(&runner.project_networks(project_name)?)
+    delete_project_networks(runner, project_name)
+}
+
+/// Removes the networks of `project_name`. A removal that fails while no
+/// network is left succeeds: somebody else removed them in the meantime.
+pub fn delete_project_networks(
+    runner: &dyn ComposeRunner,
+    project_name: &str,
+) -> Result<(), RunnerError> {
+    let Err(error) = runner.remove_networks(&runner.project_networks(project_name)?) else {
+        return Ok(());
+    };
+    if runner.project_networks(project_name)?.is_empty() {
+        return Ok(());
+    }
+    Err(error)
 }
 
 /// The real `docker`.
@@ -215,6 +250,7 @@ pub struct DockerRunner {
     program: OsString,
     containers_timeout: Duration,
     listing_timeout: Duration,
+    removal_timeout: Option<Duration>,
 }
 
 impl DockerRunner {
@@ -229,6 +265,19 @@ impl DockerRunner {
             program: program.into(),
             containers_timeout: CONTAINERS_TIMEOUT,
             listing_timeout: LISTING_TIMEOUT,
+            removal_timeout: None,
+        }
+    }
+
+    /// Like [`Self::from_environment`] for `ds ls`, which must answer fast:
+    /// every call, removals included, is bounded by the short timeout and
+    /// nothing Docker prints is shown.
+    pub fn for_listing() -> Self {
+        let runner = Self::from_environment();
+        Self {
+            listing_timeout: runner.containers_timeout,
+            removal_timeout: Some(runner.containers_timeout),
+            ..runner
         }
     }
 
@@ -377,6 +426,18 @@ impl ComposeRunner for DockerRunner {
         self.list_names(command, "volume ls")
     }
 
+    fn volume_projects(&self) -> Result<BTreeSet<String>, RunnerError> {
+        let mut command = self.plain_command(&[]);
+        command
+            .args(["volume", "ls"])
+            .args([
+                "--filter".to_owned(),
+                format!("label={COMPOSE_PROJECT_LABEL}"),
+            ])
+            .args(["--format", VOLUME_PROJECT_FORMAT]);
+        Ok(self.list_names(command, "volume ls")?.into_iter().collect())
+    }
+
     fn list_containers(&self) -> Result<ContainerListing, RunnerError> {
         let mut command = self.plain_command(&[]);
         command
@@ -440,7 +501,11 @@ impl DockerRunner {
             return Ok(());
         }
         let mut command = self.plain_command(&[]);
-        command.args(base).args(names).stdout(Stdio::null());
+        command.args(base).args(names);
+        if let Some(timeout) = self.removal_timeout {
+            return self.run_captured(command, timeout, name).map(drop);
+        }
+        command.stdout(Stdio::null());
         self.run_with_errors_visible(command, name)
     }
 }
@@ -531,6 +596,8 @@ pub mod testing {
         project_containers: Vec<String>,
         networks: Vec<String>,
         running_services: RunningServices,
+        listed_containers: BTreeMap<String, Vec<String>>,
+        volume_projects: BTreeSet<String>,
         model: Option<String>,
         failing_commands: Vec<&'static str>,
         calls: RefCell<Vec<RecordedCall>>,
@@ -569,6 +636,21 @@ pub mod testing {
         #[must_use]
         pub fn with_running_services(mut self, running: RunningServices) -> Self {
             self.running_services = running;
+            self
+        }
+
+        /// Lists `containers` for the compose project `project`.
+        #[must_use]
+        pub fn with_listed_containers(mut self, project: &str, containers: Vec<String>) -> Self {
+            self.listed_containers
+                .insert(project.to_owned(), containers);
+            self
+        }
+
+        /// Answers `volume_projects` with `projects`.
+        #[must_use]
+        pub fn with_volume_projects(mut self, projects: &[&str]) -> Self {
+            self.volume_projects = projects.iter().map(|&name| name.to_owned()).collect();
             self
         }
 
@@ -647,10 +729,16 @@ pub mod testing {
             Ok(self.volumes.clone())
         }
 
+        fn volume_projects(&self) -> Result<BTreeSet<String>, RunnerError> {
+            self.record("volume projects", None, Vec::new())?;
+            Ok(self.volume_projects.clone())
+        }
+
         fn list_containers(&self) -> Result<ContainerListing, RunnerError> {
             self.record("docker ps", None, Vec::new())?;
             Ok(ContainerListing {
                 running_services: self.running_services.clone(),
+                project_containers: self.listed_containers.clone(),
                 ..ContainerListing::default()
             })
         }

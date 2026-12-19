@@ -5,6 +5,7 @@ import { msg, plural, t } from '@lingui/core/macro';
 
 import { unknownText } from '#format.ts';
 import type { Instance } from '#instances/types.ts';
+import { goneRowsOf } from '#removal/gone_rows.ts';
 import { type Preview, canRemove } from '#removal/preview.ts';
 import {
 	type Blocker,
@@ -138,6 +139,7 @@ export function checkRowsOf(
 	preview: Readonly<Preview>,
 	databases: SharedDatabases[]
 ): CheckRow[] {
+	if (preview.folder === 'missing') return goneRowsOf(preview);
 	const kept: CheckRow[] = preview.kept
 		? [{ tone: 'fate', label: t`Kept`, text: keptSentence(preview.kept) }]
 		: [];
@@ -149,6 +151,9 @@ export function checkRowsOf(
 }
 
 export function nothingToLoseText(preview: Readonly<Preview>): string {
+	if (preview.folder === 'missing') {
+		return t`Only what is listed above is deleted. The git branch is kept.`;
+	}
 	const nothing = t`Nothing to lose, as far as devslot knows.`;
 	return preview.deletes_ignored_files
 		? `${nothing} ${t`Ignored files (.env, local databases) go with the folder, as does the data of the instance.`}`

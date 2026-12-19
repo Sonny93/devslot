@@ -77,6 +77,10 @@ msgstr "{count, plural, one {# uncommitted change.} other {# uncommitted changes
 msgid "{count, plural, one {session {titles}} other {sessions {titles}}}"
 msgstr "{count, plural, one {session {titles}} other {sessions {titles}}}"
 
+#: ui/src/removal/gone_rows.ts
+msgid "{database} on the shared server {server}"
+msgstr "{database} on the shared server {server}"
+
 #: ui/src/format.ts
 msgid "{days} d"
 msgstr "{days} d"
@@ -243,6 +247,7 @@ msgid "another removal was running"
 msgstr "another removal was running"
 
 #: ui/src/instances/panel/machine_facts.tsx
+#: ui/src/removal/gone_rows.ts
 #: ui/src/services/server_users.tsx
 msgid "App"
 msgstr "App"
@@ -264,6 +269,7 @@ msgid "at {clock}"
 msgstr "at {clock}"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 #: ui/src/removal/removal_body.tsx
 msgid "Blocks"
 msgstr "Blocks"
@@ -309,6 +315,10 @@ msgstr "common"
 msgid "Container not found"
 msgstr "Container not found"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Containers"
+msgstr "Containers"
+
 #: ui/src/instances/panel/copy_text_button.tsx
 msgid "Copied"
 msgstr "Copied"
@@ -330,6 +340,7 @@ msgid "crash (core dump)"
 msgstr "crash (core dump)"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 #: ui/src/services/shared_servers.ts
 msgid "Database"
 msgstr "Database"
@@ -380,6 +391,10 @@ msgstr "devslot would refuse this removal"
 msgid "Direct address"
 msgstr "Direct address"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Docker or systemd did not answer: what is left is unknown."
+msgstr "Docker or systemd did not answer: what is left is unknown."
+
 #: ui/src/services/services_page.tsx
 msgid "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
 msgstr "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
@@ -400,9 +415,21 @@ msgstr "exit code"
 msgid "Failed"
 msgstr "Failed"
 
+#: ui/src/removal/gone_rows.ts
+msgid "failed, its unit is removed"
+msgstr "failed, its unit is removed"
+
 #: ui/src/removal/refusal_box.tsx
 msgid "Fix the cause in the worktree, then come back."
 msgstr "Fix the cause in the worktree, then come back."
+
+#: ui/src/removal/gone_rows.ts
+msgid "Folder"
+msgstr "Folder"
+
+#: ui/src/instances/instances.ts
+msgid "Folder not found"
+msgstr "Folder not found"
 
 #: ui/src/instances/instances.ts
 msgid "for {duration}"
@@ -627,6 +654,10 @@ msgctxt "masculine"
 msgid "none"
 msgstr "none"
 
+#: ui/src/removal/gone_rows.ts
+msgid "Nothing is left but the entry in the list."
+msgstr "Nothing is left but the entry in the list."
+
 #: ui/src/shell/summary.ts
 msgid "Nothing read yet."
 msgstr "Nothing read yet."
@@ -636,6 +667,7 @@ msgid "Nothing to lose, as far as devslot knows."
 msgstr "Nothing to lose, as far as devslot knows."
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 msgid "OK"
 msgstr "OK"
 
@@ -650,6 +682,10 @@ msgstr "One mailbox for all the instances: the mails of each app end up together
 #: ui/src/services/services_page.tsx
 msgid "One server per image, one database per instance"
 msgstr "One server per image, one database per instance"
+
+#: ui/src/removal/check_rows.ts
+msgid "Only what is listed above is deleted. The git branch is kept."
+msgstr "Only what is listed above is deleted. The git branch is kept."
 
 #: ui/src/actions/availability.ts
 #: ui/src/instances/open_link.tsx
@@ -804,6 +840,19 @@ msgid "Remove {name}"
 msgstr "Remove {name}"
 
 #: ui/src/removal/open_removal_window.tsx
+msgid "Remove the instance {name}?"
+msgstr "Remove the instance {name}?"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Remove the instance <0>{name}</0>?"
+msgstr "Remove the instance <0>{name}</0>?"
+
+#: ui/src/actions/menu_entries.ts
+#: ui/src/instances/panel/remove_section.tsx
+msgid "Remove the instance…"
+msgstr "Remove the instance…"
+
+#: ui/src/removal/open_removal_window.tsx
 msgid "Remove the worktree {name}?"
 msgstr "Remove the worktree {name}?"
 
@@ -856,6 +905,10 @@ msgstr "running"
 #: ui/src/services/shared_servers.ts
 msgid "Running"
 msgstr "Running"
+
+#: ui/src/removal/gone_rows.ts
+msgid "running, it is stopped first"
+msgstr "running, it is stopped first"
 
 #: ui/src/shell/summary.ts
 msgid "services"
@@ -945,6 +998,7 @@ msgid "Stopped"
 msgstr "Stopped"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/gone_rows.ts
 msgctxt "processes"
 msgid "Stopped"
 msgstr "Stopped"
@@ -953,6 +1007,10 @@ msgstr "Stopped"
 msgctxt "server"
 msgid "Stopped"
 msgstr "Stopped"
+
+#: ui/src/removal/gone_rows.ts
+msgid "stopped, its unit is removed"
+msgstr "stopped, its unit is removed"
 
 #: ui/src/instances/instances.ts
 msgid "Stopping"
@@ -1001,6 +1059,10 @@ msgstr "The app of the instance could not be stopped."
 #: ui/src/state/reading.ts
 msgid "The devslot interface no longer answers."
 msgstr "The devslot interface no longer answers."
+
+#: ui/src/removal/gone_rows.ts
+msgid "The folder no longer exists."
+msgstr "The folder no longer exists."
 
 #: ui/src/removal/removal_stage.ts
 msgid "The interface no longer answers: the removal is impossible for now."
@@ -1141,6 +1203,10 @@ msgstr "View the log"
 #: ui/src/instances/panel/services_value.tsx
 msgid "View the services"
 msgstr "View the services"
+
+#: ui/src/removal/gone_rows.ts
+msgid "Volumes"
+msgstr "Volumes"
 
 #: ui/src/instances/instances.ts
 msgctxt "sessions"

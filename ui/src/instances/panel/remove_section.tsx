@@ -1,7 +1,11 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 
 import { useInstanceControls } from '#actions/use_instance_controls.ts';
-import { projectLabel, projectOf } from '#instances/instances.ts';
+import {
+	isFolderMissing,
+	projectLabel,
+	projectOf,
+} from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
@@ -31,7 +35,11 @@ function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
 				onClick={open}
 			>
 				<Icon name="trash" />
-				<Trans>Remove the worktree…</Trans>
+				{instance.worktree ? (
+					<Trans>Remove the worktree…</Trans>
+				) : (
+					<Trans>Remove the instance…</Trans>
+				)}
 			</button>
 			<p className="muted-small">
 				<Trans>
@@ -45,12 +53,13 @@ function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
 export function RemoveSection({ instance }: Readonly<{ instance: Instance }>) {
 	const { t } = useLingui();
 	const project = projectLabel(projectOf(instance));
-	if (instance.worktree === null) {
+	const isRemovable = instance.worktree === true || isFolderMissing(instance);
+	if (!isRemovable && instance.worktree === null) {
 		return null;
 	}
 	return (
 		<div className="remove-section">
-			{instance.worktree ? (
+			{isRemovable ? (
 				<RemoveButton instance={instance} />
 			) : (
 				<p className="muted-small">

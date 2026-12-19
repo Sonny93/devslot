@@ -10,6 +10,7 @@ const LOOKS: Record<AppStatus['kind'], Look> = {
 	unknown: { icon: 'info', tone: 'tone-off' },
 	failed: { icon: 'failed', tone: 'tone-bad' },
 	foreign: { icon: 'foreign', tone: 'tone-warn' },
+	gone: { icon: 'foreign', tone: 'tone-warn' },
 	starting: { icon: 'progress', tone: 'tone-info' },
 	stopping: { icon: 'progress', tone: 'tone-info' },
 	pending: { icon: 'progress', tone: 'tone-info' },

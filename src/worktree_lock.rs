@@ -82,6 +82,14 @@ impl WorktreeKey {
         })
     }
 
+    /// The key of the worktree at a path the registry holds, which is
+    /// canonical: it has one even when its parent folder is gone too.
+    pub fn of_registered(path: &Path) -> Self {
+        Self::of(path).unwrap_or_else(|| Self {
+            path: path.to_path_buf(),
+        })
+    }
+
     /// The worktree path with its parent folder resolved.
     pub fn path(&self) -> &Path {
         &self.path

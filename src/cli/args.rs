@@ -265,7 +265,7 @@ pub enum WorktreeAction {
     /// Fast-forward the main checkout's branch onto this worktree's branch
     #[command(after_help = worktree_land_help())]
     Land(WorktreeLandArguments),
-    /// Stop the processes of a worktree's instance, delete its data and remove the worktree
+    /// Stop the processes of a worktree's instance, delete its data and remove the worktree (or forget an instance whose folder is gone)
     #[command(after_help = worktree_rm_help())]
     Rm(WorktreeRmArguments),
 }

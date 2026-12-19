@@ -84,6 +84,14 @@ fn sync_block(checkout: &Checkout, instance: &InstanceRecord) -> Result<(), Tool
     Ok(())
 }
 
+/// Whether `instance` holds something on a shared server.
+pub fn has_shared_assignment(instance: &InstanceRecord) -> bool {
+    instance
+        .shared
+        .iter()
+        .any(|shared| shared.assignment.is_some())
+}
+
 /// Drops the databases of `instance` and removes the servers nobody uses any
 /// more, before its registry entry is forgotten. An instance without a
 /// database on a shared server costs no Docker call.
@@ -92,11 +100,7 @@ pub fn release_shared(
     instance: &InstanceRecord,
     deadline: Option<Deadline>,
 ) -> Result<(), SharedError> {
-    if instance
-        .shared
-        .iter()
-        .all(|shared| shared.assignment.is_none())
-    {
+    if !has_shared_assignment(instance) {
         return Ok(());
     }
     let docker = DockerCli::from_environment();

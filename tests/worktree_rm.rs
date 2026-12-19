@@ -769,6 +769,175 @@ fn should_only_show_the_preview_with_dry_run_without_json() {
     assert_eq!(sandbox.main.machine().docker_log(), Vec::<String>::new());
 }
 
+/// A worktree with an instance and a neighbour, its folder deleted by hand,
+/// and a volume listing that holds one volume of each.
+struct GoneWorktree {
+    sandbox: Sandbox,
+    path: PathBuf,
+    name: String,
+    neighbour_name: String,
+    volumes: String,
+}
+
+fn gone_worktree() -> GoneWorktree {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let neighbour = sandbox.created("feature-y");
+    let name = sandbox.instance_name_of(&path);
+    let neighbour_name = sandbox.instance_name_of(&neighbour);
+    let listing = format!("{name}_data\t{name}\n{neighbour_name}_data\t{neighbour_name}\n");
+    let volumes = sandbox
+        .main
+        .machine()
+        .write_scratch("volumes.txt", &listing)
+        .display()
+        .to_string();
+    std::fs::remove_dir_all(&path).unwrap();
+    sandbox.main.machine().clear_docker_log();
+    GoneWorktree {
+        sandbox,
+        path,
+        name,
+        neighbour_name,
+        volumes,
+    }
+}
+
+impl GoneWorktree {
+    fn remove_with_volumes(&self, arguments: &[&str]) -> Run {
+        let mut command = vec!["worktree", "rm"];
+        command.extend(arguments);
+        self.sandbox
+            .main
+            .run_with(&command, &[("DOCKER_FAKE_VOLUMES", &self.volumes)])
+    }
+
+    fn instance_count(&self) -> usize {
+        self.sandbox.main.machine().instance_names().len()
+    }
+}
+
+#[test]
+fn should_delete_what_a_gone_instance_left_and_keep_its_neighbour_and_branch() {
+    let gone = gone_worktree();
+
+    let run = gone.remove_with_volumes(&["--instance", &gone.name, "--yes"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let listed = format!("volumes:              {}_data\n", gone.name);
+    assert!(run.stdout.contains(&listed), "{}", run.stdout);
+    let machine = gone.sandbox.main.machine();
+    let log = machine.docker_log().join("\n");
+    assert!(
+        log.contains(&format!("volume rm {}_data", gone.name)),
+        "{log}"
+    );
+    assert!(!log.contains(&gone.neighbour_name), "{log}");
+    assert_eq!(machine.instance_names(), vec![gone.neighbour_name.clone()]);
+    let main = gone.sandbox.main_path();
+    assert_ne!(git_output(&main, &["branch", "--list", "feature-x"]), "");
+    assert!(main.join(".git/worktrees/feature-x").exists());
+}
+
+#[test]
+fn should_ask_before_deleting_what_is_left_of_a_gone_instance_given_by_path() {
+    let gone = gone_worktree();
+
+    let run = gone.remove_with_volumes(&[gone.path.to_str().unwrap()]);
+
+    assert_ne!(run.status, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("(folder missing)"), "{}", run.stdout);
+    assert_eq!(gone.instance_count(), 2);
+}
+
+#[test]
+fn should_forget_a_gone_instance_without_asking_when_nothing_is_left() {
+    let gone = gone_worktree();
+
+    let run = gone.sandbox.remove(&["feature-x"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(gone.instance_count(), 1);
+}
+
+#[test]
+fn should_preview_what_a_gone_instance_left_as_json() {
+    let gone = gone_worktree();
+
+    let run = gone.remove_with_volumes(&["--instance", &gone.name, "--dry-run", "--json"]);
+
+    let preview = json_of(&run);
+    assert_eq!(preview["folder"], "missing");
+    assert_eq!(preview["removable"], true);
+    assert_eq!(preview["branch"], serde_json::Value::Null);
+    assert_eq!(
+        preview["remains"],
+        json!({"containers": [], "volumes": [format!("{}_data", gone.name)], "app": null})
+    );
+}
+
+#[test]
+fn should_refuse_as_changed_when_the_remains_differ_from_the_preview() {
+    let gone = gone_worktree();
+    let dry_run = ["--instance", &gone.name, "--dry-run", "--json"];
+    let preview = json_of(&gone.sandbox.remove(&dry_run));
+    let expect = format!("--expect={}", preview["digest"].as_str().unwrap());
+
+    let run = gone.remove_with_volumes(&["--instance", &gone.name, "--yes", "--json", &expect]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(json_of(&run)["code"], "changed");
+    assert_eq!(gone.instance_count(), 2);
+}
+
+#[test]
+fn should_refuse_as_changed_when_the_folder_came_back_after_the_preview() {
+    let gone = gone_worktree();
+    let dry_run = ["--instance", &gone.name, "--dry-run", "--json"];
+    let preview = json_of(&gone.remove_with_volumes(&dry_run));
+    let expect = format!("--expect={}", preview["digest"].as_str().unwrap());
+    std::fs::create_dir(&gone.path).unwrap();
+
+    let run = gone.remove_with_volumes(&["--instance", &gone.name, "--yes", "--json", &expect]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert_eq!(json_of(&run)["code"], "changed");
+    assert_eq!(gone.instance_count(), 2);
+}
+
+#[test]
+fn should_report_unexamined_when_docker_cannot_list_what_is_left() {
+    let gone = gone_worktree();
+
+    let run = gone.sandbox.main.run_with(
+        &[
+            "worktree",
+            "rm",
+            "--instance",
+            &gone.name,
+            "--dry-run",
+            "--json",
+        ],
+        &[("DOCKER_FAKE_FAIL_COMMANDS", "volume_ls")],
+    );
+
+    let preview = json_of(&run);
+    assert_eq!(preview["removable"], false);
+    assert_eq!(preview["blockers"], json!([{"code": "unexamined"}]));
+}
+
+#[test]
+fn should_keep_the_error_and_delete_nothing_when_a_dangling_symlink_took_the_path() {
+    let gone = gone_worktree();
+    std::os::unix::fs::symlink("/nonexistent/target", &gone.path).unwrap();
+
+    let run = gone.remove_with_volumes(&["--instance", &gone.name, "--yes"]);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("does not exist"), "{}", run.stderr);
+    assert_eq!(gone.instance_count(), 2);
+}
+
 #[test]
 fn should_refuse_an_instance_whose_folder_is_now_a_symlink_to_another_instance() {
     let sandbox = sandbox();
@@ -796,4 +965,53 @@ fn should_refuse_an_instance_whose_folder_is_now_a_symlink_to_another_instance()
             .instance_names()
             .contains(&neighbour_name)
     );
+}
+
+#[test]
+fn should_stop_what_devslot_launched_for_a_gone_instance_and_nothing_else() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let name = sandbox.instance_name_of(&path);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut launched = Command::new("sleep")
+        .arg("60")
+        .env("DEVSLOT_RUN", &name)
+        .current_dir(elsewhere.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut shell = spawn_sleeper(elsewhere.path(), Some(&name));
+    std::fs::remove_dir_all(&path).unwrap();
+
+    let run = sandbox.remove(&[path.to_str().unwrap(), "--yes"]);
+
+    let launched_status = wait_for_exit(&mut launched);
+    let is_shell_alive = shell.try_wait().unwrap().is_none();
+    let _ = launched.kill();
+    let _ = shell.kill();
+    let _ = launched.wait();
+    let _ = shell.wait();
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(launched_status.is_some());
+    assert!(is_shell_alive);
+}
+
+#[test]
+fn should_refuse_to_remove_a_gone_instance_while_a_program_runs_in_its_folder() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let mut worker = spawn_sleeper(&path, None);
+    std::fs::remove_dir_all(&path).unwrap();
+
+    let run = sandbox.remove(&[path.to_str().unwrap(), "--yes"]);
+
+    let is_worker_alive = worker.try_wait().unwrap().is_none();
+    let _ = worker.kill();
+    let _ = worker.wait();
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains(&worker.id().to_string()));
+    assert!(is_worker_alive);
+    assert_eq!(sandbox.main.machine().instance_names().len(), 1);
 }

@@ -22,8 +22,11 @@ export function openRemovalWindow({
 			return document.querySelector<HTMLElement>(openerSelector);
 		},
 	};
-	const { name } = instance;
-	const titleOf = () => t`Remove the worktree ${name}?`;
+	const { name, worktree } = instance;
+	const titleOf = () =>
+		worktree === true
+			? t`Remove the worktree ${name}?`
+			: t`Remove the instance ${name}?`;
 	const opened = Modal.call({
 		'aria-label': titleOf(),
 		size: 'md',

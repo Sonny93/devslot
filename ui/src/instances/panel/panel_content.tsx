@@ -16,19 +16,28 @@ import { WorkSection } from '#instances/panel/work_section.tsx';
 import type { Instance } from '#instances/types.ts';
 import { logAvailabilityOf } from '#logs/logs.ts';
 import { usePage } from '#page/page_context.ts';
+import { useFocusTitleOnRemoval } from '#page/use_keep_focus.ts';
 
 type PanelContentProps = { instance: Instance; isOpen: boolean };
 
 function Journal({ instance, isOpen }: Readonly<PanelContentProps>) {
+	const ref = useFocusTitleOnRemoval();
 	const availability = logAvailabilityOf(instance);
 	if (availability === 'none') {
 		return null;
 	}
-	if (availability === 'out_of_devslot') {
-		return <NoJournalSection name={instance.name} />;
-	}
 	return (
-		<JournalSection key={instance.name} name={instance.name} isOpen={isOpen} />
+		<div ref={ref}>
+			{availability === 'out_of_devslot' ? (
+				<NoJournalSection name={instance.name} />
+			) : (
+				<JournalSection
+					key={instance.name}
+					name={instance.name}
+					isOpen={isOpen}
+				/>
+			)}
+		</div>
 	);
 }
 

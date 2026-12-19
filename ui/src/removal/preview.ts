@@ -8,8 +8,17 @@ import type { Blocker, Kept, ReportedProcess } from '#removal/sentences.ts';
 
 const DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 
+export type Remains = {
+	containers: string[];
+	volumes: string[];
+	app: 'running' | 'stopped' | 'failed' | null;
+};
+
 export type Preview = {
 	path?: string;
+	folder?: 'present' | 'missing';
+	remains?: Remains;
+	shared_databases?: { server: string; database: string }[];
 	branch?: { name?: string; will_be_deleted?: boolean } | null;
 	removable: boolean;
 	blockers: Blocker[];

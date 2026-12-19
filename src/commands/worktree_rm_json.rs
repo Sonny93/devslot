@@ -27,6 +27,7 @@ use crate::instance_processes::{
     Requester, SystemProcesses, find_foreign_processes, find_instance_processes, is_session_alive,
 };
 use crate::kept_worktrees;
+use crate::report::FolderState;
 use crate::session_leases;
 use crate::session_records;
 use crate::worktree_identity::WorktreeIdentity;
@@ -77,15 +78,15 @@ fn remove(
     examination: Examination,
 ) -> Result<u8, ToolError> {
     let path = PathBuf::from(&examination.report.path);
-    if !examination.report.removable {
-        return refuse_blockers(&path, examination.report.blockers);
-    }
     if arguments
         .expect
         .as_ref()
         .is_some_and(|expected| *expected != examination.report.digest)
     {
         return refuse_changed(&path);
+    }
+    if !examination.report.removable {
+        return refuse_blockers(&path, examination.report.blockers);
     }
     let (Some(key), Some(identity)) = (examination.key.as_ref(), examination.identity.as_ref())
     else {
@@ -168,6 +169,7 @@ fn not_a_worktree(path: &Path) -> Examination {
         report: PreviewReport {
             version: REPORT_VERSION,
             path: path.display().to_string(),
+            folder: FolderState::Present,
             instance,
             branch: None,
             removable: false,
@@ -184,6 +186,7 @@ fn not_a_worktree(path: &Path) -> Examination {
             left_running: Vec::new(),
             deletes_ignored_files: false,
             shared_databases: Vec::new(),
+            remains: None,
             kept: None,
         },
         identity: None,
@@ -241,6 +244,7 @@ fn examine_worktree(prepared: &PreparedRemoval, state_directory: &Path) -> Exami
     let report = PreviewReport {
         version: REPORT_VERSION,
         path: removal.path.display().to_string(),
+        folder: FolderState::Present,
         instance: scope.map(|scope| scope.name),
         branch,
         removable: blockers.is_empty(),
@@ -250,6 +254,7 @@ fn examine_worktree(prepared: &PreparedRemoval, state_directory: &Path) -> Exami
         left_running,
         deletes_ignored_files: true,
         shared_databases,
+        remains: None,
         kept: kept.as_ref().map(KeptReport::from),
     };
     Examination {

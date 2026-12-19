@@ -3,6 +3,7 @@
 
 use crate::checkout::Checkout;
 use crate::cli::exit_code;
+use crate::commands::gone_instance::is_gone;
 use crate::compose::runner::ComposeTarget;
 use crate::compose::selection::select_dev_compose;
 use crate::environment::{InstanceEnvironment, build_environment, compose_file_paths};
@@ -38,7 +39,7 @@ pub fn locate_checkout() -> Result<Checkout, ToolError> {
 }
 
 const UNKNOWN_INSTANCE_MESSAGE: &str = "ds: error: no instance is named";
-const GONE_FOLDER_MESSAGE: &str = "the folder of this instance is gone; run ds prune";
+const UNUSABLE_FOLDER_MESSAGE: &str = "the folder of this instance is gone";
 
 /// Which checkout a command acts on.
 #[derive(Debug)]
@@ -62,13 +63,20 @@ pub fn resolve_target(instance: Option<&str>) -> Result<Target, ToolError> {
         eprintln!("{UNKNOWN_INSTANCE_MESSAGE} {name}; ds ls lists the instances");
         return Ok(Target::Refused(exit_code::UNKNOWN_INSTANCE));
     };
+    if is_gone(&record.path) {
+        eprintln!(
+            "ds: error: {name}: its folder {} no longer exists; to delete what is left of it: ds worktree rm --instance {name}",
+            record.path.display()
+        );
+        return Ok(Target::Refused(exit_code::ERROR));
+    }
     if !record.path.is_dir() {
-        eprintln!("ds: error: {name}: {GONE_FOLDER_MESSAGE}");
+        eprintln!("ds: error: {name}: {UNUSABLE_FOLDER_MESSAGE}");
         return Ok(Target::Refused(exit_code::ERROR));
     }
     let checkout = Checkout::locate(&record.path)?;
     if normalize_path(&checkout.root) != normalize_path(&record.path) {
-        eprintln!("ds: error: {name}: {GONE_FOLDER_MESSAGE}");
+        eprintln!("ds: error: {name}: {UNUSABLE_FOLDER_MESSAGE}");
         return Ok(Target::Refused(exit_code::ERROR));
     }
     Ok(Target::Checkout(checkout))

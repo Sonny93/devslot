@@ -186,6 +186,38 @@ fn should_refuse_worktree_rm_and_keep_everything_when_a_live_session_holds_the_l
 }
 
 #[test]
+fn should_refuse_to_remove_a_gone_worktree_that_a_live_session_still_leases() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feature-x");
+    let session = sandbox.spawn_session();
+    let start_time = start_time_of(session.id());
+    sandbox.write_lease(
+        &path,
+        session.id().try_into().unwrap(),
+        start_time,
+        "abc-123",
+    );
+    std::fs::remove_dir_all(&path).unwrap();
+    sandbox.main.machine().clear_docker_log();
+
+    let run = sandbox.remove("feature-x");
+    let preview = sandbox.main.run(&[
+        "worktree",
+        "rm",
+        path.to_str().unwrap(),
+        "--dry-run",
+        "--json",
+    ]);
+    kill(session);
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("abc-123"), "{}", run.stderr);
+    let preview: serde_json::Value = serde_json::from_str(&preview.stdout).unwrap();
+    assert_eq!(preview["blockers"][0]["code"], "session");
+    assert_eq!(sandbox.main.machine().instance_names().len(), 1);
+}
+
+#[test]
 fn should_name_force_and_yes_and_keep_the_worktree_when_no_option_is_given_without_a_terminal() {
     let sandbox = sandbox();
     let path = sandbox.created("feature-x");

@@ -222,12 +222,24 @@ pub struct SharedService {
 /// `"services"`: the `services` field of each instance; `"kept"`: the root
 /// `kept_worktrees` key; `"activity"`: the `last_activity` field;
 /// `"describe"`: `ds describe`, and the `description` and `ticket` fields;
+/// `"folder"`: the `folder` field, and the removal of an instance whose folder
+/// is gone;
 /// `"shared"`: the filled `shared` array, the `shared` key of the ports that
 /// run on a server of it, and `ds psql`.
-pub const CAPABILITIES: [&str; 11] = [
-    "activity", "app", "describe", "instance", "kept", "logs", "restart", "services", "sessions",
-    "shared", "ui",
+pub const CAPABILITIES: [&str; 12] = [
+    "activity", "app", "describe", "folder", "instance", "kept", "logs", "restart", "services",
+    "sessions", "shared", "ui",
 ];
+
+/// Whether the folder of an instance is still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderState {
+    /// The folder exists, or the system cannot tell.
+    Present,
+    /// The system says the folder does not exist.
+    Missing,
+}
 
 /// The ticket of a worktree, in the shape `ds ls --json` and `ds info --json`
 /// print: the link and its domain, both from the same URL parse.
@@ -407,6 +419,8 @@ pub struct ListedInstance {
     pub project: Option<String>,
     /// The checkout root.
     pub path: String,
+    /// Whether the folder at `path` is still there.
+    pub folder: FolderState,
     /// Whether git counts the checkout as a linked worktree; `null` for an
     /// entry saved before devslot stored it.
     pub worktree: Option<bool>,

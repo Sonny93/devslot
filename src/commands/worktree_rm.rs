@@ -7,6 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::gone_instance::is_gone;
 use super::hook::worktree_create::{target_path, validate_name};
 use super::machine::{Machine, find_instance_by_name, locate_checkout};
 use super::worktree_removal::{
@@ -14,6 +15,7 @@ use super::worktree_removal::{
     describe_unsaved_work_needing, describe_use_needing, ensure_listed_and_unlocked,
     live_other_sessions, prepare_removal, remove_from_terminal,
 };
+use super::worktree_rm_gone::run_gone_removal;
 use super::worktree_rm_json::run_worktree_rm_json;
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeRmArguments;
@@ -48,6 +50,8 @@ const IGNORED_FILES_WARNING: &str =
 /// Where the argument pointed, or why it pointed nowhere.
 pub(super) enum Resolution {
     Found(Target),
+    /// The folder is gone and the registry holds an instance there.
+    Gone(Box<InstanceRecord>),
     Refused(u8),
 }
 
@@ -86,6 +90,7 @@ pub fn run_worktree_rm(arguments: &WorktreeRmArguments) -> Result<u8, ToolError>
     }
     let target = match resolve_argument(arguments)? {
         Resolution::Found(target) => target,
+        Resolution::Gone(instance) => return run_gone_removal(arguments, &instance),
         Resolution::Refused(code) => return Ok(code),
     };
     let paths = DevslotPaths::from_process()?;
@@ -316,6 +321,9 @@ fn resolve_path(
             repository_main_root,
         })),
         Err(error) if error.kind() == ErrorKind::NotFound => {
+            if let Some(instance) = gone_instance_at(path)? {
+                return Ok(Resolution::Gone(Box::new(instance)));
+            }
             eprintln!(
                 "ds: error: {} does not exist; nothing was removed",
                 path.display()
@@ -328,6 +336,16 @@ fn resolve_path(
         }
         .into()),
     }
+}
+
+/// The instance registered at `path` when nothing exists there any more; a
+/// dangling symlink is still something.
+fn gone_instance_at(path: &Path) -> Result<Option<InstanceRecord>, ToolError> {
+    if !is_gone(path) {
+        return Ok(None);
+    }
+    let machine = Machine::from_process()?;
+    Ok(machine.store.read()?.find(path).cloned())
 }
 
 fn build_preview(

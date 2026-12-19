@@ -2,7 +2,7 @@ import { t } from '@lingui/core/macro';
 
 import type { ActionId } from '#actions/definitions.ts';
 import { safeLink } from '#format.ts';
-import { foreignListener } from '#instances/instances.ts';
+import { foreignListener, isFolderMissing } from '#instances/instances.ts';
 import type { Instance, RunningAction } from '#instances/types.ts';
 
 const ENABLING_STATES: Record<'start' | 'restart' | 'stop', string[]> = {
@@ -45,11 +45,14 @@ export function isOutOfDevslot(instance: Instance): boolean {
 }
 
 export function directAddressOf(instance: Instance): string | null {
-	return safeLink(instance.app_url, 'local');
+	return isFolderMissing(instance) ? null : safeLink(instance.app_url, 'local');
 }
 
 /** The address "Open" goes to: the Tunneler link when the instance has one. */
 export function openTargetOf(instance: Instance): OpenTarget | null {
+	if (isFolderMissing(instance)) {
+		return null;
+	}
 	const tunneler = safeLink(instance.tunneler?.url, 'tunneler');
 	if (tunneler !== null) {
 		return { href: tunneler, isTunneler: true };
@@ -68,6 +71,9 @@ function openButtonOf(instance: Instance): PrimaryAction {
 /** The main button of an instance. */
 export function primaryActionOf(instance: Instance): PrimaryAction {
 	const { app } = instance;
+	if (isFolderMissing(instance)) {
+		return { kind: 'none' };
+	}
 	if (isOutOfDevslot(instance)) {
 		return openButtonOf(instance);
 	}
@@ -92,6 +98,9 @@ export function primaryActionOf(instance: Instance): PrimaryAction {
 
 /** Whether the state of the instance lets the action run, blockers aside. */
 export function canRun(instance: Instance, actionId: ActionId): boolean {
+	if (isFolderMissing(instance)) {
+		return false;
+	}
 	if (actionId === 'stop-all') {
 		return hasOwnServices(instance);
 	}

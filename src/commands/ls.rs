@@ -1,7 +1,8 @@
 //! `ds ls`: every instance of the machine, from the registry, with whether
 //! its services run, where its app is, its branch and its sessions. One Docker
 //! call, one `systemctl` call and one pass over `/proc` for the whole machine,
-//! no lock, no `git` or `claude` call. The files read per instance are small
+//! no `git` or `claude` call. It writes only to forget the gone instances that
+//! hold nothing (see `gone_forget`). The files read per instance are small
 //! and bounded: its `devslot.local.toml`, its `devslot.toml`, its `HEAD`.
 
 use std::collections::BTreeMap;
@@ -15,15 +16,20 @@ use crate::branch::current_branch;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
+use crate::commands::gone_forget::forget_empty_gone_instances;
+use crate::commands::gone_instance::is_gone;
 use crate::commands::info::info_port;
 use crate::commands::machine::Machine;
 use crate::commands::shared_step::is_switched_service;
-use crate::compose::runner::{ComposeRunner, DockerRunner, ListedContainer, RunningServices};
+use crate::compose::runner::{
+    ComposeRunner, ContainerListing, DockerRunner, ListedContainer, RunningServices,
+};
 use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
 };
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
+use crate::instance_processes::SystemProcesses;
 use crate::instance_processes::{ListenerProcess, Survey, is_session_alive, survey_machine};
 use crate::instance_sessions::sessions_of;
 use crate::kept_worktrees::{self, KeptWorktree};
@@ -31,9 +37,9 @@ use crate::paths::DevslotPaths;
 use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
-    AppField, CAPABILITIES, ListReport, ListedInstance, ListedKeptWorktree, ListedService,
-    ListedSession, ListedTicket, OtherListener, REPORT_VERSION, SharedPort, SharedService,
-    SharedState, UiReport, UiState,
+    AppField, CAPABILITIES, FolderState, ListReport, ListedInstance, ListedKeptWorktree,
+    ListedService, ListedSession, ListedTicket, OtherListener, REPORT_VERSION, SharedPort,
+    SharedService, SharedState, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
@@ -60,6 +66,10 @@ pub struct UiEndpoint {
 pub trait InstanceProbe {
     /// The unit and the port of the web interface.
     fn ui_endpoint(&self) -> UiEndpoint;
+    /// Whether the folder of the checkout of `instance` is still there.
+    fn folder(&self, _instance: &InstanceRecord) -> FolderState {
+        FolderState::Present
+    }
     /// The settings that may force the ports of `instance`.
     fn settings(&self, instance: &InstanceRecord) -> Vec<EnvSetting>;
     /// Whether the checkout of `instance` has a `run` key.
@@ -93,6 +103,14 @@ struct SystemProbe {
 impl InstanceProbe for SystemProbe {
     fn ui_endpoint(&self) -> UiEndpoint {
         self.ui_endpoint.clone()
+    }
+
+    fn folder(&self, instance: &InstanceRecord) -> FolderState {
+        if is_gone(&instance.path) {
+            FolderState::Missing
+        } else {
+            FolderState::Present
+        }
     }
 
     fn settings(&self, instance: &InstanceRecord) -> Vec<EnvSetting> {
@@ -198,10 +216,11 @@ fn shared_ports(server: &SharedServerRecord) -> Vec<SharedPort> {
 /// Prints the instances of the machine.
 pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
     let machine = Machine::from_process()?;
-    let registry = machine.store.read()?;
-    let (running, containers) = DockerRunner::from_environment()
-        .list_containers()
-        .ok()
+    let runner = DockerRunner::for_listing();
+    let listing = runner.list_containers().ok();
+    let units = SystemdUserManager::new();
+    let registry = registry_after_forgetting(&machine, &runner, &units, listing.as_ref())?;
+    let (running, containers) = listing
         .map(|listing| (listing.running_services, listing.containers))
         .unzip();
     let global = GlobalConfig::load(&machine.paths.config_file).ok();
@@ -216,19 +235,28 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
         }),
         containers,
     };
-    let report = list_report(
-        &registry,
-        running.as_ref(),
-        &probe,
-        &SystemdUserManager::new(),
-        &survey_machine,
-    );
+    let report = list_report(&registry, running.as_ref(), &probe, &units, &survey_machine);
     let mut text = render(&report, &registry, as_json)?;
     if !as_json {
         text.push_str(&render_kept_worktrees(&kept));
     }
     write_stdout(&text)?;
     Ok(exit_code::SUCCESS)
+}
+
+/// The registry to list, once the gone instances that hold nothing are
+/// forgotten.
+fn registry_after_forgetting(
+    machine: &Machine,
+    runner: &dyn ComposeRunner,
+    units: &dyn UnitManager,
+    listing: Option<&ContainerListing>,
+) -> Result<Registry, ToolError> {
+    let registry = machine.store.read()?;
+    if forget_empty_gone_instances(machine, runner, units, &SystemProcesses, listing, &registry) {
+        return Ok(machine.store.read()?);
+    }
+    Ok(registry)
 }
 
 fn ui_endpoint_of(paths: &DevslotPaths, global: Option<&GlobalConfig>) -> UiEndpoint {
@@ -389,6 +417,7 @@ fn listed_instance(entry: &Gathered, app: AppField, context: &InstanceContext) -
             .as_ref()
             .map(|origin| origin.project.clone()),
         path: instance.path.display().to_string(),
+        folder: probe.folder(instance),
         worktree: instance.origin.as_ref().map(|origin| origin.is_worktree),
         slot: instance.slot,
         host: instance.host.clone(),
@@ -902,6 +931,7 @@ mod tests {
             "name": "app-main",
             "project": "my-links",
             "path": "/work/app-main",
+            "folder": "present",
             "worktree": false,
             "slot": 1,
             "host": "app-main.localhost",
@@ -943,6 +973,7 @@ mod tests {
             "name": "app-linked",
             "project": "my-links",
             "path": "/work/app-linked",
+            "folder": "present",
             "worktree": true,
             "slot": 2,
             "host": "app-linked.localhost",
@@ -976,6 +1007,7 @@ mod tests {
             "name": "app-forced",
             "project": null,
             "path": "/work/app-forced",
+            "folder": "present",
             "worktree": null,
             "slot": 3,
             "host": "app-forced.localhost",
@@ -1006,6 +1038,7 @@ mod tests {
             "name": "app-failed",
             "project": null,
             "path": "/work/app-failed",
+            "folder": "present",
             "worktree": null,
             "slot": 4,
             "host": "app-failed.localhost",
@@ -1041,6 +1074,7 @@ mod tests {
             "name": "app-killed",
             "project": null,
             "path": "/work/app-killed",
+            "folder": "present",
             "worktree": null,
             "slot": 5,
             "host": "app-killed.localhost",
@@ -1075,6 +1109,7 @@ mod tests {
             "name": "app-starting",
             "project": null,
             "path": "/work/app-starting",
+            "folder": "present",
             "worktree": null,
             "slot": 6,
             "host": "app-starting.localhost",
@@ -1116,8 +1151,8 @@ mod tests {
         assert_eq!(
             printed["capabilities"],
             json!([
-                "activity", "app", "describe", "instance", "kept", "logs", "restart", "services",
-                "sessions", "shared", "ui"
+                "activity", "app", "describe", "folder", "instance", "kept", "logs", "restart",
+                "services", "sessions", "shared", "ui"
             ])
         );
         assert_eq!(printed["kept_worktrees"], json!([]));

@@ -7,10 +7,12 @@ use std::path::Path;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::gone_instance::{AppRemain, RemainingDatabase, Remains};
 use super::worktree_removal::RemovalFailure;
 use crate::cli::exit_code;
 use crate::instance_processes::{ProcessSummary, SessionProcess};
 use crate::kept_worktrees::{KeptCode, KeptWorktree};
+use crate::report::FolderState;
 use crate::session_leases::SessionLease;
 use crate::session_records::SessionRecord;
 
@@ -126,7 +128,8 @@ pub fn blockers_of(findings: &Findings) -> Vec<Blocker> {
     blockers
 }
 
-fn session_blocker(lease: &SessionLease, records: &[SessionRecord]) -> Blocker {
+/// The blocker of a live session, named after what `records` know of it.
+pub fn session_blocker(lease: &SessionLease, records: &[SessionRecord]) -> Blocker {
     let record = records
         .iter()
         .find(|record| same_session(record.session, lease.session));
@@ -159,12 +162,39 @@ impl From<&ProcessSummary> for ReportedProcess {
     }
 }
 
-/// A database of a shared server that the removal drops. Always empty until
-/// the shared services exist; the contract is fixed now.
+/// A database of a shared server that the removal drops. Filled only for a
+/// gone folder: the preview of an existing worktree leaves it empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SharedDatabase {
     pub server: String,
     pub database: String,
+}
+
+impl From<RemainingDatabase> for SharedDatabase {
+    fn from(database: RemainingDatabase) -> Self {
+        Self {
+            server: database.server,
+            database: database.database,
+        }
+    }
+}
+
+/// What a gone instance left behind, besides its shared databases.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemainsReport {
+    pub containers: Vec<String>,
+    pub volumes: Vec<String>,
+    pub app: Option<AppRemain>,
+}
+
+impl From<Remains> for RemainsReport {
+    fn from(remains: Remains) -> Self {
+        Self {
+            containers: remains.containers,
+            volumes: remains.volumes,
+            app: remains.app,
+        }
+    }
 }
 
 /// The branch of the worktree and what the removal does with it.
@@ -195,6 +225,7 @@ impl From<&KeptWorktree> for KeptReport {
 pub struct PreviewReport {
     pub version: u8,
     pub path: String,
+    pub folder: FolderState,
     pub instance: Option<String>,
     pub branch: Option<BranchReport>,
     pub removable: bool,
@@ -204,6 +235,9 @@ pub struct PreviewReport {
     pub left_running: Vec<ReportedProcess>,
     pub deletes_ignored_files: bool,
     pub shared_databases: Vec<SharedDatabase>,
+    /// Only for a gone folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remains: Option<RemainsReport>,
     pub kept: Option<KeptReport>,
 }
 
@@ -222,10 +256,7 @@ pub struct DigestInput<'a> {
 /// removal would do something else than the preview said.
 pub fn digest_of(input: &DigestInput) -> String {
     let mut hasher = Sha256::new();
-    let mut feed = |text: &str| {
-        hasher.update(text.as_bytes());
-        hasher.update([DIGEST_FIELD_SEPARATOR]);
-    };
+    let mut feed = |text: &str| feed_field(&mut hasher, text);
     feed(&input.path.display().to_string());
     feed(input.identity);
     feed(input.git_folder);
@@ -237,11 +268,45 @@ pub fn digest_of(input: &DigestInput) -> String {
         feed(&format!("stop:{}:{}", process.pid, process.comm));
     }
     for database in input.shared_databases {
-        feed(&format!(
-            "database:{}:{}",
-            database.server, database.database
-        ));
+        feed(&database_field(database));
     }
+    hex_of(hasher)
+}
+
+/// The digest of the preview of a gone folder: its path, the instance and
+/// everything that would be deleted.
+pub fn digest_of_gone(
+    path: &Path,
+    instance: &str,
+    remains: Option<&RemainsReport>,
+    will_stop: &[ReportedProcess],
+    shared_databases: &[SharedDatabase],
+) -> String {
+    let mut hasher = Sha256::new();
+    let mut feed = |text: &str| feed_field(&mut hasher, text);
+    feed(&path.display().to_string());
+    feed("folder missing");
+    feed(instance);
+    feed(&remains.map_or_else(|| "unexamined".to_owned(), to_line));
+    for process in will_stop {
+        feed(&format!("stop:{}:{}", process.pid, process.comm));
+    }
+    for database in shared_databases {
+        feed(&database_field(database));
+    }
+    hex_of(hasher)
+}
+
+fn feed_field(hasher: &mut Sha256, text: &str) {
+    hasher.update(text.as_bytes());
+    hasher.update([DIGEST_FIELD_SEPARATOR]);
+}
+
+fn database_field(database: &SharedDatabase) -> String {
+    format!("database:{}:{}", database.server, database.database)
+}
+
+fn hex_of(hasher: Sha256) -> String {
     let hash = hasher.finalize();
     hash.iter()
         .take(DIGEST_BYTES)

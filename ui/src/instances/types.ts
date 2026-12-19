@@ -29,6 +29,7 @@ export type Instance = {
 	name: string;
 	project: string | null;
 	path: string;
+	folder?: 'present' | 'missing';
 	worktree: boolean | null;
 	branch: string | null;
 	/** Absent: the instance has no app. `null`: systemd did not answer. */
