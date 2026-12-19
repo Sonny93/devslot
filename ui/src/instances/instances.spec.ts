@@ -13,6 +13,7 @@ import {
 	servicesOf,
 	visibleInstances,
 } from '#instances/instances.ts';
+import type { Selection } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 
 const READ_AT = '2026-12-17T12:00:00Z';
@@ -102,6 +103,7 @@ describe('filters and search', () => {
 		];
 		const selection = {
 			filterId: 'inactive',
+			sessionFilterId: 'all',
 			query: '',
 			project: 'tool',
 		} as const;
@@ -227,5 +229,51 @@ describe('isInTransition', () => {
 		],
 	])('should be %s when the instance is %s', (expected, _case, overrides) => {
 		expect(isInTransition(worktree(overrides))).toBe(expected);
+	});
+});
+
+describe('the session filter', () => {
+	const session = [{ id: 'a', title: null }];
+	const running = { app: { state: 'running', since: null } };
+	const instances = [
+		worktree({ name: 'busy', sessions: session, ...running }),
+		worktree({ name: 'left', ...running }),
+		worktree({ name: 'idle' }),
+		worktree({ name: 'main', worktree: false, sessions: session }),
+	];
+
+	const namesShown = (selection: Partial<Selection>) =>
+		visibleInstances(
+			instances,
+			{
+				filterId: 'all',
+				sessionFilterId: 'all',
+				query: '',
+				project: null,
+				...selection,
+			},
+			READ_AT
+		).map((instance) => instance.name);
+
+	it.each<[string, Partial<Selection>, string[]]>([
+		['with a session', { sessionFilterId: 'with' }, ['busy', 'main']],
+		['without a session', { sessionFilterId: 'without' }, ['left', 'idle']],
+		[
+			'running without a session',
+			{ filterId: 'running', sessionFilterId: 'without' },
+			['left'],
+		],
+		[
+			'inactive without a session',
+			{ filterId: 'inactive', sessionFilterId: 'without' },
+			['idle'],
+		],
+		[
+			'with a session matching the search',
+			{ sessionFilterId: 'with', query: 'bus' },
+			['busy'],
+		],
+	])('should keep the worktrees %s', (_case, selection, expected) => {
+		expect(namesShown(selection)).toEqual(expected);
 	});
 });

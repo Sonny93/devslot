@@ -24,7 +24,7 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
-- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), a summary of the machine, one list per project, a panel per instance and a Services page of the shared servers and of the services each instance runs for itself. The result of an action is a notification that stays on a failure and leads to the whole output in the panel, and the page follows a start or a stop every second. The header and the sidebar stay on screen: only the page under them scrolls. A right click on a row opens its menu.
+- The web interface has the look of its new mockup: light or dark after the system setting, a sidebar of projects with their running apps (a drawer on a phone), a summary of the machine, one list per project, a panel per instance and a Services page of the shared servers and of the services each instance runs for itself. The result of an action is a notification that stays on a failure and leads to the whole output in the panel, and the page follows a start or a stop every second. The header and the sidebar stay on screen: only the page under them scrolls. A right click on a row opens its menu. The list filters by activity and, separately, by live session.
 
 - Installing from a clone needs Node (the version in `.node-version`) and pnpm: `scripts/install.sh` builds the web interface of `ds ui`, now written with React, and embeds it in `ds`. The release packages carry the license notices of what it bundles.
 

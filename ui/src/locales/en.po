@@ -194,11 +194,17 @@ msgstr "a session was using it"
 msgid "Actions of {name}"
 msgstr "Actions of {name}"
 
+#: ui/src/instances/list/filter_bar.tsx
 #: ui/src/instances/panel/work_section.tsx
 msgid "Activity"
 msgstr "Activity"
 
 #: ui/src/instances/instances.ts
+msgid "All"
+msgstr "All"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
 msgid "All"
 msgstr "All"
 
@@ -393,10 +399,6 @@ msgstr "exit code"
 #: ui/src/instances/instances.ts
 msgid "Failed"
 msgstr "Failed"
-
-#: ui/src/instances/list/filter_bar.tsx
-msgid "Filter the instances"
-msgstr "Filter the instances"
 
 #: ui/src/removal/refusal_box.tsx
 msgid "Fix the cause in the worktree, then come back."
@@ -897,6 +899,10 @@ msgstr "services stopped"
 msgid "Session"
 msgstr "Session"
 
+#: ui/src/instances/list/filter_bar.tsx
+msgid "Sessions"
+msgstr "Sessions"
+
 #: ui/src/actions/availability.ts
 #: ui/src/actions/definitions.ts
 msgid "Start"
@@ -1135,6 +1141,16 @@ msgstr "View the log"
 #: ui/src/instances/panel/services_value.tsx
 msgid "View the services"
 msgstr "View the services"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
+msgid "With"
+msgstr "With"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
+msgid "Without"
+msgstr "Without"
 
 #: ui/src/instances/panel/work_section.tsx
 msgid "Work in progress"

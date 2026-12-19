@@ -31,8 +31,17 @@ export const FILTERS = [
 
 export type FilterId = (typeof FILTERS)[number]['id'];
 
+export const SESSION_FILTERS = [
+	{ id: 'all', label: msg({ message: 'All', context: 'sessions' }) },
+	{ id: 'with', label: msg({ message: 'With', context: 'sessions' }) },
+	{ id: 'without', label: msg({ message: 'Without', context: 'sessions' }) },
+] as const;
+
+export type SessionFilterId = (typeof SESSION_FILTERS)[number]['id'];
+
 export type Selection = {
 	filterId: FilterId;
+	sessionFilterId: SessionFilterId;
 	query: string;
 	project: string | null;
 };
@@ -115,6 +124,18 @@ export function matchesFilter(
 	return true;
 }
 
+/** Only a hint: an empty list does not prove that nobody works there. */
+function matchesSessionFilter(
+	instance: Instance,
+	sessionFilterId: SessionFilterId
+): boolean {
+	if (sessionFilterId === 'all') {
+		return true;
+	}
+	const hasSession = instance.sessions.length > 0;
+	return hasSession === (sessionFilterId === 'with');
+}
+
 export function matchesSearch(instance: Instance, query: string): boolean {
 	const needle = foldText(query).trim();
 	if (needle === '') {
@@ -131,13 +152,14 @@ export function matchesSearch(instance: Instance, query: string): boolean {
 
 export function visibleInstances(
 	instances: readonly Instance[],
-	{ filterId, query, project }: Readonly<Selection>,
+	{ filterId, sessionFilterId, query, project }: Readonly<Selection>,
 	readAtText: string
 ): Instance[] {
 	return instances.filter(
 		(instance) =>
 			(project === null || projectOf(instance) === project) &&
 			matchesFilter(instance, filterId, readAtText) &&
+			matchesSessionFilter(instance, sessionFilterId) &&
 			matchesSearch(instance, query)
 	);
 }

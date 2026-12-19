@@ -194,6 +194,7 @@ msgstr "une session l'utilisait"
 msgid "Actions of {name}"
 msgstr "Actions de {name}"
 
+#: ui/src/instances/list/filter_bar.tsx
 #: ui/src/instances/panel/work_section.tsx
 msgid "Activity"
 msgstr "Activité"
@@ -201,6 +202,11 @@ msgstr "Activité"
 #: ui/src/instances/instances.ts
 msgid "All"
 msgstr "Tous"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
+msgid "All"
+msgstr "Toutes"
 
 #: ui/src/shell/sidebar.tsx
 #: ui/src/shell/summary.ts
@@ -393,10 +399,6 @@ msgstr "code de sortie"
 #: ui/src/instances/instances.ts
 msgid "Failed"
 msgstr "Échec"
-
-#: ui/src/instances/list/filter_bar.tsx
-msgid "Filter the instances"
-msgstr "Filtrer les instances"
 
 #: ui/src/removal/refusal_box.tsx
 msgid "Fix the cause in the worktree, then come back."
@@ -897,6 +899,10 @@ msgstr "services arrêtés"
 msgid "Session"
 msgstr "Session"
 
+#: ui/src/instances/list/filter_bar.tsx
+msgid "Sessions"
+msgstr "Sessions"
+
 #: ui/src/actions/availability.ts
 #: ui/src/actions/definitions.ts
 msgid "Start"
@@ -1135,6 +1141,16 @@ msgstr "Voir le journal"
 #: ui/src/instances/panel/services_value.tsx
 msgid "View the services"
 msgstr "Voir les services"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
+msgid "With"
+msgstr "Avec"
+
+#: ui/src/instances/instances.ts
+msgctxt "sessions"
+msgid "Without"
+msgstr "Sans"
 
 #: ui/src/instances/panel/work_section.tsx
 msgid "Work in progress"

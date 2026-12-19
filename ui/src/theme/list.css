@@ -16,6 +16,21 @@
 	min-width: 0;
 }
 
+.filter-bars {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 20px;
+}
+
+/* A floated legend sits beside its control instead of on the border. */
+.filter-bar [data-ms-slot='segmented-control-legend'] {
+	float: left;
+	margin: 0 8px 0 0;
+	color: var(--ms-color-ink-muted);
+	font-size: 12.5px;
+	line-height: 36px;
+}
+
 .filter-bar [data-ms-slot='segmented-control-track'] {
 	gap: 2px;
 	padding: 3px;

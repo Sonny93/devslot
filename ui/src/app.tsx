@@ -8,7 +8,11 @@ import { useMediaQuery } from '#hooks/use_media_query.ts';
 import { useSearchShortcut } from '#hooks/use_search_shortcut.ts';
 import { useSwitchedReturnFocus } from '#hooks/use_switched_return_focus.ts';
 import { showsTransition } from '#instances/displayed.ts';
-import { type FilterId, instancesOf } from '#instances/instances.ts';
+import {
+	type FilterId,
+	type SessionFilterId,
+	instancesOf,
+} from '#instances/instances.ts';
 import { MainColumn } from '#page/main_column.tsx';
 import { PageContext } from '#page/page_context.ts';
 import { useAnnouncer } from '#page/use_announcer.ts';
@@ -38,6 +42,8 @@ function documentTitleOf(machine: string | undefined, isServices: boolean) {
 export function App() {
 	const [query, setQuery] = useState('');
 	const [filterId, setFilterId] = useState<FilterId>('all');
+	const [sessionFilterId, setSessionFilterId] =
+		useState<SessionFilterId>('all');
 	const [project, setProject] = useState<string | null>(null);
 	const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -52,7 +58,7 @@ export function App() {
 	useSearchShortcut(searchRef);
 	useDismissToastsOnEscape();
 	const { message, announce } = useAnnouncer();
-	const selection = { filterId, query, project };
+	const selection = { filterId, sessionFilterId, query, project };
 	const selectedName = selectionFromHash(hash);
 	const page = pageFromHash(hash);
 	const listSelection = page === 'services' ? null : selection;
@@ -129,6 +135,7 @@ export function App() {
 						page={page}
 						selection={selection}
 						onFilterChange={setFilterId}
+						onSessionFilterChange={setSessionFilterId}
 						onRetry={readAgain}
 						announce={announce}
 					/>

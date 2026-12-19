@@ -18,6 +18,7 @@ type MainColumnProps = {
 	page: PageName;
 	selection: Selection;
 	onFilterChange: (filterId: Selection['filterId']) => void;
+	onSessionFilterChange: (id: Selection['sessionFilterId']) => void;
 	onRetry: () => void;
 	announce: (message: string) => void;
 };
@@ -28,6 +29,7 @@ export function MainColumn({
 	page,
 	selection,
 	onFilterChange,
+	onSessionFilterChange,
 	onRetry,
 	announce,
 }: Readonly<MainColumnProps>) {
@@ -35,7 +37,8 @@ export function MainColumn({
 	const all = instancesOf(snapshot?.listing);
 	const shown = shownInstances(snapshot, selection);
 	const isList = page === 'instances';
-	const selectionKey = `${selection.filterId}:${selection.query}`;
+	const { filterId, sessionFilterId, query } = selection;
+	const selectionKey = `${filterId}:${sessionFilterId}:${query}`;
 	useCountAnnouncement(shown.length, selectionKey, announce);
 	// The column scrolls, not the window: another page starts at its top.
 	useLayoutEffect(() => {
@@ -49,7 +52,12 @@ export function MainColumn({
 				heading={headingOf(snapshot?.listing, page, selection.project)}
 			>
 				{isList && (
-					<FilterBar filterId={selection.filterId} onChange={onFilterChange} />
+					<FilterBar
+						filterId={filterId}
+						sessionFilterId={sessionFilterId}
+						onChange={onFilterChange}
+						onSessionChange={onSessionFilterChange}
+					/>
 				)}
 			</PageHeading>
 			{reading?.failure && (

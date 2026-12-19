@@ -5,7 +5,12 @@ import { buildInstance } from '#instances/instance_factory.ts';
 import type { Selection } from '#instances/instances.ts';
 import type { Snapshot } from '#instances/types.ts';
 
-const EVERYTHING: Selection = { filterId: 'all', query: '', project: null };
+const EVERYTHING: Selection = {
+	filterId: 'all',
+	sessionFilterId: 'all',
+	query: '',
+	project: null,
+};
 
 function buildSnapshot(state: string): Snapshot {
 	return {
