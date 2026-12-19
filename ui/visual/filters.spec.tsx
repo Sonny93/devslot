@@ -85,7 +85,8 @@ describe('the session filter', () => {
 	it.each([1440, 375])(
 		'should fit at %d, both filters named',
 		async (width) => {
-			await page.viewport(width, 900);
+			unmountApp();
+			await mountApp(width);
 
 			await expect.element(activity()).toBeVisible();
 			await expect.element(sessions()).toBeVisible();
