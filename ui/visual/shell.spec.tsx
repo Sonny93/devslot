@@ -1,7 +1,7 @@
 /** The header and the sidebar stay: only the columns under them scroll. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import { fetchState } from '#api.ts';
 import {
@@ -88,6 +88,14 @@ describe('a list longer than the screen', () => {
 			const { bottom } = find(selector).getBoundingClientRect();
 			expect(bottom).toBeLessThanOrEqual(height);
 		}
+	});
+
+	it('should scroll with the keyboard while nothing has the focus', async () => {
+		await mountLongList(1440, 900);
+
+		await userEvent.keyboard('{PageDown}');
+
+		await vi.waitFor(() => expect(find('main').scrollTop).toBeGreaterThan(0));
 	});
 
 	it('should start at its top on another page', async () => {

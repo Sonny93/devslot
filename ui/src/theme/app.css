@@ -372,6 +372,11 @@ ul {
 	padding: 24px 28px 80px;
 }
 
+/* Drawn inside: the shell clips what goes past the column. */
+.content:focus-visible {
+	outline-offset: -2px;
+}
+
 .breadcrumb {
 	display: flex;
 	align-items: center;
@@ -495,4 +500,11 @@ ul {
 
 .panel-failure:empty {
 	position: absolute;
+}
+
+/* The column keeps its width whether the list is long or empty. */
+@media (min-width: 768px) {
+	.content {
+		scrollbar-gutter: stable;
+	}
 }

@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser';
 
 import { postAction } from '#api.ts';
 import {
-	find,
 	menuButtonOf,
 	menuItem,
 	mountApp,
@@ -105,6 +104,16 @@ describe('a right click on a row', () => {
 		expect(rowOf().querySelector('a')).not.toBeNull();
 		expect(event.defaultPrevented).toBe(false);
 		expect(page.getByRole('menu').query()).toBeNull();
+	});
+});
+
+describe('a right click inside the ⋯ menu', () => {
+	it('should not open a second menu', async () => {
+		await menuButtonOf(NAME).click();
+
+		await rightClick(menuItem('Copier le chemin').element());
+
+		expect(page.getByRole('menu').elements()).toHaveLength(1);
 	});
 });
 

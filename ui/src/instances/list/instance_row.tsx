@@ -12,9 +12,15 @@ import { RowStatus } from '#instances/list/row_status.tsx';
 import { useRowSelection } from '#instances/list/use_row_selection.ts';
 import type { Instance } from '#instances/types.ts';
 
-/** A link keeps the menu of the browser: the event stops before the row. */
-function keepBrowserMenuOnLinks(event: MouseEvent) {
-	if ((event.target as Element).closest('a')) event.stopPropagation();
+/**
+ * A link keeps the menu of the browser: the event stops before the row. The ⋯
+ * menu is drawn elsewhere but its events pass here: it gets no second menu.
+ */
+function filterContextMenu(event: MouseEvent) {
+	const target = event.target as Element;
+	const isOwn = event.currentTarget.contains(target);
+	if (!isOwn) event.preventDefault();
+	if (!isOwn || target.closest('a')) event.stopPropagation();
 }
 
 export function InstanceRow({ instance }: Readonly<{ instance: Instance }>) {
@@ -45,9 +51,9 @@ export function InstanceRow({ instance }: Readonly<{ instance: Instance }>) {
 				panelClassName="instance-menu"
 				items={<InstanceMenuItems instance={instance} />}
 			>
-				{/* Only filters the events of the links, it offers nothing. */}
+				{/* Only filters events, it offers nothing. */}
 				{/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
-				<div className="row-body" onContextMenu={keepBrowserMenuOnLinks}>
+				<div className="row-body" onContextMenu={filterContextMenu}>
 					<div className="row-top">
 						<div className="row-main">
 							<RowHeading instance={instance} />

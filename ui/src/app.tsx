@@ -5,6 +5,7 @@ import { useDismissToastsOnEscape } from '#hooks/use_dismiss_toasts_on_escape.ts
 import { useHeldPanel } from '#hooks/use_held_panel.ts';
 import { useInertBehind } from '#hooks/use_inert_behind.ts';
 import { useMediaQuery } from '#hooks/use_media_query.ts';
+import { useScrollKeys } from '#hooks/use_scroll_keys.ts';
 import { useSearchShortcut } from '#hooks/use_search_shortcut.ts';
 import { useSwitchedReturnFocus } from '#hooks/use_switched_return_focus.ts';
 import { showsTransition } from '#instances/displayed.ts';
@@ -57,6 +58,7 @@ export function App() {
 	const isWide = useMediaQuery(WIDE_QUERY);
 	useSearchShortcut(searchRef);
 	useDismissToastsOnEscape();
+	useScrollKeys(mainRef);
 	const { message, announce } = useAnnouncer();
 	const selection = { filterId, sessionFilterId, query, project };
 	const selectedName = selectionFromHash(hash);
