@@ -58,10 +58,10 @@ export function MachineFacts({ instance }: Readonly<{ instance: Instance }>) {
 			<dd>
 				<ServicesValue instance={instance} />
 			</dd>
-			<dt>
+			<dt className="facts-wide">
 				<Trans>Direct address</Trans>
 			</dt>
-			<dd>
+			<dd className="facts-wide">
 				<AddressValue instance={instance} />
 			</dd>
 			<dt>
@@ -70,13 +70,13 @@ export function MachineFacts({ instance }: Readonly<{ instance: Instance }>) {
 			<dd className="mono" data-may-break="branch">
 				{instance.branch ?? t({ message: 'unknown', context: 'feminine' })}
 			</dd>
-			<dt>
+			<dt className="facts-wide">
 				<Trans>Path</Trans>
 			</dt>
-			<dd>
-				<span className="mono" data-may-break="path">
+			<dd className="facts-wide value-with-control">
+				<span className="facts-value mono" data-may-break="path">
 					{instance.path}
-				</span>{' '}
+				</span>
 				<CopyTextButton text={instance.path} subject={t`the path`} />
 			</dd>
 		</dl>

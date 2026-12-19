@@ -14,6 +14,7 @@ import {
 	stateAnswer,
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
+import { layoutDefects } from '#ui/visual/layout_checks.ts';
 
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
@@ -110,6 +111,52 @@ describe('the path of an instance', () => {
 
 		expect(writeText).toHaveBeenCalledWith('/home/sonny/dev/web-shop');
 		await expect.element(page.getByText(/copié/).first()).toBeVisible();
+		writeText.mockRestore();
+	});
+});
+
+describe('a long path and a long address', () => {
+	const path = `/home/sonny/dev/.worktrees/web-shop/${'x'.repeat(84)}`;
+	const url = `http://${'web-shop-checkout-'.repeat(3)}098a.localhost:20200`;
+
+	it.each([1440, 375])(
+		'should each have the whole width under their label at %d',
+		async (width) => {
+			const instances = FIXTURE_INSTANCES.map((instance) =>
+				instance.name === 'web-shop'
+					? { ...instance, path, app_url: url }
+					: instance
+			);
+			vi.mocked(fetchState).mockResolvedValue(stateAnswer(instances));
+
+			await mountApp(width, '#instance=web-shop');
+
+			const facts = find('aside .facts:has(.facts-wide)');
+			const factsBox = facts.getBoundingClientRect();
+			for (const value of facts.querySelectorAll('dd.facts-wide')) {
+				const label = value.previousElementSibling as HTMLElement;
+				expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+					label.getBoundingClientRect().bottom
+				);
+				expect(value.getBoundingClientRect().width).toBeGreaterThan(
+					factsBox.width * 0.8
+				);
+			}
+			expect(facts.querySelectorAll('dd.facts-wide')).toHaveLength(2);
+			expect(facts.textContent).toContain(path);
+			expect(layoutDefects(find('aside'))).toEqual([]);
+		}
+	);
+
+	it('should copy the whole path', async () => {
+		const writeText = vi
+			.spyOn(navigator.clipboard, 'writeText')
+			.mockResolvedValue();
+		await mountApp(1440, '#instance=web-shop');
+
+		await page.getByRole('button', { name: 'Copier le chemin' }).click();
+
+		expect(writeText).toHaveBeenCalledWith('/home/sonny/dev/web-shop');
 		writeText.mockRestore();
 	});
 });

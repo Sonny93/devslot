@@ -66,6 +66,20 @@
 	overflow-wrap: anywhere;
 }
 
+/* A long value has the whole width, under its label. */
+.facts .facts-wide {
+	grid-column: 1 / -1;
+}
+
+.facts dt.facts-wide {
+	margin-bottom: -4px;
+}
+
+.facts-value {
+	min-width: 0;
+	flex: 1;
+}
+
 .facts .text-link:first-child {
 	margin-left: 0;
 }
