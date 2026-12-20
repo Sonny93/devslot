@@ -52,6 +52,10 @@ pub struct InfoPort {
     /// The container port behind it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<u16>,
+    /// The port the variable takes when the app runs without devslot, when
+    /// known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<u16>,
     /// Where a web port can be opened; absent for a service port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,

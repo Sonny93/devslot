@@ -330,6 +330,7 @@ mod tests {
                         kind: PortKind::Web,
                         service: None,
                         target: None,
+                        default: None,
                     },
                 },
                 AssignedPort {
@@ -339,6 +340,7 @@ mod tests {
                         kind: PortKind::Service,
                         service: Some("postgres".to_owned()),
                         target: Some(5432),
+                        default: None,
                     },
                 },
             ],

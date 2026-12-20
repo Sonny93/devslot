@@ -160,7 +160,7 @@ fn should_write_the_registry_like_the_spec_example() {
     assert!(registry.contains(", VITE_HMR_PORT = "));
     assert!(
         registry.contains(
-            "DB_PORT = { kind = \"service\", service = \"postgres\", target = 5432 } }\n"
+            "DB_PORT = { kind = \"service\", service = \"postgres\", target = 5432, default = 5432 } }\n"
         )
     );
 }
@@ -1351,4 +1351,31 @@ fn should_keep_the_allocated_port_in_info_json_when_git_tracks_the_local_file() 
 
     assert_eq!(port_entry(&info, "PORT"), port_entry(&allocated, "PORT"));
     assert!(port_entry(&info, "PORT").get("forced").is_none());
+}
+
+#[test]
+fn should_give_the_default_port_of_each_port_in_info_and_ls_after_registration() {
+    let project = Project::from_scenario("template");
+    project.run_with(&["run", "--", "true"], &[]);
+
+    let info = json_of(&project.run(&["info", "--json"]));
+    let listed = json_of(&project.run(&["ls", "--json"]));
+
+    let defaults = |ports: &Value| -> BTreeMap<String, Option<u64>> {
+        ports
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|port| {
+                (
+                    port["var"].as_str().unwrap().to_owned(),
+                    port["default"].as_u64(),
+                )
+            })
+            .collect()
+    };
+    let from_info = defaults(&info["ports"]);
+    assert_eq!(from_info["PORT"], Some(3333));
+    assert_eq!(from_info["DB_PORT"], Some(5432));
+    assert_eq!(defaults(&listed["instances"][0]["ports"]), from_info);
 }

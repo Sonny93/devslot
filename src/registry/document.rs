@@ -384,7 +384,15 @@ fn read_detail(item: &Item, variable: &str, entry: &str) -> Result<PortDetail, P
         kind,
         service,
         target,
+        default: read_default(detail),
     })
+}
+
+fn read_default(detail: &dyn TableLike) -> Option<u16> {
+    detail
+        .get("default")
+        .and_then(Item::as_integer)
+        .and_then(|number| u16::try_from(number).ok())
 }
 
 fn check_consistency(instances: &[InstanceRecord]) -> Result<(), Problem> {
@@ -749,6 +757,9 @@ fn detail_value(detail: &PortDetail) -> toml_edit::Value {
     if let Some(target) = detail.target {
         table.insert("target", i64::from(target).into());
     }
+    if let Some(default) = detail.default {
+        table.insert("default", i64::from(default).into());
+    }
     table.into()
 }
 
@@ -884,6 +895,7 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
                 kind: PortKind::Web,
                 service: None,
                 target: None,
+                default: None,
             },
         }
     }
@@ -1145,6 +1157,7 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
                         kind: PortKind::Service,
                         service: Some("postgres".to_owned()),
                         target: Some(5432),
+                        default: None,
                     },
                 },
             ],
@@ -1226,6 +1239,66 @@ details = { PORT = { kind = "web" }, VITE_HMR_PORT = { kind = "web" }, DB_PORT =
 
         assert!(after.contains("PORT = { kind = \"web\", service = \"web\" }"));
         assert!(after.contains("ports = { PORT = 20050, VITE_HMR_PORT = 20051, DB_PORT = 20052 }"));
+    }
+
+    #[test]
+    fn should_write_and_read_back_the_default_port_of_a_variable() {
+        let mut updated = parse(SPEC_EXAMPLE).unwrap().instances[0].clone();
+        updated.ports[0].detail.default = Some(3333);
+
+        let after = apply(SPEC_EXAMPLE, &updated);
+
+        assert!(after.contains("PORT = { kind = \"web\", default = 3333 }"));
+        assert_eq!(
+            parse(&after).unwrap().instances[0].ports[0].detail.default,
+            Some(3333)
+        );
+    }
+
+    #[test]
+    fn should_read_an_entry_written_before_the_default_key_as_unknown() {
+        let registry = parse(SPEC_EXAMPLE).unwrap();
+
+        assert_eq!(registry.instances[0].ports[0].detail.default, None);
+    }
+
+    #[test]
+    fn should_read_a_default_of_the_wrong_type_as_unknown_without_refusing_the_registry() {
+        for wrong in ["\"3333\"", "70000", "-1", "true"] {
+            let text = SPEC_EXAMPLE.replace(
+                "PORT = { kind = \"web\" }",
+                &format!("PORT = {{ kind = \"web\", default = {wrong} }}"),
+            );
+
+            let registry = parse(&text).unwrap();
+
+            assert_eq!(
+                registry.instances[0].ports[0].detail.default, None,
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_leave_a_neighbouring_entry_without_default_untouched_when_another_one_is_saved() {
+        let first = entry("/work/a", "a", (20050, 20099), 20050);
+        let second = entry("/work/b", "b", (20100, 20149), 20100);
+        let before = format!("version = 1\n{first}{second}");
+        let mut updated = parse(&before).unwrap().instances[0].clone();
+        updated.ports[0].detail.default = Some(3333);
+
+        let after = apply(&before, &updated);
+
+        assert_eq!(
+            after,
+            format!(
+                "version = 1\n{}{second}",
+                first.replace(
+                    "PORT = { kind = \"web\" }",
+                    "PORT = { kind = \"web\", default = 3333 }"
+                )
+            )
+        );
     }
 
     #[test]

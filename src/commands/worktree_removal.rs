@@ -1051,6 +1051,7 @@ mod tests {
                     kind: PortKind::Web,
                     service: None,
                     target: None,
+                    default: None,
                 },
             }],
             host: format!("{name}.localhost"),

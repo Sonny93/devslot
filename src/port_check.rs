@@ -73,6 +73,7 @@ mod tests {
                 kind,
                 service: None,
                 target: None,
+                default: None,
             },
         }
     }

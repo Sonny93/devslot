@@ -183,6 +183,7 @@ pub fn info_port(instance: &InstanceRecord, port: &EffectivePort) -> InfoPort {
         kind: port.detail.kind,
         service: port.detail.service.clone(),
         target: port.detail.target,
+        default: port.detail.default,
         url: url_of(
             instance,
             &EffectivePort {
@@ -251,6 +252,7 @@ mod tests {
                 kind,
                 service: None,
                 target: None,
+                default: None,
             },
         }
     }
@@ -299,6 +301,18 @@ mod tests {
             url_of(&instance(None), "PORT").as_deref(),
             Some("http://localhost:20050")
         );
+    }
+
+    #[test]
+    fn should_print_the_default_of_a_port_when_known_and_omit_the_key_otherwise() {
+        let mut record = instance(None);
+        record.ports[0].detail.default = Some(3333);
+
+        let known = serde_json::to_value(reported_port(&record, &[], "PORT")).unwrap();
+        let unknown = serde_json::to_value(reported_port(&record, &[], "DB_PORT")).unwrap();
+
+        assert_eq!(known["default"], serde_json::json!(3333));
+        assert_eq!(unknown.get("default"), None);
     }
 
     #[test]

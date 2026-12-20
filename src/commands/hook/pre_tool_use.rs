@@ -244,6 +244,7 @@ mod tests {
                 kind: PortKind::Service,
                 service: service.map(str::to_owned),
                 target: None,
+                default: None,
             },
         };
         InstanceRecord {

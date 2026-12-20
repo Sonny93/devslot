@@ -16,6 +16,8 @@ pub struct PortDetail {
     pub service: Option<String>,
     /// The container port behind it.
     pub target: Option<u16>,
+    /// The port the variable takes when the app runs without devslot.
+    pub default: Option<u16>,
 }
 
 impl From<&ManagedPort> for PortDetail {
@@ -24,6 +26,7 @@ impl From<&ManagedPort> for PortDetail {
             kind: port.kind,
             service: port.service.clone(),
             target: port.target,
+            default: port.default,
         }
     }
 }

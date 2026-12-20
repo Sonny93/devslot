@@ -602,6 +602,7 @@ mod tests {
                 kind: PortKind::Service,
                 service: Some("postgres".to_owned()),
                 target: Some(5432),
+                default: None,
             },
         });
         registry.instances[0].shared = vec![crate::shared::model::SharedUse {
@@ -686,6 +687,7 @@ mod tests {
                     kind: PortKind::Service,
                     service: Some("mailpit".to_owned()),
                     target: Some(target),
+                    default: None,
                 },
             });
         }
@@ -745,6 +747,7 @@ mod tests {
                 kind: PortKind::Web,
                 service: None,
                 target: None,
+                default: None,
             },
         }
     }
@@ -815,6 +818,7 @@ mod tests {
                 kind: PortKind::Service,
                 service: Some("postgres".to_owned()),
                 target: Some(5432),
+                default: None,
             },
         });
         let mut linked = with_web_variable(instance("app-linked", 2, 20100));
@@ -1314,6 +1318,7 @@ mod tests {
                 kind: PortKind::Service,
                 service: Some(service.to_owned()),
                 target: Some(target),
+                default: None,
             },
         }
     }
@@ -1449,6 +1454,21 @@ mod tests {
         assert_eq!(printed["ports"][1]["url"], json!("http://localhost:20052"));
         assert_eq!(printed["ports"][1]["kind"], json!("service"));
         assert_eq!(printed["ports"][2].get("url"), None);
+    }
+
+    #[test]
+    fn should_print_the_default_port_when_known_and_omit_it_otherwise() {
+        let mut record = instance("app-1", 1, 20050);
+        record.ports = vec![
+            service_port("DB_PORT", 20051, "postgres", 5432),
+            service_port("CACHE_PORT", 20052, "redis", 6379),
+        ];
+        record.ports[0].detail.default = Some(5432);
+
+        let printed = report_of(record, None);
+
+        assert_eq!(printed["ports"][0]["default"], json!(5432));
+        assert_eq!(printed["ports"][1].get("default"), None);
     }
 
     #[test]
