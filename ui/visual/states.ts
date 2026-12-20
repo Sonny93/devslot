@@ -122,12 +122,20 @@ function refuseTheRemoval() {
 	vi.mocked(fetchRemovalPreview).mockResolvedValue(REFUSED_PREVIEW);
 }
 
+/** The library starts the fade two frames after the content is there. */
+async function fadeStarted() {
+	await expect
+		.element(page.getByRole('dialog'))
+		.toHaveAttribute('data-state', 'open');
+}
+
 async function openRemoval() {
 	await menuButtonOf('my-links-old-ui-77e0').click();
 	await menuItem(t`Remove the worktree…`).click();
 	await expect
 		.element(page.getByRole('dialog').getByRole('list'))
 		.toBeVisible();
+	await fadeStarted();
 }
 
 async function scrollToOwnServices() {
