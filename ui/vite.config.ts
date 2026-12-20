@@ -29,6 +29,7 @@ export default defineConfig({
 		license: { fileName: NOTICES_FILE_NAME },
 		rolldownOptions: {
 			output: {
+				codeSplitting: false,
 				entryFileNames: 'assets/app.js',
 				assetFileNames: 'assets/app[extname]',
 			},

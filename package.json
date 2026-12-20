@@ -27,7 +27,6 @@
 	"dependencies": {
 		"@lingui/core": "^6.13.0",
 		"@lingui/react": "^6.13.0",
-		"@minimalstuff/ui": "^6.0.0",
 		"@tanstack/react-query": "^5.108.7",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1"
@@ -37,6 +36,7 @@
 		"@lingui/format-po": "^6.13.0",
 		"@lingui/vite-plugin": "^6.13.0",
 		"@minimalstuff/tooling": "^0.13.0",
+		"@minimalstuff/ui": "^6.1.0",
 		"@release-it/keep-a-changelog": "^8.0.1",
 		"@types/node": "^26.6.12",
 		"@types/react": "^19.3.4",

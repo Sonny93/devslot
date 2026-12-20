@@ -35,7 +35,6 @@ const PATHS = {
 			<path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" />
 		</>
 	),
-	progress: <path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" />,
 	foreign: (
 		<>
 			<path d="M8 2l6.5 11.5h-13z" />

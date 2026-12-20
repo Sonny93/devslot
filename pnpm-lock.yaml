@@ -207,9 +207,6 @@ importers:
       '@lingui/react':
         specifier: ^6.13.0
         version: 6.13.0(@babel/core@7.29.20(supports-color@7.2.0))(react@19.3.1)
-      '@minimalstuff/ui':
-        specifier: ^6.0.0
-        version: 6.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
@@ -232,6 +229,9 @@ importers:
       '@minimalstuff/tooling':
         specifier: ^0.13.0
         version: 0.13.0(knip@6.56.2(@clack/prompts@1.9.0))(oxfmt@0.83.0)(oxlint-tsgolint@7.0.2009)(oxlint@1.98.0(oxlint-tsgolint@7.0.2009))
+      '@minimalstuff/ui':
+        specifier: ^6.1.0
+        version: 6.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
       '@release-it/keep-a-changelog':
         specifier: ^8.0.1
         version: 8.0.1(release-it@21.1.3(@types/node@26.6.12)(supports-color@7.2.0))
@@ -718,8 +718,8 @@ packages:
       oxlint-tsgolint:
         optional: true
 
-  '@minimalstuff/ui@6.0.0':
-    resolution: {integrity: sha512-ro67h7mJqm6ik8KlIkgxMrp0+rXuBSnS9SC5W0zK2th3T1knB2N7G+PiHsvFE6HROdh0v3yJfbbHfiOL/dkizQ==}
+  '@minimalstuff/ui@6.1.0':
+    resolution: {integrity: sha512-pzo/H5Shcd1bx07vRtIlD8xVV1D4wtG+CnecDsXSsfOeZy7AUJSCqE4h1Nj6hPpcJ9H4SzIGfW9xq2gobZHRcA==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -3235,7 +3235,7 @@ snapshots:
       oxlint: 1.98.0(oxlint-tsgolint@7.0.2009)
       oxlint-tsgolint: 7.0.2009
 
-  '@minimalstuff/ui@6.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))':
+  '@minimalstuff/ui@6.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@floating-ui/react-dom': 2.1.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       clsx: 2.1.1

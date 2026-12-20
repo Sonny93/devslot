@@ -100,9 +100,15 @@
 	line-height: 18px;
 }
 
-.status-pill .icon {
+.status-pill .icon,
+.status-pill .status-spinner {
 	width: 14px;
 	height: 14px;
+}
+
+/* The ring of the library is drawn in its primary colour, not in the tone. */
+.status-pill .status-spinner {
+	color: inherit;
 }
 
 .tone-warn {

@@ -55,6 +55,7 @@
 
 ## The web interface
 
+- A starting, stopping or pending state shows the turning indicator of the UI library next to its words; it is decorative, the words say the state.
 - The server starts only with `ds ui start` (never at boot, never from a hook) and stops with `ds ui stop`, which exits 0 when nothing runs. It runs in the user unit `devslot-ui.service` (`devslot-ui-<8 hex digits of the state folder hash>.service` when the state folder is not the default one), outside `devslot.slice`.
 - The binary embeds only the interface built from the sources and lockfile of its commit: no generated file is tracked by git, cargo never runs Node, and a release build fails without the built bundle. A debug build without it serves a page saying how to build it.
 - It listens on `127.0.0.1` only, on `[ui] port` (19999 by default). A port used by another program exits 5 and starts nothing. `ds doctor` reports a `[ui] port` that is invalid or inside the slot range.
