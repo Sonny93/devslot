@@ -140,7 +140,7 @@ export function ProjectSidebar({
 			}
 			footer={
 				<div className="side-footer">
-					<div className="side-pages">
+					<div className={isOverlay ? 'side-drawer-rule' : undefined}>
 						<SidebarLink
 							href={SERVICES_HASH}
 							icon={<Icon name="database" />}

@@ -10,6 +10,8 @@ import {
 	resetApi,
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
+import type { Theme } from '#ui/visual/maquette.ts';
+import { showApp } from '#ui/visual/states.ts';
 
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
@@ -159,5 +161,44 @@ describe('the header in English on a narrow screen', () => {
 			brand.bottom <= freshness.top ||
 			freshness.bottom <= brand.top;
 		expect(isSeparate).toBe(true);
+	});
+});
+
+const THEMES: readonly Theme[] = ['light', 'dark'];
+const FOOTER = '[data-ms-slot="sidebar-footer"]';
+
+/** A separator is a line on the top edge only: a control is boxed on its four sides. */
+function separatorsAboveServices(footer: HTMLElement): number {
+	const servicesTop = footer
+		.querySelector<HTMLElement>('a[href="#services"]')
+		?.getBoundingClientRect().top;
+	if (servicesTop === undefined) {
+		throw new Error('no Services link in the footer');
+	}
+	return [footer, ...footer.querySelectorAll<HTMLElement>('*')].filter(
+		(element) => {
+			const style = getComputedStyle(element);
+			return (
+				style.borderTopStyle !== 'none' &&
+				parseFloat(style.borderTopWidth) > 0 &&
+				parseFloat(style.borderBottomWidth) === 0 &&
+				element.getBoundingClientRect().top <= servicesTop
+			);
+		}
+	).length;
+}
+
+describe.each(THEMES)('the foot of the column, %s theme', (theme) => {
+	it('should draw a single border between the projects and Services in a column', async () => {
+		await showApp(WIDE, theme);
+
+		expect(separatorsAboveServices(find(FOOTER))).toBe(1);
+	});
+
+	it('should draw a single border between the projects and Services in a drawer', async () => {
+		await showApp(NARROW, theme);
+		await openDrawer();
+
+		expect(separatorsAboveServices(find(`${DRAWER} ${FOOTER}`))).toBe(1);
 	});
 });
