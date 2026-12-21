@@ -1,4 +1,4 @@
-import { ModalProvider } from '@minimalstuff/ui';
+import { ModalProvider, SidebarProvider } from '@minimalstuff/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { useDismissToastsOnEscape } from '#hooks/use_dismiss_toasts_on_escape.ts';
@@ -18,22 +18,18 @@ import { MainColumn } from '#page/main_column.tsx';
 import { PageContext } from '#page/page_context.ts';
 import { useAnnouncer } from '#page/use_announcer.ts';
 import { usePageValue } from '#page/use_page_value.ts';
-import {
-	SERVICES_HASH,
-	pageFromHash,
-	selectionFromHash,
-} from '#route/fragment.ts';
+import { pageFromHash, selectionFromHash } from '#route/fragment.ts';
 import { useLocationHash } from '#route/use_location_hash.ts';
 import { Header } from '#shell/header.tsx';
 import { InstancePanel } from '#shell/instance_panel.tsx';
-import { ProjectNavigation } from '#shell/project_navigation.tsx';
-import type { SidebarProps } from '#shell/sidebar.tsx';
+import { ProjectSidebar } from '#shell/sidebar.tsx';
 import { bannerMessage } from '#state/reading.ts';
 import { useStateQuery } from '#state/use_state_query.ts';
 
 const BASE_TITLE = 'devslot';
-const NARROW_QUERY = '(max-width: 767.98px)';
 const WIDE_QUERY = '(min-width: 1200px)';
+
+function ignoreOpenChange() {}
 
 function documentTitleOf(machine: string | undefined, isServices: boolean) {
 	const title = machine ? `${BASE_TITLE} · ${machine}` : BASE_TITLE;
@@ -46,7 +42,6 @@ export function App() {
 	const [sessionFilterId, setSessionFilterId] =
 		useState<SessionFilterId>('all');
 	const [project, setProject] = useState<string | null>(null);
-	const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const hash = useLocationHash();
 	const [nameAtLoad, setNameAtLoad] = useState(() =>
@@ -54,7 +49,6 @@ export function App() {
 	);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
-	const isNarrow = useMediaQuery(NARROW_QUERY);
 	const isWide = useMediaQuery(WIDE_QUERY);
 	useSearchShortcut(searchRef);
 	useDismissToastsOnEscape();
@@ -84,7 +78,7 @@ export function App() {
 		setNameAtLoad(null);
 	}
 	const panel = useHeldPanel(selected, nameAtLoad !== null);
-	useInertBehind(shellRef, Boolean(selected) && !isWide, isNarrow);
+	useInertBehind(shellRef, Boolean(selected) && !isWide);
 	const switchedReturnFocus = useSwitchedReturnFocus({
 		selectedName,
 		shownName: panel?.instance.name,
@@ -98,69 +92,63 @@ export function App() {
 
 	const goTo = (nextHash: string) => {
 		window.location.hash = nextHash;
-		setIsDrawerOpen(false);
 	};
-	const sidebar: SidebarProps = {
-		listing,
-		page,
-		project,
-		query,
-		onSelectProject: (name) => {
-			setProject(name);
-			goTo('');
-		},
-		onSelectServices: () => goTo(SERVICES_HASH),
-	};
-	const navigation = {
-		sidebar,
-		isNarrow,
-		isDrawerOpen,
-		onClose: () => setIsDrawerOpen(false),
+	const selectProject = (name: string | null) => {
+		setProject(name);
+		goTo('');
 	};
 
 	return (
 		<PageContext value={pageValue}>
-			<div className="shell" ref={shellRef}>
-				<Header
-					reading={reading}
-					query={query}
-					searchRef={searchRef}
-					onQueryChange={setQuery}
-					onRefresh={readAgain}
-					onOpenProjects={isNarrow ? () => setIsDrawerOpen(true) : undefined}
-				/>
-				<div className="shell-body">
-					{!isNarrow && <ProjectNavigation {...navigation} />}
-					<MainColumn
-						mainRef={mainRef}
+			<SidebarProvider isOpen onOpenChange={ignoreOpenChange}>
+				<div className="shell" ref={shellRef}>
+					<Header
 						reading={reading}
-						page={page}
-						selection={selection}
-						onFilterChange={setFilterId}
-						onSessionFilterChange={setSessionFilterId}
-						onRetry={readAgain}
-						announce={announce}
+						query={query}
+						searchRef={searchRef}
+						onQueryChange={setQuery}
+						onRefresh={readAgain}
 					/>
-					{panel && (
-						<InstancePanel
-							key={panel.instance.name}
-							instance={panel.instance}
-							isOpen={Boolean(selected)}
-							hiddenFailure={
-								!isWide && reading?.failure
-									? bannerMessage(reading.failure, '')
-									: ''
-							}
-							isOverlay={!isWide}
-							takesFocus={!panel.isFromLoad}
-							returnFocusRef={panel.isFromLoad ? mainRef : switchedReturnFocus}
-							onClose={() => goTo('')}
+					<div className="shell-body">
+						<ProjectSidebar
+							listing={listing}
+							page={page}
+							project={project}
+							query={query}
+							onSelectProject={selectProject}
 						/>
-					)}
+						<MainColumn
+							mainRef={mainRef}
+							reading={reading}
+							page={page}
+							selection={selection}
+							onFilterChange={setFilterId}
+							onSessionFilterChange={setSessionFilterId}
+							onRetry={readAgain}
+							announce={announce}
+						/>
+						{panel && (
+							<InstancePanel
+								key={panel.instance.name}
+								instance={panel.instance}
+								isOpen={Boolean(selected)}
+								hiddenFailure={
+									!isWide && reading?.failure
+										? bannerMessage(reading.failure, '')
+										: ''
+								}
+								isOverlay={!isWide}
+								takesFocus={!panel.isFromLoad}
+								returnFocusRef={
+									panel.isFromLoad ? mainRef : switchedReturnFocus
+								}
+								onClose={() => goTo('')}
+							/>
+						)}
+					</div>
+					<output className="visually-hidden">{message}</output>
 				</div>
-				{isNarrow && <ProjectNavigation {...navigation} />}
-				<output className="visually-hidden">{message}</output>
-			</div>
+			</SidebarProvider>
 			{/* Under the page context: the removal window reads it. */}
 			<ModalProvider />
 		</PageContext>

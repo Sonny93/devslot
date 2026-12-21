@@ -62,12 +62,12 @@ describe('a list longer than the screen', () => {
 		[375, 812],
 	])('should scroll under the header at %d by %d', async (width, height) => {
 		await mountLongList(width, height);
-		const headerTop = topOf('.topbar');
+		const headerTop = topOf('[data-ms-slot="app-bar"]');
 
 		const content = scrollToBottom('main');
 
 		expect(content.scrollTop).toBeGreaterThan(0);
-		expect(topOf('.topbar')).toBe(headerTop);
+		expect(topOf('[data-ms-slot="app-bar"]')).toBe(headerTop);
 		expect(document.scrollingElement?.scrollHeight).toBe(window.innerHeight);
 		expect(window.scrollY).toBe(0);
 	});
@@ -77,13 +77,13 @@ describe('a list longer than the screen', () => {
 		[1024, 768],
 	])('should scroll the projects alone at %d by %d', async (width, height) => {
 		await mountLongList(width, height);
-		const sidebarTop = topOf('.sidebar');
+		const sidebarTop = topOf('[data-ms-slot="sidebar"]');
 		scrollToBottom('main');
 
-		const projects = scrollToBottom('.side-list');
+		const projects = scrollToBottom('[data-ms-slot="sidebar-content"]');
 
 		expect(projects.scrollTop).toBeGreaterThan(0);
-		expect(topOf('.sidebar')).toBe(sidebarTop);
+		expect(topOf('[data-ms-slot="sidebar"]')).toBe(sidebarTop);
 		for (const selector of ['.side-pages', '.side-note']) {
 			const { bottom } = find(selector).getBoundingClientRect();
 			expect(bottom).toBeLessThanOrEqual(height);

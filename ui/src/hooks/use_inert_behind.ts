@@ -11,8 +11,7 @@ const PANEL_CONTROL_SELECTOR = 'aside button';
  */
 export function useInertBehind(
 	shell: RefObject<HTMLElement | null>,
-	isCovered: boolean,
-	isNarrow: boolean
+	isCovered: boolean
 ) {
 	useEffect(() => {
 		if (!isCovered) return;
@@ -31,5 +30,5 @@ export function useInertBehind(
 		return () => {
 			for (const element of covered) element.inert = false;
 		};
-	}, [shell, isCovered, isNarrow]);
+	}, [shell, isCovered]);
 }

@@ -91,18 +91,21 @@ ul {
 
 /* Header */
 
-.topbar {
+.header-start,
+.header-end {
 	display: flex;
-	flex-wrap: wrap;
+	min-width: 0;
 	align-items: center;
 	gap: 12px;
-	padding: 10px 20px;
-	border-bottom: 1px solid var(--ms-color-border);
-	background: var(--side-background);
 }
 
-.topbar-spacer {
-	flex: 1;
+.header-start,
+.header-end {
+	flex-wrap: wrap;
+}
+
+.header-end {
+	justify-content: flex-end;
 }
 
 .brand-mark {
@@ -125,91 +128,24 @@ ul {
 }
 
 .machine-tag {
+	min-width: 0;
 	max-width: 16rem;
-	padding: 3px 10px;
-	border-radius: 6px;
-	background: var(--ms-color-neutral-soft);
-	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.secondary-button,
+.refresh-button,
 .banner button {
 	height: 32px;
 	box-sizing: border-box;
 	padding: 0 12px;
 }
 
-.secondary-button {
-	gap: 6px;
-	border: 1px solid var(--ms-color-border-strong);
-	background: var(--ms-color-surface);
-	color: var(--ms-color-ink);
-	font-weight: 500;
-	white-space: nowrap;
-}
-
-.secondary-button[aria-disabled='true'] {
-	cursor: not-allowed;
-	opacity: 0.5;
-}
-
-.secondary-button:hover:not([aria-disabled='true']) {
-	background: var(--ms-color-neutral-soft);
-}
-
-.search {
-	display: flex;
-	width: 300px;
-	min-height: 32px;
-	align-items: center;
-	gap: 8px;
-	padding: 0 10px;
-	border: 1px solid var(--ms-color-border-strong);
-	border-radius: var(--ms-radius-control);
-	background: var(--ms-color-surface);
-	color: var(--ms-color-ink-subtle);
-}
-
-.search:focus-within {
-	outline: 2px solid var(--ms-color-focus);
-	outline-offset: 2px;
-}
-
 .search-field {
-	min-width: 0;
-	flex: 1;
-}
-
-.search kbd {
-	font-family: ui-monospace, Menlo, monospace;
-	font-size: 11px;
-	font-weight: 400;
-	padding-inline: 6px;
-	text-transform: none;
-	white-space: nowrap;
-}
-
-.search-input {
-	width: 100%;
-	min-height: 30px;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--ms-color-ink);
-	font: inherit;
-	outline: none;
-}
-
-.search-input:placeholder-shown::-webkit-search-cancel-button {
-	display: none;
-}
-
-.search-input::placeholder {
-	color: var(--ms-color-ink-subtle);
-}
-
-.search-input:focus-visible {
-	outline: none;
+	width: 300px;
+	max-width: 100%;
+	margin-inline: auto;
 }
 
 .freshness {
@@ -229,20 +165,6 @@ ul {
 
 /* Sidebar */
 
-.sidebar {
-	display: flex;
-	width: 252px;
-	box-sizing: border-box;
-	flex: none;
-	flex-direction: column;
-	gap: 10px;
-	/* Only scrolls on a window too short for its fixed parts. */
-	overflow-y: auto;
-	padding: 16px 12px;
-	border-right: 1px solid var(--ms-color-border);
-	background: var(--side-background);
-}
-
 .side-heading {
 	display: flex;
 	align-items: center;
@@ -257,70 +179,23 @@ ul {
 	font-weight: 600;
 }
 
-/* Positioned, as every scroll container here: its visually hidden texts would
-   otherwise make the window scroll. */
-.side-list {
-	position: relative;
-	display: flex;
-	min-height: 72px;
-	flex-direction: column;
-	gap: 1px;
-	overflow-y: auto;
-}
-
-/* Drawn inside: the list clips what goes past its edges. */
-.side-list .side-entry:focus-visible {
-	outline-offset: -2px;
-}
-
 .side-empty {
 	padding: 4px 10px;
 	color: var(--ms-color-ink-subtle);
 	font-size: 13px;
 }
 
-.side-entry {
-	display: flex;
-	width: 100%;
-	min-height: 34px;
-	align-items: center;
-	gap: 6px;
-	padding: 5px 10px;
-	border: 0;
-	border-radius: var(--ms-radius-control);
-	background: none;
-	color: var(--ms-color-ink-muted);
-	cursor: pointer;
-	font: inherit;
-	text-align: left;
-}
-
-.side-entry:hover {
-	background: var(--ms-color-neutral-soft);
-}
-
-.side-entry[aria-current='page'] {
-	background: var(--ms-color-primary-soft);
-	color: var(--ms-color-ink);
-	font-weight: 500;
-}
-
-.side-entry:hover .side-running,
-.side-entry[aria-current='page'] .side-running {
-	color: var(--ok-ink-on-selected);
-}
-
-.side-label {
-	flex: 1;
-}
-
 .side-running {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 	font-size: 11.5px;
 	font-weight: 500;
 	white-space: nowrap;
 }
 
 .side-total {
+	margin-inline-start: 6px;
 	min-width: 14px;
 	color: var(--ms-color-ink-subtle);
 	font-size: 11.5px;
@@ -335,7 +210,12 @@ ul {
 .side-footer {
 	display: flex;
 	flex-direction: column;
-	margin-top: auto;
+}
+
+[aria-current='page'] .side-running,
+a:hover .side-running,
+button:hover .side-running {
+	color: var(--ok-ink-on-selected);
 }
 
 .side-language {
@@ -460,25 +340,19 @@ ul {
 	}
 }
 
-.drawer-projects .sidebar {
-	width: auto;
-	padding: 0;
-	border: 0;
-	background: none;
-}
-
 @media (max-width: 767.98px) {
 	:root {
 		--ms-side-panel-width-sm: 100vw;
 	}
 
-	.search {
-		width: 100%;
-		order: 1;
+	.freshness {
+		min-width: 0;
+		white-space: normal;
 	}
 
-	.topbar-spacer {
-		min-width: 0;
+	.search-field {
+		width: 100%;
+		max-width: none;
 	}
 
 	.content {

@@ -14,6 +14,8 @@ import {
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
 
+const TOGGLE_NAME = 'Afficher la navigation';
+
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
 	return apiMock();
@@ -132,7 +134,7 @@ describe('choosing the language', () => {
 	it('should offer the choice in the projects drawer on a narrow screen', async () => {
 		await mountApp(NARROW);
 
-		await page.getByRole('button', { name: 'Projets' }).click();
+		await page.getByRole('button', { name: TOGGLE_NAME }).click();
 
 		await expect.element(selector('Langue')).toBeVisible();
 	});

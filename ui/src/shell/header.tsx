@@ -1,6 +1,14 @@
 import { t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Button, Input, Kbd } from '@minimalstuff/ui';
+import {
+	AppBar,
+	Badge,
+	Button,
+	Input,
+	Kbd,
+	SidebarToggle,
+	useSidebar,
+} from '@minimalstuff/ui';
 import type { Ref } from 'react';
 
 import { formatClock, formatShortClock } from '#format.ts';
@@ -13,8 +21,6 @@ type HeaderProps = {
 	searchRef: Ref<HTMLInputElement>;
 	onQueryChange: (query: string) => void;
 	onRefresh: () => void;
-	/** Present on narrow screens, where the sidebar is a drawer. */
-	onOpenProjects: (() => void) | undefined;
 };
 
 function freshnessOf(reading: Reading | undefined) {
@@ -35,65 +41,68 @@ export function Header({
 	searchRef,
 	onQueryChange,
 	onRefresh,
-	onOpenProjects,
 }: Readonly<HeaderProps>) {
 	const { t } = useLingui();
+	const { isOverlay } = useSidebar();
 	const machine = reading?.snapshot?.machine;
 	const freshness = freshnessOf(reading);
 	const isFailing = Boolean(reading?.failure);
 
 	return (
-		<header className="topbar">
-			<span className="brand-mark" aria-hidden="true">
-				ds
-			</span>
-			<p className="brand-name">devslot</p>
-			{machine && (
-				<span className="machine-tag mono ellipsis" title={machine}>
-					{machine}
-				</span>
-			)}
-			{onOpenProjects && (
-				<Button
-					variant="outline"
-					color="neutral"
-					className="secondary-button"
-					aria-haspopup="dialog"
-					onClick={onOpenProjects}
-				>
-					<Trans>Projects</Trans>
-				</Button>
-			)}
-			<span className="topbar-spacer" />
-			<div className="search">
-				<Icon name="search" />
+		<AppBar
+			size="md"
+			stackBelow="md"
+			start={
+				<div className="header-start">
+					{isOverlay && <SidebarToggle />}
+					<span className="brand-mark" aria-hidden="true">
+						ds
+					</span>
+					<p className="brand-name">devslot</p>
+					{machine && (
+						<Badge
+							color="neutral"
+							variant="subtle"
+							className="machine-tag mono"
+							title={machine}
+						>
+							{machine}
+						</Badge>
+					)}
+				</div>
+			}
+			title={
 				<Input
 					ref={searchRef}
-					unstyled
 					type="search"
 					wrapperClassName="search-field"
-					className="search-input"
+					startIcon={<Icon name="search" />}
+					end={<Kbd>Ctrl K</Kbd>}
 					aria-label={t`Project, worktree, branch: search`}
+					aria-keyshortcuts="Control+K"
 					placeholder={t`Project, worktree, branch`}
 					value={query}
 					onChange={(event) => onQueryChange(event.target.value)}
 				/>
-				<Kbd>Ctrl K</Kbd>
-			</div>
-			<span className={`freshness tone-${freshness.tone}`}>
-				<Icon name="dot" />
-				{freshness.text}
-			</span>
-			<Button
-				variant="outline"
-				color="neutral"
-				className="secondary-button refresh-button"
-				aria-disabled={isFailing}
-				onClick={isFailing ? undefined : onRefresh}
-			>
-				<Icon name="refresh" />
-				<Trans>Refresh</Trans>
-			</Button>
-		</header>
+			}
+			end={
+				<div className="header-end">
+					<span className={`freshness tone-${freshness.tone}`}>
+						<Icon name="dot" />
+						{freshness.text}
+					</span>
+					<Button
+						variant="outline"
+						color="neutral"
+						className="refresh-button"
+						aria-disabled={isFailing}
+						onClick={isFailing ? undefined : onRefresh}
+					>
+						<Icon name="refresh" />
+						<Trans>Refresh</Trans>
+					</Button>
+				</div>
+			}
+		/>
 	);
 }

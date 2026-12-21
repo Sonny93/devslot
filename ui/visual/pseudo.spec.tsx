@@ -29,7 +29,11 @@ const CODE_FIELDS = new Set(['code', 'failure', 'family', 'kind', 'state']);
 const TECHNICAL_WORDS = ['devslot', 'pid', 'SMTP', 'Ctrl'];
 const LANGUAGE_NAMES = ['Français', 'English'];
 /** `@minimalstuff/ui` keeps its English labels outside French. */
-const LIBRARY_LABELS = ['Notifications', 'Close notification'];
+const LIBRARY_LABELS = [
+	'Notifications',
+	'Close notification',
+	'Show navigation',
+];
 /** The command of a preview in a terminal, never translated. */
 const COMMAND_SELECTOR = '.refusal-box code';
 

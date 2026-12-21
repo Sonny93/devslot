@@ -69,3 +69,15 @@
 	--side-background: #12151b;
 	color-scheme: dark;
 }
+
+/* The bar and the column wear the side colour of the mock-up. */
+[data-ms-slot='app-bar'],
+[data-ms-slot='sidebar'],
+[data-ms-slot='sidebar-overlay'] {
+	--ms-color-surface-overlay: var(--side-background);
+}
+
+[data-ms-slot='sidebar'],
+[data-ms-slot='sidebar-overlay'] {
+	--ms-color-surface: var(--side-background);
+}

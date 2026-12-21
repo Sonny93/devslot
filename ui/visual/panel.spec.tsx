@@ -174,7 +174,7 @@ describe('a panel taller than the screen', () => {
 		expect(panel.getBoundingClientRect().height).toBeLessThanOrEqual(500);
 		expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
 		expect(panel.getBoundingClientRect().top).toBe(
-			find('.topbar').getBoundingClientRect().bottom
+			find('[data-ms-slot="app-bar"]').getBoundingClientRect().bottom
 		);
 	});
 });

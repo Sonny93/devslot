@@ -1,9 +1,17 @@
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
+import {
+	Avatar,
+	Sidebar,
+	SidebarButton,
+	SidebarLink,
+	useSidebar,
+} from '@minimalstuff/ui';
+import type { ReactElement, ReactNode } from 'react';
 
 import { instancesOf, projectLabel } from '#instances/instances.ts';
 import type { Listing } from '#instances/types.ts';
-import type { PageName } from '#route/fragment.ts';
+import { type PageName, SERVICES_HASH } from '#route/fragment.ts';
 import { Icon } from '#shell/icons.tsx';
 import { LanguageSelect } from '#shell/language_select.tsx';
 import {
@@ -12,19 +20,53 @@ import {
 	runningServerCount,
 } from '#shell/summary.ts';
 
-export type SidebarProps = {
+const SIDEBAR_WIDTH = 252;
+const LEADING_SYMBOLS = /^[^\p{L}\p{N}]+/u;
+
+export type ProjectSidebarProps = {
 	listing: Listing | undefined;
 	page: PageName;
 	project: string | null;
 	query: string;
 	onSelectProject: (project: string | null) => void;
-	onSelectServices: () => void;
-	/** The drawer already shows the heading as its title. */
-	headingClassName?: string;
 };
 
-type EntryProps = {
+type CountersProps = {
+	running: number;
+	total?: number;
+};
+
+function Counters({ running, total }: Readonly<CountersProps>) {
+	return (
+		<>
+			{running > 0 && (
+				<span className="side-running tone-ok">
+					<Icon name="dot" />
+					<span aria-hidden="true">{running}</span>
+					<span className="visually-hidden">
+						<Trans>{running} running</Trans>{' '}
+					</span>
+				</span>
+			)}
+			{total !== undefined && (
+				<span className="side-total">
+					{total}
+					<span className="visually-hidden">
+						{` ${plural(total, { one: 'worktree', other: 'worktrees' })}`}
+					</span>
+				</span>
+			)}
+		</>
+	);
+}
+
+type Graphic =
+	| { icon: ReactElement; avatar?: never }
+	| { avatar: ReactNode; icon?: never };
+
+type ProjectEntryProps = {
 	label: string;
+	graphic: Graphic;
 	total: number;
 	running: number;
 	isCurrent: boolean;
@@ -33,128 +75,131 @@ type EntryProps = {
 
 function ProjectEntry({
 	label,
+	graphic,
 	total,
 	running,
 	isCurrent,
 	onSelect,
-}: Readonly<EntryProps>) {
+}: Readonly<ProjectEntryProps>) {
+	const { close } = useSidebar();
+	const select = () => {
+		onSelect();
+		close();
+	};
+
 	return (
-		<li>
-			<button
-				type="button"
-				className="side-entry"
-				aria-current={isCurrent ? 'page' : undefined}
-				onClick={onSelect}
-			>
-				<span className="side-label ellipsis" title={label}>
-					{label}
-				</span>
-				{running > 0 && (
-					<span className="side-running tone-ok">
-						<Trans>{running} running</Trans>
-					</span>
-				)}
-				<span className="side-total">
-					{total}
-					<span className="visually-hidden">
-						{` ${plural(total, { one: 'worktree', other: 'worktrees' })}`}
-					</span>
-				</span>
-			</button>
-		</li>
+		<SidebarButton
+			{...graphic}
+			end={<Counters running={running} total={total} />}
+			aria-current={isCurrent ? 'page' : undefined}
+			onClick={select}
+		>
+			{label}
+		</SidebarButton>
 	);
 }
 
-export function Sidebar({
+function Monogram({ label }: Readonly<{ label: string }>) {
+	const name = label.replace(LEADING_SYMBOLS, '') || label;
+	return <Avatar name={name} decorative size="xs" color="auto" />;
+}
+
+export function ProjectSidebar({
 	listing,
 	page,
 	project,
 	query,
 	onSelectProject,
-	onSelectServices,
-	headingClassName,
-}: Readonly<SidebarProps>) {
+}: Readonly<ProjectSidebarProps>) {
 	const { t } = useLingui();
+	const { isOverlay } = useSidebar();
 	const instances = instancesOf(listing);
-	const runningServers = runningServerCount(listing);
 	const isListPage = page === 'instances';
 	const port = listing?.ui?.port;
 	const entries = projectEntries(instances, query);
 	const isSearchEmpty = query.trim() !== '' && entries.length === 0;
 
 	return (
-		<nav className="sidebar" aria-label={t`Projects and pages`}>
-			<div className="side-heading">
-				<h2 className={headingClassName}>
-					<Trans>Projects</Trans>
-				</h2>
-				<span className="muted-small">
-					{plural(instances.length, {
-						one: '# worktree',
-						other: '# worktrees',
-					})}
-				</span>
-			</div>
+		<Sidebar
+			label={t`Projects`}
+			width={SIDEBAR_WIDTH}
+			header={
+				<div className="side-heading">
+					{!isOverlay && (
+						<h2>
+							<Trans>Projects</Trans>
+						</h2>
+					)}
+					<span className="muted-small">
+						{plural(instances.length, {
+							one: '# worktree',
+							other: '# worktrees',
+						})}
+					</span>
+				</div>
+			}
+			footer={
+				<div className="side-footer">
+					<div className="side-pages">
+						<SidebarLink
+							href={SERVICES_HASH}
+							icon={<Icon name="database" />}
+							end={<Counters running={runningServerCount(listing)} />}
+							aria-current={isListPage ? undefined : 'page'}
+						>
+							<Trans>Services</Trans>
+						</SidebarLink>
+					</div>
+					<LanguageSelect />
+					{port !== undefined && (
+						<div className="side-note">
+							<p>
+								<Trans>
+									<span className="mono">ds ui</span> listens on{' '}
+									<span className="mono">127.0.0.1:{port}</span>, never on the
+									network.
+								</Trans>
+							</p>
+							<p>
+								<Trans>
+									To stop it: <span className="mono">ds ui stop</span>
+								</Trans>
+							</p>
+						</div>
+					)}
+				</div>
+			}
+		>
 			{isSearchEmpty ? (
 				<p className="side-empty">
 					<Trans>No project matches.</Trans>
 				</p>
 			) : (
-				<ul className="side-list">
+				<>
 					<ProjectEntry
 						label={t`All projects`}
+						graphic={{ icon: <Icon name="layers" /> }}
 						total={instances.length}
 						running={runningAppCount(instances)}
 						isCurrent={isListPage && project === null}
 						onSelect={() => onSelectProject(null)}
 					/>
-					{entries.map((entry) => (
-						<ProjectEntry
-							key={entry.name}
-							label={projectLabel(entry.name)}
-							total={entry.total}
-							running={entry.running}
-							isCurrent={isListPage && project === entry.name}
-							onSelect={() => onSelectProject(entry.name)}
-						/>
-					))}
-				</ul>
+					{entries.map((entry) => {
+						const label = projectLabel(entry.name);
+						return (
+							<ProjectEntry
+								key={entry.name}
+								label={label}
+								graphic={{ avatar: <Monogram label={label} /> }}
+								total={entry.total}
+								running={entry.running}
+								isCurrent={isListPage && project === entry.name}
+								onSelect={() => onSelectProject(entry.name)}
+							/>
+						);
+					})}
+				</>
 			)}
-			<div className="side-pages">
-				<button
-					type="button"
-					className="side-entry"
-					aria-current={isListPage ? undefined : 'page'}
-					onClick={onSelectServices}
-				>
-					<Icon name="database" />
-					<span className="side-label ellipsis">
-						<Trans>Services</Trans>
-					</span>
-					<span className="side-running tone-ok">
-						<Trans>{runningServers} running</Trans>
-					</span>
-				</button>
-			</div>
-			<div className="side-footer">
-				<LanguageSelect />
-				{port !== undefined && (
-					<div className="side-note">
-						<p>
-							<Trans>
-								<span className="mono">ds ui</span> listens on{' '}
-								<span className="mono">127.0.0.1:{port}</span>, never on the
-								network.
-							</Trans>
-						</p>
-						<p>
-							<Trans>
-								To stop it: <span className="mono">ds ui stop</span>
-							</Trans>
-						</p>
-					</div>
-				)}
-			</div>
-		</nav>
+		</Sidebar>
 	);
 }

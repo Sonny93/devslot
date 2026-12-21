@@ -5,6 +5,8 @@ import { type Answer, fetchState } from '#api.ts';
 import { mountApp, unmountApp } from '#ui/visual/app_harness.ts';
 import fixture from './fixtures/maquette.json' with { type: 'json' };
 
+const TOGGLE_NAME = 'Afficher la navigation';
+
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
 	return apiMock();
@@ -112,7 +114,7 @@ describe('the focus when the server stops answering', () => {
 describe('the search shortcut', () => {
 	it('should leave the focus in the open drawer', async () => {
 		await mountApp(500);
-		await page.getByRole('button', { name: 'Projets' }).click();
+		await page.getByRole('button', { name: TOGGLE_NAME }).click();
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 
 		// The drawer takes the focus once it has opened.

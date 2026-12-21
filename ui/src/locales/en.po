@@ -150,10 +150,6 @@ msgstr "{running, plural, one {# app running} other {# apps running}}"
 msgid "{running} running"
 msgstr "{running} running"
 
-#: ui/src/shell/sidebar.tsx
-msgid "{runningServers} running"
-msgstr "{runningServers} running"
-
 #: ui/src/instances/panel/port_list.tsx
 msgid "{server} shared"
 msgstr "{server} shared"
@@ -785,15 +781,9 @@ msgstr "Project, worktree, branch"
 msgid "Project, worktree, branch: search"
 msgstr "Project, worktree, branch: search"
 
-#: ui/src/shell/header.tsx
-#: ui/src/shell/project_navigation.tsx
 #: ui/src/shell/sidebar.tsx
 msgid "Projects"
 msgstr "Projects"
-
-#: ui/src/shell/sidebar.tsx
-msgid "Projects and pages"
-msgstr "Projects and pages"
 
 #: ui/src/instances/panel/journal_section.tsx
 msgid "Read again"

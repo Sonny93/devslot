@@ -23,6 +23,8 @@ import {
 	STATES,
 } from '#ui/visual/states.ts';
 
+const TOGGLE_NAME = 'Afficher la navigation';
+
 vi.mock('#api.ts', async () => {
 	const { apiMock } = await import('#ui/visual/api_mock.ts');
 	return apiMock();
@@ -83,32 +85,28 @@ describe.each(THEMES)('colours of the mock-up, %s theme', (theme) => {
 		await showApp(1440, theme);
 		const actual = [
 			colorOf('body', 'background-color'),
-			colorOf('.topbar', 'background-color'),
-			colorOf('.sidebar', 'background-color'),
-			colorOf('.search', 'background-color'),
+			colorOf('[data-ms-slot="app-bar"]', 'background-color'),
+			colorOf('[data-ms-slot="sidebar"]', 'background-color'),
 			colorOf('body', 'color'),
-			colorOf('.side-entry:not([aria-current])', 'color'),
 			colorOf('.page-summary', 'color'),
-			colorOf('.topbar', 'border-bottom-color'),
+			colorOf('[data-ms-slot="app-bar"]', 'border-bottom-color'),
 			colorOf('.freshness', 'color'),
-			colorOf('.side-entry[aria-current]', 'background-color'),
 			colorOf(':root', '--ms-color-warning-ink'),
 		];
-		find('.refresh-button').focus({ focusVisible: true });
-		actual.push(colorOf('.refresh-button', 'outline-color'));
+		find('[data-ms-slot="app-bar-end"] button').focus({ focusVisible: true });
+		actual.push(
+			colorOf('[data-ms-slot="app-bar-end"] button', 'outline-color')
+		);
 
 		expect(actual).toEqual(
 			expectedChannels(theme, [
 				'page',
 				'side',
 				'side',
-				'surface',
 				'text',
-				'muted',
 				'subtle',
 				'rule',
 				'green',
-				'selected',
 				'orange',
 				'focus',
 			])
@@ -154,8 +152,10 @@ describe('geometry of the mock-up at 1440px', () => {
 		await showApp(1440, 'light');
 
 		expect({
-			sidebarWidth: widthOf('.sidebar'),
-			searchWidth: widthOf('.search'),
+			sidebarWidth: widthOf('[data-ms-slot="sidebar"]'),
+			searchWidth: widthOf(
+				'[data-ms-slot="app-bar"] [data-ms-slot="input-frame"]'
+			),
 			badgeSize: widthOf('.brand-mark'),
 			mainPadding: `${styleOf('.content').paddingTop} ${styleOf('.content').paddingLeft}`,
 			titleSize: styleOf('h1').fontSize,
@@ -163,8 +163,9 @@ describe('geometry of the mock-up at 1440px', () => {
 			titleWeight: styleOf('h1').fontWeight,
 			baseSize: styleOf('body').fontSize,
 			baseLineHeight: styleOf('body').lineHeight,
-			controlHeight: heightOf('.refresh-button'),
-			controlRadius: styleOf('.refresh-button').borderTopLeftRadius,
+			controlHeight: heightOf('[data-ms-slot="app-bar-end"] button'),
+			controlRadius: styleOf('[data-ms-slot="app-bar-end"] button')
+				.borderTopLeftRadius,
 		}).toEqual({
 			sidebarWidth: MOCKUP_GEOMETRY.sidebarWidth,
 			searchWidth: MOCKUP_GEOMETRY.searchWidth,
@@ -210,7 +211,7 @@ describe('the projects on a narrow screen', () => {
 	it.each(THEMES)('should open in a drawer, %s theme', async (theme) => {
 		await showApp(NARROW_WIDTH - 1, theme);
 
-		await page.getByRole('button', { name: 'Projets' }).click();
+		await page.getByRole('button', { name: TOGGLE_NAME }).click();
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 		await animationsEnd();
 		await page.screenshot({ path: `out/drawer-${theme}.png` });

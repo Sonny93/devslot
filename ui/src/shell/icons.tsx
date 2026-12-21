@@ -11,6 +11,7 @@ const PATHS = {
 	dot: <circle cx="8" cy="8" r="5" fill="currentColor" />,
 	pulse: <path d="M2 8h3l2-4 2 8 2-4h3" />,
 	chevron: <path d="M6 4l4 4-4 4" />,
+	layers: <path d="M8 2l6 3.2L8 8.4 2 5.2zM2 8l6 3.2L14 8M2 10.8L8 14l6-3.2" />,
 	database: (
 		<>
 			<ellipse cx="8" cy="3.8" rx="5" ry="1.8" />
