@@ -84,7 +84,7 @@ describe('a list longer than the screen', () => {
 
 		expect(projects.scrollTop).toBeGreaterThan(0);
 		expect(topOf('[data-ms-slot="sidebar"]')).toBe(sidebarTop);
-		for (const selector of ['.side-pages', '.side-note']) {
+		for (const selector of ['a[href="#services"]', '.side-note']) {
 			const { bottom } = find(selector).getBoundingClientRect();
 			expect(bottom).toBeLessThanOrEqual(height);
 		}
