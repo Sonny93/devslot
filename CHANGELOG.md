@@ -63,6 +63,10 @@ All notable changes to devslot are written here for the people who use it. The f
 
 - Counting those files no longer runs the clean filters a repository configures for itself. With `git-crypt` or `git lfs install --local`, a file git has not refreshed can count as changed.
 
+- A file marked `--assume-unchanged` or `--skip-worktree` counts as uncommitted while it is on disk, so that a removal no longer deletes its local edit without `--force`.
+
+- Looking at a repository no longer makes a partial clone fetch what it lacks, which ran the commands its configuration names.
+
 - A leftover holding a bare repository is kept, like one holding a clone.
 
 - The commands `ds` shows with a path are quoted for the shell, so that a path with a space or an apostrophe can be pasted as it is. The refusal of a locked worktree says to unlock it first and ends with the whole command.

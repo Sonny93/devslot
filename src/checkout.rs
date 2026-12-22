@@ -17,6 +17,9 @@ use crate::registry::record::CheckoutOrigin;
 const GIT_PROGRAM: &str = "git";
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 const DISABLE_FSMONITOR_ARGUMENTS: [&str; 2] = ["-c", "core.fsmonitor=false"];
+/// A partial clone fetches the objects it lacks with the commands its own
+/// configuration names: a git that only looks at a repository never does.
+pub(crate) const NO_LAZY_FETCH: (&str, &str) = ("GIT_NO_LAZY_FETCH", "1");
 const NOT_A_REPOSITORY_MESSAGE: &str = "not a git repository";
 const WORKTREE_PREFIX: &str = "worktree ";
 const BARE_MARKER: &str = "bare";
@@ -228,8 +231,8 @@ fn timeout_as_budget(error: CheckoutError, deadline: Option<Deadline>) -> Checko
     }
 }
 
-/// Runs git in `directory` without the file system monitor, killed after
-/// `timeout`. The output is captured.
+/// Looks at `directory` with git: without the file system monitor and without
+/// fetching any object, killed after `timeout`. The output is captured.
 pub(crate) fn run_git_within<I, S>(
     directory: &Path,
     arguments: I,
@@ -239,11 +242,12 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run_git_with_environment(directory, arguments, &[], timeout)
+    run_git_with_environment(directory, arguments, &[NO_LAZY_FETCH], timeout)
 }
 
-/// Like [`run_git_within`], with `environment` added to the variables git
-/// starts with.
+/// Runs git with `environment` added to the variables it starts with. Unlike
+/// [`run_git_within`] it lets a partial clone fetch, unless `environment` says
+/// otherwise: it is for the commands that write a checkout or reach a remote.
 pub(crate) fn run_git_with_environment<I, S>(
     directory: &Path,
     arguments: I,

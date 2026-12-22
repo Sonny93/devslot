@@ -192,6 +192,22 @@ fn should_keep_the_worktree_when_work_was_committed_since_the_refusal() {
 }
 
 #[test]
+fn should_keep_the_worktree_when_git_is_told_not_to_look_at_an_edited_file() {
+    let sandbox = sandbox();
+    let path = sandbox.refused_because_locked("feat");
+    git(
+        &path,
+        &["update-index", "--skip-worktree", "dev.compose.yml"],
+    );
+    std::fs::write(path.join("dev.compose.yml"), "services: {}\n").unwrap();
+
+    sandbox.unlock(&path);
+    sandbox.clean_up();
+
+    assert!(path.join("dev.compose.yml").exists());
+}
+
+#[test]
 fn should_keep_the_worktree_while_it_holds_uncommitted_work_and_remove_it_once_undone() {
     let sandbox = sandbox();
     let path = sandbox.created("feat");

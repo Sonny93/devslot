@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use crate::checkout::{CheckoutError, git_failure, run_git_within};
+use crate::checkout::{CheckoutError, git_failure, run_git_with_environment, run_git_within};
 use crate::deadline::{BudgetExhausted, Deadline, has_run_out, timeout_within};
-use crate::git_status::porcelain_status;
+use crate::git_status::examine_worktree;
 use crate::process::CapturedOutput;
 
 const WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -345,20 +345,23 @@ fn parse_worktree_listing(listing: &str) -> Vec<ListedWorktree> {
         .collect()
 }
 
-/// How many lines `git status --porcelain` prints in `worktree`: the changed
-/// and the untracked files, ignored ones not counted. With a `deadline`, the
-/// call stops at it with [`CheckoutError::Budget`].
+/// How many files of `worktree` hold work that removing it would lose: the
+/// changed and the untracked ones, ignored ones not counted, and the ones git
+/// is told not to look at. With a `deadline`, the call stops at it with
+/// [`CheckoutError::Budget`].
 pub fn uncommitted_change_count(
     worktree: &Path,
     deadline: Option<Deadline>,
 ) -> Result<usize, CheckoutError> {
     let timeout = || Ok(timeout_within(deadline, STATUS_TIMEOUT)?);
-    let status =
-        porcelain_status(worktree, &timeout).map_err(|error| timeout_as_budget(error, deadline))?;
-    Ok(status
+    let examination =
+        examine_worktree(worktree, &timeout).map_err(|error| timeout_as_budget(error, deadline))?;
+    let listed = examination
+        .status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .count())
+        .count();
+    Ok(listed + examination.hidden_file_count)
 }
 
 /// How many commits are reachable from the `HEAD` of `worktree` and from no
@@ -434,8 +437,9 @@ pub struct WorktreeStatus {
 
 /// The changed and the untracked files of `worktree`, counted apart.
 pub fn worktree_status(worktree: &Path) -> Result<WorktreeStatus, CheckoutError> {
-    let status = porcelain_status(worktree, &|| Ok(STATUS_TIMEOUT))?;
-    let lines = status
+    let examination = examine_worktree(worktree, &|| Ok(STATUS_TIMEOUT))?;
+    let lines = examination
+        .status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty());
     let (untracked, tracked): (Vec<_>, Vec<_>) =
@@ -754,7 +758,7 @@ fn run_forwarded<const COUNT: usize>(
     arguments: [&OsStr; COUNT],
     command: &'static str,
 ) -> Result<(), WorktreeGitError> {
-    let output = run_git_within(main_root, arguments, timeout)?;
+    let output = run_git_with_environment(main_root, arguments, &[], timeout)?;
     forward_output(&output);
     if output.status.success() {
         return Ok(());

@@ -1,7 +1,9 @@
 //! `git status` on a repository nobody may have reviewed. Git runs the clean
 //! filter a repository configures for itself while it compares files, so the
 //! filters of its own configuration, and of its submodules, are emptied first.
-//! The filters the user configured stay.
+//! The filters the user configured stay. What cannot be emptied for sure (a
+//! filter name that is no text, a submodule whose files are elsewhere) fails
+//! the examination.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -9,7 +11,9 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::checkout::{CheckoutError, git_failure, run_git_with_environment, run_git_within};
+use crate::checkout::{
+    CheckoutError, NO_LAZY_FETCH, git_failure, run_git_with_environment, run_git_within,
+};
 
 const NO_MATCH_EXIT_CODE: i32 = 1;
 const FILTER_KEYS_PATTERN: &str = r"^(filter|lfs\.extension)\..*\.(clean|process)$";
@@ -29,24 +33,41 @@ const STATUS_ARGUMENTS: [&str; 5] = [
 /// deadline covers them all together.
 pub(crate) type Timeout<'a> = &'a dyn Fn() -> Result<Duration, CheckoutError>;
 
-/// The output of `git status --porcelain` in `worktree`. It shows untracked
-/// files and submodule changes whatever the configuration hides, and runs no
-/// filter of the repository.
-pub(crate) fn porcelain_status(
+pub(crate) struct Examination {
+    /// The output of `git status --porcelain`.
+    pub status: Vec<u8>,
+    /// The files on disk git is told not to look at (`--assume-unchanged`,
+    /// `--skip-worktree`): an edit there shows in no status.
+    pub hidden_file_count: usize,
+}
+
+/// Looks for the work `worktree` holds. The status shows untracked files and
+/// submodule changes whatever the configuration hides, and runs no filter of
+/// the repository.
+pub(crate) fn examine_worktree(
     worktree: &Path,
     timeout: Timeout,
-) -> Result<Vec<u8>, CheckoutError> {
-    let mut arguments: Vec<String> = repository_filters(worktree, timeout)?
+) -> Result<Examination, CheckoutError> {
+    let repositories = read_repositories(worktree, timeout)?;
+    let mut arguments: Vec<String> = repositories
+        .filters
         .iter()
         .flat_map(|filter| overrides_of(filter))
         .collect();
     arguments.extend(STATUS_ARGUMENTS.map(str::to_owned));
-    let environment = [(EMPTY_VARIABLE, ""), (FALSE_VARIABLE, "false")];
+    let environment = [
+        NO_LAZY_FETCH,
+        (EMPTY_VARIABLE, ""),
+        (FALSE_VARIABLE, "false"),
+    ];
     let output = run_git_with_environment(worktree, arguments, &environment, timeout()?)?;
     if !output.status.success() {
         return Err(git_failure("status", &output));
     }
-    Ok(output.stdout)
+    Ok(Examination {
+        status: output.stdout,
+        hidden_file_count: repositories.hidden_files.len(),
+    })
 }
 
 /// `--config-env` rather than `-c`: it takes a filter whose name holds `=`, and
@@ -59,17 +80,37 @@ fn overrides_of(filter: &str) -> [String; 3] {
     ]
 }
 
-fn repository_filters(
-    worktree: &Path,
-    timeout: Timeout,
-) -> Result<BTreeSet<String>, CheckoutError> {
-    let mut filters = BTreeSet::new();
+/// What the worktree and its populated submodules say before any status.
+#[derive(Default)]
+struct Repositories {
+    filters: BTreeSet<String>,
+    hidden_files: BTreeSet<PathBuf>,
+}
+
+struct IndexEntry {
+    path: PathBuf,
+    is_hidden: bool,
+    is_submodule: bool,
+}
+
+fn read_repositories(worktree: &Path, timeout: Timeout) -> Result<Repositories, CheckoutError> {
+    let mut repositories = Repositories::default();
     let mut folders = vec![worktree.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        filters.extend(own_filters_of(&folder, timeout)?);
-        folders.extend(populated_submodules_of(&folder, timeout)?);
+        repositories
+            .filters
+            .extend(own_filters_of(&folder, timeout)?);
+        for entry in index_entries_of(&folder, timeout)? {
+            if entry.is_submodule && is_populated_submodule(&entry.path) {
+                ensure_files_are_in(&entry.path, timeout)?;
+                folders.push(entry.path.clone());
+            }
+            if entry.is_hidden && entry.path.symlink_metadata().is_ok() {
+                repositories.hidden_files.insert(entry.path);
+            }
+        }
     }
-    Ok(filters)
+    Ok(repositories)
 }
 
 fn own_filters_of(folder: &Path, timeout: Timeout) -> Result<Vec<String>, CheckoutError> {
@@ -89,45 +130,78 @@ fn own_filters_of(folder: &Path, timeout: Timeout) -> Result<Vec<String>, Checko
     if !output.status.success() {
         return Err(git_failure("config", &output));
     }
-    Ok(filters_of_repository_scopes(&output.stdout))
+    filters_of_repository_scopes(&output.stdout)
 }
 
 /// The filters of a `--show-scope -z` listing that the repository sets itself.
-fn filters_of_repository_scopes(listing: &[u8]) -> Vec<String> {
+/// A name that is not UTF-8 cannot be given back to git as it is.
+fn filters_of_repository_scopes(listing: &[u8]) -> Result<Vec<String>, CheckoutError> {
     let fields: Vec<&[u8]> = listing.split(|byte| *byte == 0).collect();
     fields
         .as_chunks::<2>()
         .0
         .iter()
         .filter(|[scope, _]| REPOSITORY_SCOPES.contains(scope))
-        .filter_map(|[_, key]| {
-            let key = String::from_utf8_lossy(key);
-            key.rsplit_once('.').map(|(filter, _)| filter.to_owned())
+        .map(|[_, key]| {
+            let key = str::from_utf8(key).map_err(|_| CheckoutError::GitFailed {
+                command: "config",
+                reason: "the name of a filter is not UTF-8".to_owned(),
+            })?;
+            Ok(key
+                .rsplit_once('.')
+                .map_or(key, |(filter, _)| filter)
+                .to_owned())
         })
         .collect()
 }
 
-/// The submodules git status would walk into: the gitlinks of the index whose
-/// folder holds a `.git`.
-fn populated_submodules_of(folder: &Path, timeout: Timeout) -> Result<Vec<PathBuf>, CheckoutError> {
-    let output = run_git_within(folder, ["ls-files", "--stage", "-z"], timeout()?)?;
+fn index_entries_of(folder: &Path, timeout: Timeout) -> Result<Vec<IndexEntry>, CheckoutError> {
+    let arguments = ["ls-files", "-v", "--stage", "-z"];
+    let output = run_git_within(folder, arguments, timeout()?)?;
     if !output.status.success() {
         return Err(git_failure("ls-files", &output));
     }
     Ok(output
         .stdout
         .split(|byte| *byte == 0)
-        .filter(|entry| entry.starts_with(SUBMODULE_MODE))
-        .filter_map(|entry| entry.splitn(2, |byte| *byte == b'\t').nth(1))
-        .map(|path| folder.join(OsStr::from_bytes(path)))
-        .filter(|path| is_populated_submodule(path))
+        .filter_map(|line| index_entry(folder, line))
         .collect())
+}
+
+/// One `<tag> <mode> <object> <stage>\t<path>` line: the tag is `S` for
+/// `--skip-worktree` and lowercase for `--assume-unchanged`.
+fn index_entry(folder: &Path, line: &[u8]) -> Option<IndexEntry> {
+    let mut parts = line.splitn(2, |byte| *byte == b'\t');
+    let (facts, path) = (parts.next()?, parts.next()?);
+    let (tag, facts) = facts.split_first()?;
+    Some(IndexEntry {
+        path: folder.join(OsStr::from_bytes(path)),
+        is_hidden: *tag == b'S' || tag.is_ascii_lowercase(),
+        is_submodule: facts.trim_ascii_start().starts_with(SUBMODULE_MODE),
+    })
 }
 
 fn is_populated_submodule(path: &Path) -> bool {
     path.symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
         && path.join(".git").symlink_metadata().is_ok()
+}
+
+/// Git looks for the files of a submodule where its own `core.worktree` says,
+/// and the filters of the submodules below would be read in the wrong folder.
+fn ensure_files_are_in(submodule: &Path, timeout: Timeout) -> Result<(), CheckoutError> {
+    let output = run_git_within(submodule, ["rev-parse", "--show-toplevel"], timeout()?)?;
+    if !output.status.success() {
+        return Err(git_failure("rev-parse", &output));
+    }
+    let top_level = Path::new(OsStr::from_bytes(output.stdout.trim_ascii_end()));
+    if top_level.canonicalize().ok() == submodule.canonicalize().ok() {
+        return Ok(());
+    }
+    Err(CheckoutError::GitFailed {
+        command: "rev-parse",
+        reason: format!("the files of {} are elsewhere", submodule.display()),
+    })
 }
 
 #[cfg(test)]
@@ -139,6 +213,11 @@ mod tests {
     use super::*;
 
     const TIMEOUT: Timeout = &|| Ok(Duration::from_secs(10));
+
+    fn status_of(repository: &Path) -> String {
+        let examination = examine_worktree(repository, TIMEOUT).unwrap();
+        String::from_utf8_lossy(&examination.status).into_owned()
+    }
 
     fn git(directory: &Path, arguments: &[&str]) {
         let status = Command::new("git")
@@ -180,9 +259,9 @@ mod tests {
         let marker = root.path().join("ran");
         repository_with_filter(&repository, "a=b", &marker);
 
-        let status = porcelain_status(&repository, TIMEOUT).unwrap();
+        let status = status_of(&repository);
 
-        assert_eq!(String::from_utf8_lossy(&status), " M file\n");
+        assert_eq!(status, " M file\n");
         assert!(!marker.exists());
     }
 
@@ -196,9 +275,9 @@ mod tests {
         git(&repository, &["add", "below"]);
         git(&repository, &["commit", "-qm", "gitlink"]);
 
-        let status = porcelain_status(&repository, TIMEOUT).unwrap();
+        let status = status_of(&repository);
 
-        assert_eq!(String::from_utf8_lossy(&status), " M below\n");
+        assert_eq!(status, " M below\n");
         assert!(!marker.exists());
     }
 
@@ -209,9 +288,9 @@ mod tests {
         git(root.path(), &["config", "status.showUntrackedFiles", "no"]);
         std::fs::write(root.path().join("notes.txt"), "only copy").unwrap();
 
-        let status = porcelain_status(root.path(), TIMEOUT).unwrap();
+        let status = status_of(root.path());
 
-        assert_eq!(String::from_utf8_lossy(&status), "?? notes.txt\n");
+        assert_eq!(status, "?? notes.txt\n");
     }
 
     #[test]
@@ -221,6 +300,113 @@ mod tests {
 
         let filters = filters_of_repository_scopes(listing);
 
-        assert_eq!(filters, ["filter.a.b", "lfs.extension.x"]);
+        assert_eq!(filters.unwrap(), ["filter.a.b", "lfs.extension.x"]);
+    }
+
+    #[test]
+    fn should_count_the_files_git_is_told_not_to_look_at_while_they_are_there() {
+        let root = tempfile::tempdir().unwrap();
+        git(root.path(), &["init", "-q"]);
+        for file in ["assumed", "skipped", "absent"] {
+            std::fs::write(root.path().join(file), "committed").unwrap();
+        }
+        git(root.path(), &["add", "."]);
+        git(root.path(), &["commit", "-qm", "first"]);
+        git(
+            root.path(),
+            &["update-index", "--assume-unchanged", "assumed"],
+        );
+        git(
+            root.path(),
+            &["update-index", "--skip-worktree", "skipped", "absent"],
+        );
+        std::fs::write(root.path().join("assumed"), "local").unwrap();
+        std::fs::write(root.path().join("skipped"), "local").unwrap();
+        std::fs::remove_file(root.path().join("absent")).unwrap();
+
+        let examination = examine_worktree(root.path(), TIMEOUT).unwrap();
+
+        assert_eq!(examination.status, [] as [u8; 0]);
+        assert_eq!(examination.hidden_file_count, 2);
+    }
+
+    #[test]
+    fn should_fail_on_a_filter_whose_name_is_not_text() {
+        let listing = b"local\0filter.x\xff.clean\0";
+
+        let filters = filters_of_repository_scopes(listing);
+
+        assert!(filters.is_err());
+    }
+
+    #[test]
+    fn should_fail_on_a_submodule_whose_files_are_elsewhere() {
+        let root = tempfile::tempdir().unwrap();
+        let repository = root.path().join("repository");
+        let marker = root.path().join("ran");
+        let below = repository.join("below");
+        repository_with_filter(&below, "x", &marker);
+        git(&repository, &["init", "-q"]);
+        git(&repository, &["add", "below"]);
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        git(
+            &below,
+            &["config", "core.worktree", elsewhere.to_str().unwrap()],
+        );
+
+        let examination = examine_worktree(&repository, TIMEOUT);
+
+        assert!(examination.is_err());
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn should_not_fetch_an_object_a_partial_clone_lacks() {
+        let root = tempfile::tempdir().unwrap();
+        let repository = root.path().join("repository");
+        let marker = root.path().join("ran");
+        std::fs::create_dir(&repository).unwrap();
+        git(&repository, &["init", "-q"]);
+        std::fs::write(repository.join("file"), "content").unwrap();
+        git(&repository, &["add", "."]);
+        git(&repository, &["commit", "-qm", "first"]);
+        declare_partial_clone(&repository, &marker);
+        remove_head_tree(&repository);
+        std::fs::write(repository.join("file"), "changed").unwrap();
+        git(&repository, &["add", "."]);
+
+        let examination = examine_worktree(&repository, TIMEOUT);
+
+        assert!(examination.is_err());
+        assert!(!marker.exists());
+    }
+
+    /// Makes `repository` its own promisor remote, served by a command that
+    /// writes `marker`.
+    fn declare_partial_clone(repository: &Path, marker: &Path) {
+        let command = format!("touch '{}'; false", marker.display());
+        let url = repository.to_str().unwrap();
+        for (key, value) in [
+            ("core.repositoryformatversion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.url", url),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.uploadpack", command.as_str()),
+        ] {
+            git(repository, &["config", key, value]);
+        }
+    }
+
+    fn remove_head_tree(repository: &Path) {
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD^{tree}"])
+            .current_dir(repository)
+            .output()
+            .unwrap();
+        let tree = String::from_utf8(output.stdout).unwrap();
+        let (folder, name) = tree.trim().split_at(2);
+        let object = repository.join(".git/objects").join(folder).join(name);
+        std::fs::remove_file(object).unwrap();
     }
 }
