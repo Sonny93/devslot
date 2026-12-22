@@ -18,7 +18,7 @@ use crate::commands::machine::Machine;
 use crate::commands::registering::{
     LOCK_TIMEOUT, announcement_lines, refusal_text, register_checkout_within,
 };
-use crate::compose::selection::{DevComposeSelection, select_dev_compose};
+use crate::compose::selection::select_dev_compose;
 use crate::deadline::{BudgetExhausted, Deadline};
 use crate::ensure_cache::{
     CacheEntry, Fingerprint, Flight, discovery_stamp_path, entry_path, locate_entry_path,
@@ -34,6 +34,7 @@ use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, effective_write_enabled, home_from_environment};
 use crate::project::env_file::{EnvContent, read_env, remove_temp_files_older_than};
 use crate::project_config::ProjectConfig;
+use crate::project_definition::{has_lost_compose, is_devslot_project};
 use crate::registration::{
     Intent, Refusal, Registration, RegistrationChange, RegistrationOutcome, lock_wait,
 };
@@ -213,10 +214,12 @@ fn ensure_checkout(
     }
     let config = ProjectConfig::load(&checkout.root)?;
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
-    let DevComposeSelection::Selected(dev_file) = &selection else {
+    if !is_devslot_project(&config, &selection) {
         return Ok(EnsureResult::Silent);
-    };
+    }
+    let dev_file = selection.dev_file();
     match registry.find(&checkout.root) {
+        Some(instance) if has_lost_compose(instance, &selection) => Ok(EnsureResult::Silent),
         Some(instance) => ensure_registered(
             (&checkout, &machine, &global),
             (instance, dev_file),
@@ -247,7 +250,7 @@ fn is_required_main_checkout(
 /// repair: its outcome is reported once the block is written.
 fn ensure_registered(
     (checkout, machine, global): (&Checkout, &Machine, &GlobalConfig),
-    (instance, dev_file): (&InstanceRecord, &str),
+    (instance, dev_file): (&InstanceRecord, Option<&str>),
     (style, deadline): (Style, Option<Deadline>),
 ) -> Result<EnsureResult, ToolError> {
     remove_temp_files_older_than(&checkout.root, STALE_TEMP_AGE).map_err(EnvSyncError::from)?;
@@ -302,7 +305,7 @@ fn finish_current(
 /// entry that would silence the write is the one that refresh just saved.
 fn repair_block(
     (checkout, machine, global): (&Checkout, &Machine, &GlobalConfig),
-    (instance, dev_file): (&InstanceRecord, &str),
+    (instance, dev_file): (&InstanceRecord, Option<&str>),
     (style, deadline): (Style, Option<Deadline>),
     (state, failure): (EnvState, Option<&FailedRefresh>),
 ) -> Result<EnsureResult, ToolError> {
@@ -362,7 +365,7 @@ struct FailedRefresh {
 /// usable state directory nothing could be remembered, so no refresh runs.
 fn refresh_discovery(
     (checkout, machine, global): (&Checkout, &Machine, &GlobalConfig),
-    (instance, dev_file): (&InstanceRecord, &str),
+    (instance, dev_file): (&InstanceRecord, Option<&str>),
     (style, deadline): (Style, Option<Deadline>),
 ) -> DiscoveryStep {
     let state_directory = machine.paths.state_directory();
@@ -428,7 +431,7 @@ fn refreshed_result(registration: Registration, style: Style) -> EnsureResult {
 fn settle(
     failure: Option<FailedRefresh>,
     repaired: Result<EnsureResult, ToolError>,
-    (machine, checkout, dev_file): (&Machine, &Checkout, &str),
+    (machine, checkout, dev_file): (&Machine, &Checkout, Option<&str>),
 ) -> Result<EnsureResult, ToolError> {
     let Some(failure) = failure else {
         return repaired;
@@ -616,7 +619,7 @@ pub fn write_if_registered(write: &EnsureWrite<'_>) -> Result<EnsureOutcome, Too
 
 fn ensure_unregistered(
     (checkout, machine, global): (&Checkout, &Machine, &GlobalConfig),
-    dev_file: &str,
+    dev_file: Option<&str>,
     (style, deadline): (Style, Option<Deadline>),
 ) -> Result<EnsureResult, ToolError> {
     let cache = RefusalCache::of(machine, checkout, dev_file);
@@ -720,7 +723,7 @@ fn refusal_of(error: &ToolError) -> Option<Finding> {
         return None;
     };
     let check = match problem {
-        EnvSyncError::MissingSource => Check::EnvMissing,
+        EnvSyncError::UnusableSource => Check::EnvMissing,
         EnvSyncError::Block(_) => Check::EnvBlockMalformed,
         EnvSyncError::Render(_) | EnvSyncError::Entries(_) => Check::EnvBlockUnwritable,
         EnvSyncError::File(_) => return None,
@@ -736,7 +739,7 @@ struct RefusalCache {
 }
 
 impl RefusalCache {
-    fn of(machine: &Machine, checkout: &Checkout, dev_file: &str) -> Self {
+    fn of(machine: &Machine, checkout: &Checkout, dev_file: Option<&str>) -> Self {
         Self {
             file: entry_path(machine.paths.state_directory(), &checkout.root),
             fingerprint: Fingerprint::of(&checkout.root, checkout.main_root.as_deref(), dev_file),
@@ -900,7 +903,7 @@ mod tests {
             let instance = self.store().read().unwrap().instances[0].clone();
             ensure_registered(
                 (&self.checkout(), &machine, &self.global),
-                (&instance, "dev.compose.yml"),
+                (&instance, Some("dev.compose.yml")),
                 (Style { color: false }, Some(deadline)),
             )
             .unwrap()
@@ -930,7 +933,7 @@ mod tests {
             assert!(matches!(outcome, RegistrationOutcome::Registered(_)));
             crate::ensure_cache::write_discovery_stamp(
                 &discovery_stamp_path(self.paths().state_directory(), &checkout.root),
-                &Fingerprint::of_discovery(&checkout.root, "dev.compose.yml"),
+                &Fingerprint::of_discovery(&checkout.root, Some("dev.compose.yml")),
             )
             .unwrap();
         }
@@ -1038,6 +1041,8 @@ mod tests {
         let fixture = Fixture::new();
         fixture.register();
         std::fs::remove_file(fixture.project.path().join(".env")).unwrap();
+        std::os::unix::fs::symlink("elsewhere", fixture.project.path().join(".env.example"))
+            .unwrap();
 
         let blockers = check_before_writing(&fixture.checkout()).unwrap();
 
@@ -1047,7 +1052,7 @@ mod tests {
 
     #[test]
     fn should_turn_a_missing_source_into_a_refusal_and_an_io_failure_into_a_tool_failure() {
-        let missing = ToolError::EnvSync(EnvSyncError::MissingSource);
+        let missing = ToolError::EnvSync(EnvSyncError::UnusableSource);
         let io = ToolError::EnvSync(EnvSyncError::File(
             crate::project::env_file::EnvFileError::Symlink {
                 path: std::path::PathBuf::from("/x/.env"),
@@ -1085,7 +1090,7 @@ mod tests {
             &CacheEntry::refusal(Fingerprint::of(
                 fixture.project.path(),
                 None,
-                "dev.compose.yml",
+                Some("dev.compose.yml"),
             )),
         )
         .unwrap();
@@ -1143,7 +1148,7 @@ mod tests {
             store: fixture.store(),
         };
         let checkout = fixture.checkout();
-        let cache = RefusalCache::of(&machine, &checkout, "dev.compose.yml");
+        let cache = RefusalCache::of(&machine, &checkout, Some("dev.compose.yml"));
         let failure = ToolError::CurrentDirectory(std::io::Error::other("unreadable"));
 
         let step = discovery_step_of(Err(failure), &cache, (&machine, Style { color: false }));
@@ -1152,7 +1157,7 @@ mod tests {
             step,
             DiscoveryStep::Failed(FailedRefresh { report: Err(_), .. })
         ));
-        assert!(RefusalCache::of(&machine, &checkout, "dev.compose.yml").is_silent());
+        assert!(RefusalCache::of(&machine, &checkout, Some("dev.compose.yml")).is_silent());
     }
 
     #[test]

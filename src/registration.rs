@@ -107,6 +107,8 @@ pub struct Registration {
     pub cleared_opt_out: bool,
     /// What was done to `.env`, as lines for stderr.
     pub env_lines: Vec<String>,
+    /// Whether the checkout has a dev compose file.
+    pub has_compose_file: bool,
 }
 
 /// Why a checkout is not registered. Both are answers, not tool failures.
@@ -165,6 +167,8 @@ impl Registration {
                 instance.slot,
                 instance.range
             ));
+        }
+        if self.change == RegistrationChange::Created && self.has_compose_file {
             lines.push(format!(
                 "ds: compose project is now {}; containers and volumes created before devslot keep their old project name",
                 instance.name
@@ -232,6 +236,7 @@ pub fn register(context: &RegistrationContext<'_>) -> Result<RegistrationOutcome
         is_test_env_ignored: is_test_env_ignored(checkout)?,
     };
     let lock_timeout = lock_wait(context.lock_timeout, context.deadline)?;
+    let has_compose_file = pending.analysis.dev_file().is_some();
     let allocated = context
         .store
         .locked(lock_timeout, |locked| register_locked(&pending, locked))?;
@@ -242,6 +247,7 @@ pub fn register(context: &RegistrationContext<'_>) -> Result<RegistrationOutcome
             warnings: findings,
             cleared_opt_out: saved.cleared_opt_out,
             env_lines: saved.env_lines,
+            has_compose_file,
         })),
         Allocated::OptedOut => RegistrationOutcome::SkippedOptedOut,
         Allocated::Conflicts(conflicts) => {
@@ -1100,6 +1106,7 @@ mod tests {
     fn should_block_when_writing_is_enabled_and_there_is_nothing_to_create_the_env_from() {
         let fixture = Fixture::new();
         let checkout = fixture.project("app", &[("dev.compose.yml", "")]);
+        std::os::unix::fs::symlink("elsewhere", checkout.root.join(".env.example")).unwrap();
 
         let outcome = register_writing(&fixture, &checkout, Intent::Explicit);
 

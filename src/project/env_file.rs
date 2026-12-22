@@ -311,6 +311,22 @@ pub fn env_source(root: &Path, main_root: Option<&Path>) -> Option<EnvSource> {
     source_of(root, main_root, ENV_FILE, ENV_EXAMPLE_FILE)
 }
 
+/// Whether something sits where `.env` could be created from, usable or not: a
+/// symbolic link for the example, a folder or a file over 1 MiB must be
+/// refused, not replaced by a `.env` that holds only the block.
+pub fn has_env_source_entry(root: &Path, main_root: Option<&Path>) -> bool {
+    main_root
+        .map(|main| main.join(ENV_FILE))
+        .into_iter()
+        .chain([root.join(ENV_EXAMPLE_FILE)])
+        .any(|path| {
+            !matches!(
+                std::fs::symlink_metadata(path),
+                Err(error) if error.kind() == io::ErrorKind::NotFound
+            )
+        })
+}
+
 /// [`env_source`] for `.env.test`.
 pub fn test_env_source(root: &Path, main_root: Option<&Path>) -> Option<EnvSource> {
     source_of(root, main_root, TEST_ENV_FILE, TEST_ENV_EXAMPLE_FILE)

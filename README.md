@@ -82,7 +82,7 @@ The plugin adds a `devslot` skill, a `/devslot:finish` command that closes a wor
 
 ## Quick start
 
-In a project that has a compose file for development:
+In a project that has a compose file for development, or a `devslot.toml` that declares an app or ports (`run`, `[ports] extra`, `[web] port`):
 
 ```sh
 ds doctor    # review the project: what ds manages, what would break isolation

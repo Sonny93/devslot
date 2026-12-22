@@ -1,5 +1,12 @@
 # Business rules
 
+## Devslot projects
+
+- A checkout is a devslot project when it has a dev compose file, or a devslot configuration that declares an app or ports (`run`, `[ports] extra`, `[web] port`). A `[compose] file` that names a missing file is an error, not a project without compose.
+- A project is registered on its own (hooks) when it is in `[auto]`, the user did not remove its instance, and it is not a main checkout covered by the worktree guard. Without compose there is no compose project and no service: `ds up` only starts the app.
+- When the compose file of a registered checkout goes away (a branch switch) while its entry lists services or a shared database, the hooks leave the entry as it is. Only `ds up` updates it.
+- With no `.env` and neither the main checkout's `.env` nor a `.env.example`, devslot creates a `.env` (mode 0600) that holds its block only, and only if git ignores it: otherwise it refuses and says what to add to `.gitignore`. A source that exists but cannot be used (a linked `.env.example`, a file over 1 MiB) is still a refusal.
+
 ## Tunneler link
 
 - With `[tunneler] host` set, `ds info` (text and `--json`) and the SessionStart context give a command and a link; `tunneler.command` always carries the full instance name.

@@ -71,8 +71,10 @@ pub struct Fingerprint {
 impl Fingerprint {
     /// Reads the files of the checkout at `root`; `main_root` is the main
     /// checkout of a linked worktree, whose `.env` is a creation source.
-    pub fn of(root: &Path, main_root: Option<&Path>, dev_compose: &str) -> Self {
-        let mut watched: Vec<(String, PathBuf)> = std::iter::once(dev_compose.to_owned())
+    pub fn of(root: &Path, main_root: Option<&Path>, dev_compose: Option<&str>) -> Self {
+        let mut watched: Vec<(String, PathBuf)> = dev_compose
+            .map(str::to_owned)
+            .into_iter()
             .chain(existing_overrides(root))
             .chain(WATCHED_FILES.iter().map(|name| (*name).to_owned()))
             .map(|name| (name.clone(), root.join(name)))
@@ -93,8 +95,10 @@ impl Fingerprint {
     /// The files the discovery of the ports reads: the dev compose file, its
     /// overrides, the two configuration files and `.env.example`. `.env` is
     /// left out (the block writes rewrite it) and so is `.gitignore`.
-    pub fn of_discovery(root: &Path, dev_compose: &str) -> Self {
-        let names = std::iter::once(dev_compose.to_owned())
+    pub fn of_discovery(root: &Path, dev_compose: Option<&str>) -> Self {
+        let names = dev_compose
+            .map(str::to_owned)
+            .into_iter()
             .chain(existing_overrides(root))
             .chain(DISCOVERY_FILES.iter().map(|name| (*name).to_owned()));
         Self {
@@ -669,14 +673,14 @@ mod tests {
     fn should_not_see_the_env_or_the_gitignore_in_the_discovery_fingerprint() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("dev.compose.yml"), "a").unwrap();
-        let before = Fingerprint::of_discovery(root.path(), "dev.compose.yml");
+        let before = Fingerprint::of_discovery(root.path(), Some("dev.compose.yml"));
 
         std::fs::write(root.path().join(".env"), "A=1\n").unwrap();
         std::fs::write(root.path().join(".gitignore"), ".env\n").unwrap();
 
         assert_eq!(
             before,
-            Fingerprint::of_discovery(root.path(), "dev.compose.yml")
+            Fingerprint::of_discovery(root.path(), Some("dev.compose.yml"))
         );
     }
 
@@ -685,13 +689,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("dev.compose.yml"), "a").unwrap();
         for name in [".env.example", "devslot.local.toml", "compose.override.yml"] {
-            let before = Fingerprint::of_discovery(root.path(), "dev.compose.yml");
+            let before = Fingerprint::of_discovery(root.path(), Some("dev.compose.yml"));
 
             std::fs::write(root.path().join(name), "A=1\n").unwrap();
 
             assert_ne!(
                 before,
-                Fingerprint::of_discovery(root.path(), "dev.compose.yml"),
+                Fingerprint::of_discovery(root.path(), Some("dev.compose.yml")),
                 "{name}"
             );
         }
@@ -830,10 +834,10 @@ mod tests {
     fn should_see_a_changed_file_in_the_fingerprint_of_a_checkout() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("dev.compose.yml"), "a").unwrap();
-        let before = Fingerprint::of(root.path(), None, "dev.compose.yml");
+        let before = Fingerprint::of(root.path(), None, Some("dev.compose.yml"));
 
         std::fs::write(root.path().join("dev.compose.yml"), "ab").unwrap();
-        let after = Fingerprint::of(root.path(), None, "dev.compose.yml");
+        let after = Fingerprint::of(root.path(), None, Some("dev.compose.yml"));
 
         assert_ne!(before, after);
     }
@@ -842,13 +846,13 @@ mod tests {
     fn should_see_a_file_appear_in_the_fingerprint_of_a_checkout() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("dev.compose.yml"), "a").unwrap();
-        let before = Fingerprint::of(root.path(), None, "dev.compose.yml");
+        let before = Fingerprint::of(root.path(), None, Some("dev.compose.yml"));
 
         std::fs::write(root.path().join(".env"), "A=1\n").unwrap();
 
         assert_ne!(
             before,
-            Fingerprint::of(root.path(), None, "dev.compose.yml")
+            Fingerprint::of(root.path(), None, Some("dev.compose.yml"))
         );
     }
 
@@ -856,13 +860,13 @@ mod tests {
     fn should_see_the_env_of_the_main_checkout_in_the_fingerprint() {
         let root = tempfile::tempdir().unwrap();
         let main = tempfile::tempdir().unwrap();
-        let before = Fingerprint::of(root.path(), Some(main.path()), "dev.compose.yml");
+        let before = Fingerprint::of(root.path(), Some(main.path()), Some("dev.compose.yml"));
 
         std::fs::write(main.path().join(".env"), "A=1\n").unwrap();
 
         assert_ne!(
             before,
-            Fingerprint::of(root.path(), Some(main.path()), "dev.compose.yml")
+            Fingerprint::of(root.path(), Some(main.path()), Some("dev.compose.yml"))
         );
     }
 }

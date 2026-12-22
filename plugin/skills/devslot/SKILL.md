@@ -1,6 +1,6 @@
 ---
 name: devslot
-description: Use in a repository that has a compose file, a devslot block in .env or a devslot.toml, and whenever you need this checkout's own ports, URLs, database or services (start the stack, find the database port or the app URL, reset the data, run a command with the instance environment). Several checkouts and agents share this machine; devslot gives each one its own ports and compose project.
+description: Use in a repository that has a compose file, a devslot block in .env or a devslot.toml, and whenever you need this checkout's own ports, URLs, database or services (start the stack, find the database port or the app URL, reset the data, run a command with the instance environment). Several checkouts and agents share this machine; devslot gives each one its own ports, and its own compose project when it has a compose file.
 ---
 
 # devslot

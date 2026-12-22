@@ -169,7 +169,7 @@ impl CheckoutAnalysis {
         let env_files = EnvFiles::read(&checkout.root, creation_source)?;
         let vite = detect_vite(&checkout.root);
         let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
-        let dev_file = selected_file(&selection);
+        let dev_file = selection.dev_file();
         let probed_files = probe_files(
             &checkout.root,
             dev_file,
@@ -207,7 +207,7 @@ impl CheckoutAnalysis {
 
     /// The dev compose file, relative to the checkout root.
     pub fn dev_file(&self) -> Option<&str> {
-        selected_file(&self.selection)
+        self.selection.dev_file()
     }
 
     /// The services of the dev compose file: empty without one, `None` when
@@ -279,13 +279,6 @@ pub fn is_local_config_tracked(checkout: &Checkout) -> Result<bool, ToolError> {
         return Ok(false);
     }
     Ok(checkout.is_tracked(LOCAL_CONFIG_FILE)?)
-}
-
-fn selected_file(selection: &DevComposeSelection) -> Option<&str> {
-    match selection {
-        DevComposeSelection::Selected(file) => Some(file.as_str()),
-        DevComposeSelection::ConfiguredMissing(_) | DevComposeSelection::NoneFound => None,
-    }
 }
 
 fn read_probe<'a>(files: &'a [ProbedFile], name: &str) -> Option<&'a ProbedCompose> {

@@ -29,7 +29,7 @@ use crate::compose::selection::scan_set;
 use crate::compose::sentinels::usual_value;
 use crate::docker::{ComposeCli, DockerCompose};
 use crate::effective_port::{effective_ports, forced_port_of, read_forcing_settings};
-use crate::env_sync::has_creation_source;
+use crate::env_sync::can_create_env;
 use crate::error::ToolError;
 use crate::global_config::{GlobalConfig, effective_write_enabled, home_from_environment};
 use crate::instance_processes::{CLAUDE_COMM, claude_pid_from_environment, session_root_process};
@@ -270,7 +270,7 @@ fn env_findings(
         env: &analysis.env_files.env,
         example: &analysis.env_files.example,
         test: &analysis.env_files.test,
-        has_creation_source: has_creation_source(checkout),
+        can_create_env: can_create_env(checkout),
         is_env_ignored,
         managed: &analysis.ports,
         env_config_keys: &analysis.config.env_keys(),

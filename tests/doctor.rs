@@ -196,8 +196,9 @@ fn should_report_an_info_line_and_exit_0_when_there_is_no_compose_file() {
 }
 
 #[test]
-fn should_exit_1_when_there_is_no_env_and_nothing_to_create_it_from() {
+fn should_exit_1_when_there_is_no_env_and_the_example_to_create_it_from_is_a_link() {
     let project = Project::empty();
+    std::os::unix::fs::symlink("elsewhere", project.path().join(".env.example")).unwrap();
 
     let run = project.doctor(&["doctor", "--json"]);
 

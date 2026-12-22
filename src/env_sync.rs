@@ -18,7 +18,7 @@ use crate::project::dotenv_block::{BlockError, split_block};
 use crate::project::env_block_render::{RenderError, place_block, render_block};
 use crate::project::env_file::{
     ENV_FILE, EnvContent, EnvFileError, TEST_ENV_FILE, create_env, create_named_env, env_source,
-    read_env, read_named_env, test_env_source, write_env, write_named_env,
+    has_env_source_entry, read_env, read_named_env, test_env_source, write_env, write_named_env,
 };
 use crate::project_config::EnvSetting;
 use crate::registry::record::InstanceRecord;
@@ -34,11 +34,11 @@ const BLOCKING_CHECKS: [Check; 5] = [
 /// Why the block cannot be written.
 #[derive(Debug, Error)]
 pub enum EnvSyncError {
-    /// `.env` is missing and there is nothing to create it from.
+    /// `.env` is missing and the file it would be created from cannot be used.
     #[error(
-        "there is no .env, and neither the main checkout's .env nor a .env.example to create it from"
+        "there is no .env, and the file to create it from (the main checkout's .env or .env.example) cannot be used"
     )]
-    MissingSource,
+    UnusableSource,
     /// `.env` cannot be read or replaced.
     #[error(transparent)]
     File(#[from] EnvFileError),
@@ -96,18 +96,29 @@ pub fn expected_text(target: &BlockTarget<'_>, current: &str) -> Result<String, 
 pub fn write_block(target: &BlockTarget<'_>) -> Result<Vec<String>, EnvSyncError> {
     let block = target.block()?;
     let mut announcements = Vec::new();
-    let current = match read_env(&target.checkout.root)? {
-        EnvContent::Text(text) => text,
-        EnvContent::Missing => {
-            announcements.push(create_missing_env(target.checkout)?);
-            read_created_env(target.checkout)?
-        }
+    let (current, written_line) = match read_env(&target.checkout.root)? {
+        EnvContent::Text(text) => (text, "ds: wrote the devslot block in"),
+        EnvContent::Missing => match create_missing_env(target.checkout)? {
+            Some(line) => {
+                announcements.push(line);
+                (
+                    read_created_env(target.checkout)?,
+                    "ds: wrote the devslot block in",
+                )
+            }
+            None => (String::new(), "ds: created"),
+        },
     };
     let expected = place_block(&current, &block)?;
     if expected != current {
         write_env(&target.checkout.root, &expected)?;
+        let suffix = if written_line == "ds: created" {
+            " with the devslot block only"
+        } else {
+            ""
+        };
         announcements.push(format!(
-            "ds: wrote the devslot block in {}",
+            "{written_line} {}{suffix}",
             target.env_path().display()
         ));
     }
@@ -234,7 +245,7 @@ fn refused_test_block(path: &Path, reason: &str) -> String {
 
 fn create_missing_test_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
     let source = test_env_source(&checkout.root, checkout.main_root.as_deref())
-        .ok_or(EnvSyncError::MissingSource)?;
+        .ok_or(EnvSyncError::UnusableSource)?;
     create_named_env(&checkout.root, TEST_ENV_FILE, &source)?;
     Ok(format!(
         "ds: created {} from {}",
@@ -243,15 +254,23 @@ fn create_missing_test_env(checkout: &Checkout) -> Result<String, EnvSyncError> 
     ))
 }
 
-fn create_missing_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
-    let source = env_source(&checkout.root, checkout.main_root.as_deref())
-        .ok_or(EnvSyncError::MissingSource)?;
+/// Creates `.env` from its source and announces it; `None` when there is no
+/// source at all, so the block is all `.env` will hold.
+fn create_missing_env(checkout: &Checkout) -> Result<Option<String>, EnvSyncError> {
+    let main_root = checkout.main_root.as_deref();
+    let Some(source) = env_source(&checkout.root, main_root) else {
+        return if has_env_source_entry(&checkout.root, main_root) {
+            Err(EnvSyncError::UnusableSource)
+        } else {
+            Ok(None)
+        };
+    };
     create_env(&checkout.root, &source)?;
-    Ok(format!(
+    Ok(Some(format!(
         "ds: created {} from {}",
         checkout.root.join(ENV_FILE).display(),
         source.path.display()
-    ))
+    )))
 }
 
 fn read_created_env(checkout: &Checkout) -> Result<String, EnvSyncError> {
@@ -291,7 +310,7 @@ pub fn write_blockers(
         env: &env_files.env,
         example: &env_files.example,
         test: &env_files.test,
-        has_creation_source: has_creation_source(checkout),
+        can_create_env: can_create_env(checkout),
         is_env_ignored,
         managed: &[],
         env_config_keys: &[],
@@ -300,10 +319,13 @@ pub fn write_blockers(
     Ok(findings.into_iter().filter(is_blocker).collect())
 }
 
-/// Whether `.env` could be created: the one predicate the checks, the
+/// Whether a missing `.env` could be created, from its source or, when there
+/// is none, with the block only: the one predicate the checks, the
 /// registration and `ds ensure` all use.
-pub fn has_creation_source(checkout: &Checkout) -> bool {
-    env_source(&checkout.root, checkout.main_root.as_deref()).is_some()
+pub fn can_create_env(checkout: &Checkout) -> bool {
+    let main_root = checkout.main_root.as_deref();
+    env_source(&checkout.root, main_root).is_some()
+        || !has_env_source_entry(&checkout.root, main_root)
 }
 
 fn is_blocker(finding: &Finding) -> bool {
@@ -506,12 +528,24 @@ mod tests {
     }
 
     #[test]
-    fn should_report_a_missing_source_when_there_is_nothing_to_create_the_env_from() {
+    fn should_create_a_private_env_with_the_block_only_when_there_is_no_source() {
         let root = tempfile::tempdir().unwrap();
+
+        let lines = write_in(root.path()).unwrap();
+
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].ends_with(".env with the devslot block only"));
+        assert!(env_text(root.path()).starts_with(BLOCK_START));
+    }
+
+    #[test]
+    fn should_refuse_and_create_nothing_when_the_example_is_a_symlink() {
+        let root = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("elsewhere", root.path().join(".env.example")).unwrap();
 
         let outcome = write_in(root.path());
 
-        assert!(matches!(outcome, Err(EnvSyncError::MissingSource)));
+        assert!(matches!(outcome, Err(EnvSyncError::UnusableSource)));
         assert!(!root.path().join(".env").exists());
     }
 
@@ -583,13 +617,13 @@ mod tests {
     }
 
     #[test]
-    fn should_block_when_the_env_is_missing_and_nothing_can_create_it() {
+    fn should_not_block_when_the_env_is_missing_and_there_is_no_source() {
         let root = tempfile::tempdir().unwrap();
         let checkout = Checkout::locate(root.path()).unwrap();
         let env_files = EnvFiles::read(&checkout.root, None).unwrap();
 
         let blockers = write_blockers(&checkout, &env_files).unwrap();
 
-        assert_eq!(blockers[0].check, Check::EnvMissing);
+        assert_eq!(blockers, Vec::new());
     }
 }

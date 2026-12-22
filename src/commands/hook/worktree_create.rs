@@ -17,7 +17,7 @@ use crate::cli::style::Style;
 use crate::commands::ensure::{EnsureResult, PROBE_TIMEOUT, ensure_directory_within};
 use crate::commands::machine::Machine;
 use crate::commands::registering::{announce, refusal_text, register_checkout_within};
-use crate::compose::selection::{DevComposeSelection, select_dev_compose};
+use crate::compose::selection::select_dev_compose;
 use crate::deadline::{BudgetExhausted, Deadline};
 use crate::error::ToolError;
 use crate::git_worktree::{
@@ -28,6 +28,7 @@ use crate::git_worktree::{
 use crate::global_config::{GlobalConfig, home_from_environment};
 use crate::kept_worktrees;
 use crate::project_config::ProjectConfig;
+use crate::project_definition::{has_lost_compose, is_devslot_project};
 use crate::registration::{Intent, RegistrationOutcome};
 use crate::registry::record::normalize_path;
 use crate::session_leases;
@@ -492,7 +493,14 @@ fn try_register(
     }
     let config = ProjectConfig::load(&checkout.root)?;
     let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
-    if !matches!(selection, DevComposeSelection::Selected(_)) {
+    if !is_devslot_project(&config, &selection) {
+        return Ok(());
+    }
+    let registry = machine.store.read()?;
+    if registry
+        .find(&checkout.root)
+        .is_some_and(|instance| has_lost_compose(instance, &selection))
+    {
         return Ok(());
     }
     let outcome = register_checkout_within(

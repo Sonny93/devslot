@@ -6,6 +6,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- A compose file is no longer needed: a `devslot.toml` that declares `run`, `[ports] extra` or `[web] port` is enough for the hooks to register a checkout and its worktrees, and `ds up` then only starts the app, after checking its ports (exit 5). With no `.env` nor anything to create it from, `ds` creates one that holds its block only.
+
 - `ds ls --json` and `ds info --json` give, per port, `default`: the port the variable takes when the app runs without devslot (for example 3333 for the web port). The key is omitted when unknown, and entries registered before it gain it at their next registration.
 
 - The web interface removes a worktree without forcing: « Supprimer le worktree… », in the menu of a row and at the bottom of the panel, opens a window that shows what would be lost, offers Supprimer only when devslot would accept the removal, and sends the digest of that preview.

@@ -44,6 +44,7 @@ pub mod port_range;
 pub mod process;
 pub mod project;
 pub mod project_config;
+pub mod project_definition;
 pub mod references;
 pub mod registration;
 pub mod registry;

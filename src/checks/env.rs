@@ -17,9 +17,9 @@ pub struct EnvCheckInput<'a> {
     pub example: &'a EnvRead,
     /// What reading `.env.test` gave.
     pub test: &'a EnvRead,
-    /// Whether `.env` could be created: the main checkout's `.env`, or a
-    /// `.env.example` that is not a symbolic link.
-    pub has_creation_source: bool,
+    /// Whether a missing `.env` could be created: from a usable source, or
+    /// with the block only when there is no source at all.
+    pub can_create_env: bool,
     /// Whether git ignores `.env`; `None` outside git.
     pub is_env_ignored: Option<bool>,
     /// The managed port variables.
@@ -69,14 +69,14 @@ fn check_readable(file: &str, read: &EnvRead) -> Option<Finding> {
 }
 
 fn check_env_exists(input: &EnvCheckInput<'_>) -> Option<Finding> {
-    if *input.env != EnvRead::Missing || input.has_creation_source {
+    if *input.env != EnvRead::Missing || input.can_create_env {
         return None;
     }
     Some(
         Finding::new(
             Level::Error,
             Check::EnvMissing,
-            "there is no .env, and neither the main checkout's .env nor a .env.example to create it from",
+            "there is no .env, and the file to create it from (the main checkout's .env or .env.example) cannot be used",
         )
         .in_file(DOTENV_FILE),
     )
@@ -245,7 +245,7 @@ mod tests {
         env: EnvRead,
         example: EnvRead,
         test: EnvRead,
-        has_creation_source: bool,
+        can_create_env: bool,
         is_env_ignored: Option<bool>,
         managed: Vec<ManagedPort>,
         env_config_keys: Vec<String>,
@@ -258,7 +258,7 @@ mod tests {
                 env: parsed_env("PORT=3333\n"),
                 example: EnvRead::Missing,
                 test: EnvRead::Missing,
-                has_creation_source: false,
+                can_create_env: false,
                 is_env_ignored: Some(true),
                 managed: vec![managed_port("PORT", 3333), managed_port("DB_PORT", 5432)],
                 env_config_keys: vec![],
@@ -271,7 +271,7 @@ mod tests {
                 env: &self.env,
                 example: &self.example,
                 test: &self.test,
-                has_creation_source: self.has_creation_source,
+                can_create_env: self.can_create_env,
                 is_env_ignored: self.is_env_ignored,
                 managed: &self.managed,
                 env_config_keys: &self.env_config_keys,
@@ -304,7 +304,7 @@ mod tests {
         let scenario = Scenario {
             env: EnvRead::Missing,
             example: parsed_env("PORT=3333\n"),
-            has_creation_source: true,
+            can_create_env: true,
             ..Scenario::healthy()
         };
 
@@ -316,7 +316,7 @@ mod tests {
         let scenario = Scenario {
             env: EnvRead::Missing,
             example: parsed_env("PORT=3333\n"),
-            has_creation_source: false,
+            can_create_env: false,
             ..Scenario::healthy()
         };
 
@@ -327,7 +327,7 @@ mod tests {
     fn should_not_report_a_missing_env_when_the_main_checkout_has_one() {
         let scenario = Scenario {
             env: EnvRead::Missing,
-            has_creation_source: true,
+            can_create_env: true,
             ..Scenario::healthy()
         };
 

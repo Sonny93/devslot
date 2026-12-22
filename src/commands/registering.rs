@@ -9,7 +9,7 @@ use crate::cli::exit_code;
 use crate::cli::render::render_findings;
 use crate::cli::style::Style;
 use crate::commands::machine::Machine;
-use crate::compose::selection::{DevComposeSelection, select_dev_compose};
+use crate::compose::selection::select_dev_compose;
 use crate::deadline::Deadline;
 use crate::docker::{DOCKER_TIMEOUT, DockerCompose, docker_program};
 use crate::ensure_cache::{Fingerprint, discovery_stamp_path, write_discovery_stamp};
@@ -17,6 +17,7 @@ use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::port_probe::SystemPortProbe;
 use crate::project_config::ProjectConfig;
+use crate::project_definition::is_devslot_project;
 use crate::registration::{
     Intent, Refusal, Registration, RegistrationContext, RegistrationOutcome, register,
 };
@@ -67,17 +68,14 @@ pub fn register_checkout_within(
     Ok(outcome)
 }
 
-/// What port discovery reads in `checkout`, or `None` when it has no dev
-/// compose file or its configuration cannot be read (registration refuses
-/// then, and nothing is stamped).
+/// What port discovery reads in `checkout`, or `None` when it is not a devslot
+/// project or its configuration cannot be read (registration refuses then,
+/// and nothing is stamped).
 fn discovery_fingerprint_of(checkout: &Checkout) -> Option<Fingerprint> {
     let config = ProjectConfig::load(&checkout.root).ok()?;
-    let DevComposeSelection::Selected(dev_file) =
-        select_dev_compose(&checkout.root, config.compose_file.as_deref())
-    else {
-        return None;
-    };
-    Some(Fingerprint::of_discovery(&checkout.root, &dev_file))
+    let selection = select_dev_compose(&checkout.root, config.compose_file.as_deref());
+    is_devslot_project(&config, &selection)
+        .then(|| Fingerprint::of_discovery(&checkout.root, selection.dev_file()))
 }
 
 /// The registration, or the exit code to return: a refusal is told to the

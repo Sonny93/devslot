@@ -33,6 +33,8 @@ use crate::registry::record::InstanceRecord;
 use crate::session_leases;
 
 const REFUSAL_CLOSING_LINE: &str = "ds up does not start the services until the errors are fixed";
+const NOTHING_TO_START_MESSAGE: &str =
+    "ds: nothing to start: no compose file and no run key; ds doctor reviews the project";
 const DEFAULT_RUN_ORIGIN: &str = "devslot.toml";
 const NO_SERVICE_MANAGER_MESSAGE: &str = "ds: error: the systemd user manager cannot be reached from this process, so the app cannot be started; nothing was started. ds up --no-run starts the services only";
 const REGISTRY_LOCATION_VARIABLES: [&str; 2] = ["XDG_CONFIG_HOME", "XDG_STATE_HOME"];
@@ -118,6 +120,7 @@ pub fn up_checkout(
     }
     if !wants_app {
         report_services(&instance, outcome);
+        report_nothing_to_start(&context, outcome);
         return Ok(exit_code::SUCCESS);
     }
     start_app(
@@ -140,6 +143,12 @@ fn runs_app(context: &InstanceContext, arguments: &UpArguments) -> bool {
 fn report_services(instance: &InstanceRecord, outcome: UpOutcome) {
     if outcome == UpOutcome::Started {
         eprintln!("ds: the services of {} are up", instance.name);
+    }
+}
+
+fn report_nothing_to_start(context: &InstanceContext, outcome: UpOutcome) {
+    if outcome == UpOutcome::NoComposeFile && context.config.run.is_none() {
+        eprintln!("{NOTHING_TO_START_MESSAGE}");
     }
 }
 
@@ -258,6 +267,9 @@ pub fn start_services(
     plan: &UpPlan<'_>,
 ) -> Result<UpOutcome, ToolError> {
     if !plan.has_compose_file {
+        if reports_busy_ports(plan, &[], probe) {
+            return Ok(UpOutcome::PortsBusy);
+        }
         eprintln!("ds: no compose file: no service to start");
         return Ok(UpOutcome::NoComposeFile);
     }
@@ -265,12 +277,7 @@ pub fn start_services(
         return Ok(UpOutcome::NotIsolated);
     }
     let own_ports = own_published_ports(runner, plan.target);
-    let ports = effective_ports(plan.instance, plan.env_settings);
-    let busy = busy_ports(&ports, plan.runs_app, &own_ports, probe);
-    if !busy.is_empty() {
-        for port in &busy {
-            eprintln!("{}", port.message());
-        }
+    if reports_busy_ports(plan, &own_ports, probe) {
         return Ok(UpOutcome::PortsBusy);
     }
     let message = format!(
@@ -281,6 +288,15 @@ pub fn start_services(
         Some(()) => Ok(UpOutcome::Started),
         None => Ok(UpOutcome::Failed),
     }
+}
+
+fn reports_busy_ports(plan: &UpPlan<'_>, own_ports: &[u16], probe: &dyn PortProbe) -> bool {
+    let ports = effective_ports(plan.instance, plan.env_settings);
+    let busy = busy_ports(&ports, plan.runs_app, own_ports, probe);
+    for port in &busy {
+        eprintln!("{}", port.message());
+    }
+    !busy.is_empty()
 }
 
 pub(super) fn own_published_ports(runner: &dyn ComposeRunner, target: &ComposeTarget) -> Vec<u16> {
@@ -466,10 +482,20 @@ mod tests {
     }
 
     #[test]
+    fn should_report_a_busy_web_port_when_an_app_runs_without_compose() {
+        let runner = FakeComposeRunner::default();
+
+        let outcome = start(&runner, vec![20050], false, true);
+
+        assert_eq!(outcome, UpOutcome::PortsBusy);
+        assert_eq!(runner.calls(), vec![]);
+    }
+
+    #[test]
     fn should_make_no_docker_call_when_there_is_no_compose_file() {
         let runner = FakeComposeRunner::default();
 
-        let outcome = start(&runner, vec![20051], false, true);
+        let outcome = start(&runner, vec![], false, true);
 
         assert_eq!(outcome, UpOutcome::NoComposeFile);
         assert_eq!(runner.calls(), vec![]);

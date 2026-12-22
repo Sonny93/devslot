@@ -47,6 +47,16 @@ pub enum DevComposeSelection {
     NoneFound,
 }
 
+impl DevComposeSelection {
+    /// The selected file, relative to the root.
+    pub fn dev_file(&self) -> Option<&str> {
+        match self {
+            Self::Selected(file) => Some(file.as_str()),
+            Self::ConfiguredMissing(_) | Self::NoneFound => None,
+        }
+    }
+}
+
 /// The dev compose: the configured file, otherwise the first detection name that exists.
 pub fn select_dev_compose(root: &Path, configured: Option<&str>) -> DevComposeSelection {
     if let Some(file) = configured {

@@ -2,7 +2,11 @@
 
 Reference of the configuration files of devslot. Priority: `devslot.local.toml`, `devslot.toml`, the global config, the defaults. Everything is optional.
 
-`devslot.toml` at the repository root (committed or not), overridden on your machine by `devslot.local.toml` (ignored by git):
+`devslot.toml` at the repository root (committed or not), overridden on your machine by `devslot.local.toml` (ignored by git).
+
+A compose file is optional: a checkout whose configuration declares `run`, `[ports] extra` or `[web] port` is registered like any other, and `ds up` only starts the app. Without a `.env` nor anything to create it from, `ds` creates one that holds its block only (git must ignore it). `[env]` only accepts keys that `.env` or `.env.example` already hold, so a project with neither that wants `[env]` adds a `.env.example`.
+
+The full example:
 
 ```toml
 # Takes a fresh checkout to the ready app (dependencies, migrations, seed, then the server) and can be
