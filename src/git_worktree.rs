@@ -85,6 +85,15 @@ fn current_branch_within(
     Ok(Some(trimmed_stdout(&output)))
 }
 
+/// The commit checked out in `directory`, as its full id.
+pub fn head_commit(directory: &Path) -> Result<String, CheckoutError> {
+    let output = run_git_within(directory, ["rev-parse", "--verify", "HEAD"], QUICK_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(git_failure("rev-parse", &output));
+    }
+    Ok(trimmed_stdout(&output))
+}
+
 /// What a new branch starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaseReference {

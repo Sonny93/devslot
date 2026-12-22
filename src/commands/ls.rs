@@ -1562,6 +1562,7 @@ mod tests {
             code: KeptCode::UnsavedWork,
             reason: "it holds unsaved work".to_owned(),
             date: "2026-12-16".to_owned(),
+            commit: None,
         };
         let probe = FakeProbe {
             kept: vec![kept("/work/app-1"), kept("/work/elsewhere")],

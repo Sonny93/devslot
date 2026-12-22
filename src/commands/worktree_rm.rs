@@ -682,6 +682,7 @@ mod tests {
             code: KeptCode::Process,
             reason: "in use by 12 (node)".to_owned(),
             date: "2026-11-16".to_owned(),
+            commit: None,
         });
 
         let text = render_preview(&kept);

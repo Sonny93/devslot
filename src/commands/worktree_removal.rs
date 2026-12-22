@@ -55,6 +55,7 @@ use crate::instance_processes::{
 use crate::kept_worktrees::KeptCode;
 use crate::registry::record::{InstanceRecord, RegistryChange};
 use crate::session_leases::{self, SessionLease, join_descriptions};
+use crate::shell_quote::shell_quote;
 use crate::worktree_lock::WorktreeKey;
 
 const DETACHED_HEAD_NAME: &str = "HEAD";
@@ -73,6 +74,7 @@ const SESSION_EXIT_POLL: Duration = Duration::from_millis(250);
 const CLOSE_SESSION_FIRST: &str = "close the other Claude session, then delete again";
 const STOP_PROGRAMS_FIRST: &str = "stop the programs left here, then delete again";
 const UNSAVED_WORK_FIRST: &str = "unsaved work, kept: get the command with ds ls";
+const UNLOCK_FIRST: &str = "unlock it with git worktree unlock, then delete again";
 const REMOVE_COMMAND: &str = "worktree remove";
 /// Why a worktree is kept when another creation or removal of it is running.
 pub const BUSY_REASON: &str = "another creation or removal of this worktree was running";
@@ -84,7 +86,10 @@ pub enum RemovalFailure {
     #[error("{} is not the root of a linked worktree; nothing was removed", .0.display())]
     NotLinkedWorktree(PathBuf),
     /// The worktree is locked: nothing was stopped, deleted or forgotten.
-    #[error("{} is locked (git worktree unlock first)", .0.display())]
+    #[error(
+        "{UNLOCK_FIRST}. Git locked this worktree and nothing was deleted: git worktree unlock {}",
+        quoted(.0)
+    )]
     Locked(PathBuf),
     /// Another session or program runs in the worktree: nothing was deleted
     /// or forgotten (instance processes may already be stopped).
@@ -233,6 +238,11 @@ impl RemovalFailure {
     }
 }
 
+/// `path` as one shell word, for a command the reader copies.
+fn quoted(path: &Path) -> String {
+    shell_quote(&path.display().to_string())
+}
+
 /// The refusal for a worktree that somebody else still uses.
 fn describe_use_refusal(
     path: &Path,
@@ -261,7 +271,7 @@ fn describe_use_in_session(
     format!(
         "{action}. {state} this worktree: {}. Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force {}",
         join_users(processes, sessions),
-        path.display()
+        quoted(path)
     )
 }
 
@@ -354,7 +364,7 @@ pub fn describe_unsaved_work_in_session(path: &Path, work: &UnsavedWork) -> Stri
         "{UNSAVED_WORK_FIRST}. This worktree has {} uncommitted change(s) and {} commit(s) found nowhere else; nothing was deleted. To review the work and delete it, from a terminal: ds worktree rm {}",
         work.uncommitted_changes,
         work.unreachable_commits,
-        path.display()
+        quoted(path)
     )
 }
 
@@ -1676,7 +1686,7 @@ mod tests {
         assert!(message.contains("1 uncommitted change(s) and 0 commit(s) found nowhere else"));
         assert!(message.starts_with("unsaved work, kept: get the command with ds ls. "));
         assert!(message.ends_with(&format!(
-            "To review the work and delete it, from a terminal: ds worktree rm {}",
+            "To review the work and delete it, from a terminal: ds worktree rm '{}'",
             path.display()
         )));
         assert!(!message.contains("--force"));
@@ -2011,7 +2021,7 @@ mod tests {
 
         assert_eq!(
             failure.to_string(),
-            "close the other Claude session, then delete again. Still using this worktree: 1 (claude). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
+            "close the other Claude session, then delete again. Still using this worktree: 1 (claude). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force '/x/feat'"
         );
     }
 
@@ -2054,7 +2064,7 @@ mod tests {
 
         assert_eq!(
             failure.to_string(),
-            "stop the programs left here, then delete again. Still running in this worktree: 1 (nvim). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
+            "stop the programs left here, then delete again. Still running in this worktree: 1 (nvim). Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force '/x/feat'"
         );
     }
 
@@ -2071,7 +2081,7 @@ mod tests {
 
         assert_eq!(
             failure.to_string(),
-            "close the other Claude session, then delete again. Still using this worktree: session abc-1. Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force /x/feat"
+            "close the other Claude session, then delete again. Still using this worktree: session abc-1. Nothing was deleted. To delete it anyway, from a terminal: ds worktree rm --force '/x/feat'"
         );
     }
 
@@ -2107,11 +2117,11 @@ mod tests {
 
     #[test]
     fn should_say_how_to_unlock_when_the_worktree_is_locked() {
-        let failure = RemovalFailure::Locked(PathBuf::from("/x/feat"));
+        let failure = RemovalFailure::Locked(PathBuf::from("/x/it's a feat"));
 
         assert_eq!(
             failure.to_string(),
-            "/x/feat is locked (git worktree unlock first)"
+            "unlock it with git worktree unlock, then delete again. Git locked this worktree and nothing was deleted: git worktree unlock '/x/it'\\''s a feat'"
         );
     }
 }

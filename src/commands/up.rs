@@ -26,6 +26,7 @@ use crate::discovery::PortKind;
 use crate::effective_port::{EffectivePort, effective_ports};
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
+use crate::kept_worktrees;
 use crate::port_check::busy_ports;
 use crate::port_probe::SystemPortProbe;
 use crate::project_config::EnvSetting;
@@ -96,6 +97,7 @@ pub fn up_checkout(
         };
     announce(&registration, style);
     session_leases::record_current_session(machine.paths.state_directory(), checkout);
+    kept_worktrees::forget_worktree(machine.paths.state_directory(), &checkout.root);
     let instance = prepare_shared(checkout, &machine, &global, registration.instance.clone())?;
     let context = load_instance_context(checkout, &instance)?;
     let manager = SystemdUserManager::new();

@@ -24,6 +24,7 @@ use crate::commands::ensure::{EnsureResult, ensure_directory_within};
 use crate::deadline::Deadline;
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
+use crate::kept_worktrees;
 use crate::paths::DevslotPaths;
 use crate::registry::record::InstanceRecord;
 use crate::ui_setting::DEFAULT_UI_PORT;
@@ -36,6 +37,7 @@ const HOOK_BUDGET: Duration = Duration::from_secs(15);
 const MAX_PRE_TOOL_USE_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 const PLAIN_STYLE: Style = Style { color: false };
 const WEB_FETCH_TOOL: &str = "WebFetch";
+const ENTER_WORKTREE_TOOL: &str = "EnterWorktree";
 const MCP_TOOL_PREFIX: &str = "mcp__";
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +52,16 @@ pub(super) struct PreToolUseInput {
 }
 
 impl PreToolUseInput {
+    fn is_entering_a_worktree(&self) -> bool {
+        self.tool_name.as_deref() == Some(ENTER_WORKTREE_TOOL)
+    }
+
+    /// The existing worktree the session asks to enter; `None` when it asks
+    /// for one by name, which goes through `WorktreeCreate`.
+    fn entered_path(&self) -> Option<&str> {
+        self.tool_input.as_ref()?.get("path")?.as_str()
+    }
+
     fn command(&self) -> Option<&str> {
         self.tool_input.as_ref()?.get("command")?.as_str()
     }
@@ -94,6 +106,10 @@ fn answer_for(input: &PreToolUseInput, started: Instant) -> Option<String> {
         let deadline = Deadline::starting_at(started, WRITE_BUDGET);
         return decide_write(|| guard_write(input, deadline));
     }
+    if input.is_entering_a_worktree() {
+        cancel_retry_of_entered_worktree(input);
+        return None;
+    }
     if mentions_real_ui_address(input, real_ui_port) {
         return Some(deny_answer(DENY_REASON));
     }
@@ -106,6 +122,15 @@ fn answer_for(input: &PreToolUseInput, started: Instant) -> Option<String> {
         || guard_environment(input, deadline),
         |directory| ensure_directory_within(directory, PLAIN_STYLE, Some(deadline)),
     )
+}
+
+/// A session that moves into an existing worktree starts no new session there,
+/// so this hook is what tells devslot that the worktree is used again.
+fn cancel_retry_of_entered_worktree(input: &PreToolUseInput) {
+    let (Some(path), Ok(paths)) = (input.entered_path(), DevslotPaths::from_process()) else {
+        return;
+    };
+    kept_worktrees::forget_worktree(paths.state_directory(), &input.cwd.join(path));
 }
 
 /// The port of the user's own web interface, from the global configuration of

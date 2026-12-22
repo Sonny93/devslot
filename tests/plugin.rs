@@ -79,7 +79,7 @@ fn should_hook_the_five_events_with_their_timeouts() {
     assert_eq!(timeout_of("SessionStart"), 10);
     assert_eq!(
         hooks["hooks"]["PreToolUse"][0]["matcher"],
-        "Bash|Monitor|WebFetch|mcp__.*"
+        "Bash|Monitor|EnterWorktree|WebFetch|mcp__.*"
     );
 }
 

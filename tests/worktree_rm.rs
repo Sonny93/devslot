@@ -342,7 +342,7 @@ fn should_refuse_a_locked_worktree_and_call_neither_docker_nor_the_registry() {
 
     assert_eq!(run.status, 1, "{}", run.stderr);
     assert!(run.stderr.contains(&format!(
-        "ds: {} is locked (git worktree unlock first)",
+        "ds: unlock it with git worktree unlock, then delete again. Git locked this worktree and nothing was deleted: git worktree unlock '{}'",
         path.display()
     )));
     assert!(path.exists());

@@ -17,6 +17,7 @@ const REASON_PREFIX: &str = "reason=";
 const DATE_PREFIX: &str = "date=";
 const IDENTITY_PREFIX: &str = "identity=";
 const CODE_PREFIX: &str = "code=";
+const COMMIT_PREFIX: &str = "commit=";
 const TEMP_EXTENSION_PREFIX: &str = "tmp-";
 const SECONDS_PER_DAY: u64 = 86_400;
 
@@ -96,6 +97,21 @@ impl KeptCode {
             .find(|code| code.word() == word)
             .unwrap_or(Self::Other)
     }
+
+    /// Whether what refused the removal can go away on its own: a program or a
+    /// session ends, a lock is lifted, unsaved work is discarded. Only those
+    /// refusals are tried again without being asked.
+    pub const fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::Locked
+                | Self::Process
+                | Self::Session
+                | Self::UncommittedChanges
+                | Self::UnreachableCommits
+                | Self::UnsavedWork
+        )
+    }
 }
 
 /// A worktree that was asked to be removed and is still there.
@@ -109,6 +125,16 @@ pub struct KeptWorktree {
     pub reason: String,
     /// The UTC date of the request, `YYYY-MM-DD`.
     pub date: String,
+    /// The commit the worktree was on when the removal that was asked for was
+    /// refused. Without it, the removal is never tried again on its own.
+    pub commit: Option<String>,
+}
+
+impl KeptWorktree {
+    /// Whether devslot may try the removal again without being asked.
+    pub const fn is_awaiting_retry(&self) -> bool {
+        self.commit.is_some() && self.code.is_retryable()
+    }
 }
 
 /// An entry as stored: what is shown, and which folder it was written for.
@@ -119,8 +145,15 @@ struct StoredEntry {
 
 impl StoredEntry {
     fn to_text(&self) -> String {
+        let commit = self
+            .kept
+            .commit
+            .as_deref()
+            .map_or_else(String::new, |commit| {
+                format!("{COMMIT_PREFIX}{}\n", single_line(commit))
+            });
         format!(
-            "{PATH_PREFIX}{}\n{CODE_PREFIX}{}\n{REASON_PREFIX}{}\n{DATE_PREFIX}{}\n{IDENTITY_PREFIX}{}\n",
+            "{PATH_PREFIX}{}\n{CODE_PREFIX}{}\n{REASON_PREFIX}{}\n{DATE_PREFIX}{}\n{IDENTITY_PREFIX}{}\n{commit}",
             self.kept.path.display(),
             self.kept.code.word(),
             single_line(&self.kept.reason),
@@ -137,6 +170,7 @@ impl StoredEntry {
                 code: value_of(CODE_PREFIX).map_or(KeptCode::Other, KeptCode::from_word),
                 reason: value_of(REASON_PREFIX)?.to_owned(),
                 date: value_of(DATE_PREFIX)?.to_owned(),
+                commit: value_of(COMMIT_PREFIX).map(str::to_owned),
             },
             identity: WorktreeIdentity::from_text(value_of(IDENTITY_PREFIX)?)?,
         })
@@ -171,12 +205,25 @@ fn entry_path(state_directory: &Path, key: &WorktreeKey) -> PathBuf {
 
 /// Records that the worktree of `key` was asked to be removed at `now` and
 /// kept for `reason`, which `code` names, tied to the folder that is there now: nothing is written
-/// when there is none. Written atomically: a temporary file, then a rename.
+/// when there is none. It replaces an earlier entry, whose pending retry goes
+/// with it. Written atomically: a temporary file, then a rename.
 pub fn record(
     state_directory: &Path,
     key: &WorktreeKey,
     (code, reason): (KeptCode, &str),
     now: SystemTime,
+) -> std::io::Result<()> {
+    record_awaiting_retry(state_directory, key, (code, reason), now, None)
+}
+
+/// Like [`record`], for a removal that was asked for while the worktree was on
+/// `commit`: a retryable refusal is then tried again once its cause is gone.
+pub fn record_awaiting_retry(
+    state_directory: &Path,
+    key: &WorktreeKey,
+    (code, reason): (KeptCode, &str),
+    now: SystemTime,
+    commit: Option<&str>,
 ) -> std::io::Result<()> {
     let entry = StoredEntry {
         kept: KeptWorktree {
@@ -184,9 +231,28 @@ pub fn record(
             code,
             reason: reason.to_owned(),
             date: utc_date(now),
+            commit: commit.filter(|_| code.is_retryable()).map(str::to_owned),
         },
         identity: WorktreeIdentity::of(key.path())?,
     };
+    write_entry(state_directory, key, &entry)
+}
+
+/// Keeps the note of `key` and gives up its retry. An entry that is gone stays
+/// gone.
+pub fn give_up_retry(state_directory: &Path, key: &WorktreeKey) -> std::io::Result<()> {
+    let Some(mut entry) = stored_entry(&entry_path(state_directory, key)) else {
+        return Ok(());
+    };
+    entry.kept.commit = None;
+    write_entry(state_directory, key, &entry)
+}
+
+fn write_entry(
+    state_directory: &Path,
+    key: &WorktreeKey,
+    entry: &StoredEntry,
+) -> std::io::Result<()> {
     if entry.kept.path.to_string_lossy().contains('\n') {
         return Err(std::io::Error::other("the path holds a line break"));
     }
@@ -202,6 +268,14 @@ pub fn record(
 /// Deletes the entry of `key`; a missing one is fine.
 pub fn forget(state_directory: &Path, key: &WorktreeKey) {
     let _ = std::fs::remove_file(entry_path(state_directory, key));
+}
+
+/// Deletes the entry of the worktree rooted at `root`: somebody works in it
+/// again, so a removal asked for earlier is not tried anymore.
+pub fn forget_worktree(state_directory: &Path, root: &Path) {
+    if let Some(key) = WorktreeKey::of(root) {
+        forget(state_directory, &key);
+    }
 }
 
 /// The entry of `key`. An entry whose worktree is gone or was replaced by
@@ -227,12 +301,16 @@ pub fn list(state_directory: &Path) -> Vec<KeptWorktree> {
 }
 
 fn read_entry(path: &Path) -> Option<KeptWorktree> {
+    stored_entry(path).map(|entry| entry.kept)
+}
+
+fn stored_entry(path: &Path) -> Option<StoredEntry> {
     let text = std::fs::read_to_string(path).ok()?;
     let Some(entry) = StoredEntry::from_text(&text).filter(StoredEntry::is_current) else {
         let _ = std::fs::remove_file(path);
         return None;
     };
-    Some(entry.kept)
+    Some(entry)
 }
 
 /// The UTC date of `moment` as `YYYY-MM-DD`.
@@ -332,6 +410,7 @@ mod tests {
                 code: KeptCode::Process,
                 reason: "in use by 12 (node)".to_owned(),
                 date: "2023-11-14".to_owned(),
+                commit: None,
             })
         );
     }
@@ -446,6 +525,52 @@ mod tests {
         std::fs::write(&file, without_code).unwrap();
 
         assert_eq!(read(state.path(), &key).unwrap().code, KeptCode::Other);
+    }
+
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    fn record_on_commit(state: &Path, key: &WorktreeKey, code: KeptCode) {
+        record_awaiting_retry(state, key, (code, "kept"), moment(0), Some(COMMIT)).unwrap();
+    }
+
+    #[test]
+    fn should_await_a_retry_only_for_a_refusal_that_can_go_away() {
+        let state = tempfile::tempdir().unwrap();
+        let worktrees = tempfile::tempdir().unwrap();
+        let locked = existing_worktree(worktrees.path(), "locked");
+        let failed = existing_worktree(worktrees.path(), "failed");
+
+        record_on_commit(state.path(), &locked, KeptCode::Locked);
+        record_on_commit(state.path(), &failed, KeptCode::GitFailed);
+
+        assert!(read(state.path(), &locked).unwrap().is_awaiting_retry());
+        assert_eq!(read(state.path(), &failed).unwrap().commit, None);
+    }
+
+    #[test]
+    fn should_keep_the_note_and_give_up_the_retry_of_the_key_only() {
+        let state = tempfile::tempdir().unwrap();
+        let worktrees = tempfile::tempdir().unwrap();
+        let key = existing_worktree(worktrees.path(), "feat");
+        let neighbour = existing_worktree(worktrees.path(), "other");
+        record_on_commit(state.path(), &key, KeptCode::Process);
+        record_on_commit(state.path(), &neighbour, KeptCode::Process);
+
+        give_up_retry(state.path(), &key).unwrap();
+
+        assert!(!read(state.path(), &key).unwrap().is_awaiting_retry());
+        assert!(read(state.path(), &neighbour).unwrap().is_awaiting_retry());
+    }
+
+    #[test]
+    fn should_not_bring_back_a_forgotten_entry_when_giving_up_its_retry() {
+        let state = tempfile::tempdir().unwrap();
+        let worktrees = tempfile::tempdir().unwrap();
+        let key = existing_worktree(worktrees.path(), "feat");
+
+        give_up_retry(state.path(), &key).unwrap();
+
+        assert_eq!(read(state.path(), &key), None);
     }
 
     #[test]

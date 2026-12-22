@@ -113,6 +113,9 @@ pub fn run_session_start() -> Result<u8, HookFailure> {
     );
     if let Ok(machine) = &machine {
         record_session(machine.paths.state_directory(), &input);
+        if let Some(checkout) = &checkout {
+            kept_worktrees::forget_worktree(machine.paths.state_directory(), &checkout.root);
+        }
     }
     let tunneler_host = tunneler_host_of(&global);
     let info = checkout

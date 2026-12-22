@@ -8,7 +8,9 @@
 //! gone; any other exit tells Claude Code the removal failed and the worktree
 //! stays, which is also what happens when another session or program still
 //! runs in the worktree. The closing session is recognised through the
-//! `CLAUDE_PID` variable Claude Code sets for its hooks.
+//! `CLAUDE_PID` variable Claude Code sets for its hooks. A kept worktree is
+//! noted with the commit it is on, so that `ds cleanup` can try the removal
+//! again once what refused it is gone.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use crate::checkout::CheckoutError;
 use crate::cli::exit_code;
 use crate::commands::worktree_removal::{BUSY_REASON, remove_linked_worktree};
 use crate::error::ToolError;
+use crate::git_worktree::head_commit;
 use crate::instance_processes::claude_pid_from_environment;
 use crate::kept_worktrees::{self, KeptCode};
 use crate::paths::DevslotPaths;
@@ -44,7 +47,7 @@ pub fn run_worktree_remove() -> Result<u8, HookFailure> {
         return Ok(exit_code::SUCCESS);
     };
     let Some(_lock) = WorktreeLock::try_acquire(state_directory, &key, LockPurpose::Remove)? else {
-        keep_noted(state_directory, &key, (KeptCode::Busy, BUSY_REASON));
+        note_busy(state_directory, &key);
         return Ok(exit_code::SUCCESS);
     };
     remove_locked(&input.worktree_path, state_directory, &key)
@@ -77,6 +80,7 @@ fn remove_locked(
                 state_directory,
                 key,
                 (failure.kept_code(), &failure.kept_reason()),
+                worktree_path,
             );
             failure.announce();
             Ok(failure.exit_code())
@@ -84,8 +88,38 @@ fn remove_locked(
     }
 }
 
-fn keep_noted(state_directory: &Path, key: &WorktreeKey, why: (KeptCode, &str)) {
-    let Err(error) = kept_worktrees::record(state_directory, key, why, SystemTime::now()) else {
+/// The holder of the lock may be the retry of an earlier request, which reads
+/// the note again before deleting: a note awaiting that retry is left as is.
+fn note_busy(state_directory: &Path, key: &WorktreeKey) {
+    let is_awaiting_retry =
+        kept_worktrees::read(state_directory, key).is_some_and(|kept| kept.is_awaiting_retry());
+    if !is_awaiting_retry {
+        keep_noted(
+            state_directory,
+            key,
+            (KeptCode::Busy, BUSY_REASON),
+            key.path(),
+        );
+    }
+}
+
+/// Notes that the worktree was kept, with the commit it is on: the removal was
+/// asked for, so it may be tried again once what refused it is gone.
+fn keep_noted(
+    state_directory: &Path,
+    key: &WorktreeKey,
+    why: (KeptCode, &str),
+    worktree_path: &Path,
+) {
+    let commit = head_commit(worktree_path).ok();
+    let recorded = kept_worktrees::record_awaiting_retry(
+        state_directory,
+        key,
+        why,
+        SystemTime::now(),
+        commit.as_deref(),
+    );
+    let Err(error) = recorded else {
         return;
     };
     if error.kind() != ErrorKind::NotFound {

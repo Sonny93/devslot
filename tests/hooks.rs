@@ -463,7 +463,7 @@ fn should_keep_the_data_and_the_entry_when_git_refuses_to_remove_a_locked_worktr
 
     assert_eq!(run.status, 1, "{}", run.stderr);
     assert!(run.stderr.contains(&format!(
-        "ds: {} is locked (git worktree unlock first)",
+        "ds: unlock it with git worktree unlock, then delete again. Git locked this worktree and nothing was deleted: git worktree unlock '{}'",
         path.display()
     )));
     assert!(path.exists());
@@ -1100,7 +1100,7 @@ fn should_refuse_and_keep_everything_when_the_worktree_has_uncommitted_changes()
             .contains("1 uncommitted change(s) and 0 commit(s) found nowhere else")
     );
     assert!(run.stderr.trim_end().ends_with(&format!(
-        "from a terminal: ds worktree rm {}",
+        "from a terminal: ds worktree rm '{}'",
         path.display()
     )));
     assert!(!run.stderr.contains("--force"));

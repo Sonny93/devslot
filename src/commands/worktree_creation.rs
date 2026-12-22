@@ -29,6 +29,7 @@ use crate::project_definition::{has_lost_compose, is_devslot_project};
 use crate::registration::{Intent, RegistrationOutcome};
 use crate::registry::record::normalize_path;
 use crate::session_leases;
+use crate::shell_quote::shell_quote;
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock, WorktreeLockError};
 
 const MAX_NAME_LENGTH: usize = 100;
@@ -78,10 +79,10 @@ pub enum CreationFailure {
     #[error("{} already exists", .0.display())]
     TargetExists(PathBuf),
     /// An earlier creation of the worktree was interrupted and left it locked.
-    #[error("{} was left half-created by an interrupted creation; remove it with git worktree remove --force --force {} or ds worktree rm --force {}", .0.display(), .0.display(), .0.display())]
+    #[error("{} was left half-created by an interrupted creation; remove it with git worktree remove --force --force {} or ds worktree rm --force {}", .0.display(), quoted(.0), quoted(.0))]
     HalfCreated(PathBuf),
     /// The worktree exists and someone locked it.
-    #[error("{} is locked; run git worktree unlock {} first", .0.display(), .0.display())]
+    #[error("{} is locked; run git worktree unlock {} first", .0.display(), quoted(.0))]
     Locked(PathBuf),
     /// Another creation of the worktree still holds its lock.
     #[error("another creation of {} is still running; try again once it has finished", .0.display())]
@@ -210,6 +211,11 @@ struct Creation<'a> {
     main_root: &'a Path,
     name: &'a str,
     state_directory: &'a Path,
+}
+
+/// `path` as one shell word, for a command the reader copies.
+fn quoted(path: &Path) -> String {
+    shell_quote(&path.display().to_string())
 }
 
 /// Creates or reopens the worktree under its lock, waiting `wait` for another
