@@ -21,6 +21,9 @@ pub struct PendingLanding {
     pub commit: String,
     /// The branch it was landed onto.
     pub target: String,
+    /// Where the remote base was last seen, before anything of the branch
+    /// reached it.
+    pub remote_base: Option<String>,
 }
 
 fn key(branch: &str, name: &str) -> String {
@@ -47,6 +50,10 @@ pub fn recall(
         return Ok(None);
     }
     let (base, commit) = (base.to_owned(), commit.to_owned());
+    let remote_base = fields
+        .next()
+        .filter(|text| is_commit_id(text))
+        .map(str::to_owned);
     if !is_commit_id(&base) || !is_commit_id(&commit) {
         return Ok(None);
     }
@@ -60,6 +67,7 @@ pub fn recall(
         base,
         commit,
         target: target.to_owned(),
+        remote_base,
     }))
 }
 
@@ -76,6 +84,10 @@ pub fn remember(
     let Some(landing) = landing else {
         return unset_config(main_root, &key(branch, LANDING_NAME));
     };
-    let value = format!("{} {} {}", landing.base, landing.commit, landing.target);
+    let remote_base = landing.remote_base.as_deref().unwrap_or_default();
+    let value = format!(
+        "{} {} {} {remote_base}",
+        landing.base, landing.commit, landing.target
+    );
     write_config(main_root, (&key(branch, LANDING_NAME), &value), None)
 }

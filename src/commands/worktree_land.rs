@@ -246,7 +246,11 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     let first_landed = remembered
         .as_ref()
         .map_or(&landed_commit, |remembered| &remembered.commit);
-    let remote_base = fetched_base(&worktree, &target, (&plan, first_landed))?;
+    let remote_base = fetched_base(&worktree, &target, (&plan, first_landed))?.or_else(|| {
+        remembered
+            .as_ref()
+            .and_then(|remembered| remembered.remote_base.clone())
+    });
     let base = match &remembered {
         Some(remembered) => remembered.base.clone(),
         None => commit_id(&worktree.root, &target_reference)?,
@@ -255,6 +259,7 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         base,
         commit: landed_commit,
         target: target.clone(),
+        remote_base: remote_base.clone(),
     };
     let timeout = fast_forward_timeout(deadline)?;
     remember_or_warn(&worktree, Some(&pending));

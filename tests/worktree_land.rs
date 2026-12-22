@@ -1279,3 +1279,42 @@ fn should_keep_a_lagging_remote_branch_when_the_land_is_run_again_after_a_merge(
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert_eq!(remote.branch_commit(FEATURE), lagging);
 }
+
+#[test]
+fn should_keep_a_lagging_remote_branch_when_the_land_is_run_again_after_a_failed_deletion() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let main_path = sandbox.main_path();
+    let main_branch = sandbox.main_branch();
+    let colleague = tempfile::tempdir().unwrap();
+    let url = remote.path().display().to_string();
+    git_run(
+        colleague.path(),
+        &["clone", "-q", "-b", &main_branch, &url, "."],
+    );
+    commit_file(colleague.path(), "lagging.txt", "1\n");
+    push_branch_to(colleague.path(), "origin", FEATURE);
+    commit_file(colleague.path(), "newer.txt", "2\n");
+    push_branch_to(colleague.path(), "origin", &main_branch);
+    let lagging = remote.branch_commit(FEATURE);
+    git_run(&main_path, &["fetch", "-q", "origin"]);
+    let start = format!("origin/{main_branch}");
+    let worktree = sandbox.added(&[FEATURE, "--from", &start]);
+    commit_file(&worktree, "one.txt", "1\n");
+    git_run(&main_path, &["config", "remote.origin.uploadpack", "false"]);
+    let first = sandbox.land_with_remote(&worktree);
+    assert!(
+        land_line(&first).contains("base=pushed") && land_line(&first).contains("kept("),
+        "{}",
+        first.stdout
+    );
+    git_run(
+        &main_path,
+        &["config", "--unset", "remote.origin.uploadpack"],
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(remote.branch_commit(FEATURE), lagging);
+}
