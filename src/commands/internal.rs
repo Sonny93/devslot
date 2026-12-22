@@ -60,7 +60,7 @@ fn launch_app(instance_name: &str) -> Result<u8, ToolError> {
     Ok(exec_shell_script(run, &context.environment))
 }
 
-fn is_in_own_unit(instance_name: &str) -> bool {
+pub(super) fn is_in_own_unit(instance_name: &str) -> bool {
     std::fs::read_to_string(OWN_CGROUP_FILE)
         .is_ok_and(|text| belongs_to_unit(&text, &unit_name(instance_name)))
 }

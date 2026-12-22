@@ -7,15 +7,21 @@ use crate::app_unit::{ActiveState, SystemdUserManager, UnitManager, unit_name};
 use crate::checkout::Checkout;
 use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
+use crate::commands::internal::is_in_own_unit;
 use crate::commands::isolation_gate::is_model_isolated;
 use crate::commands::machine::{InstanceContext, Machine, load_instance_context, locate_checkout};
-use crate::commands::shared_step::{is_switched_service, kept_mailboxes, reset_shared};
-use crate::commands::up::{AppSetup, start_app};
+use crate::commands::shared_step::{
+    is_switched_service, kept_mailboxes, prepare_shared, reset_shared,
+};
+use crate::commands::up::{AppSetup, own_published_ports, start_app};
 use crate::compose::model::ComposeConfig;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner, delete_project_data};
 use crate::docker::DockerCompose;
+use crate::effective_port::effective_ports;
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
+use crate::port_check::busy_ports;
+use crate::port_probe::SystemPortProbe;
 use crate::registry::record::InstanceRecord;
 use crate::reset_plan::{ServiceReset, plan_service_reset};
 use crate::session_leases;
@@ -23,6 +29,7 @@ use crate::session_leases;
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered; nothing to reset";
 const UNCHECKED_APP_MESSAGE: &str = "ds: warning: the systemd user manager cannot be reached from this process: the app was neither checked nor started again";
 const APP_STILL_RUNS_MESSAGE: &str = "ds: the app still runs; ds restart replays its preparation";
+const RUN_BY_THE_APP_MESSAGE: &str = "ds: error: ds reset was run by the app it has to stop: nothing was deleted; run it from a shell outside the app";
 const RUN_KEY_GONE_MESSAGE: &str = "ds: error: the data is reset, but the app was stopped and not started again: devslot.toml has no run key any more";
 const APP_NOT_STARTED_MESSAGE: &str =
     "ds: error: the data is reset, but the app failed to start again";
@@ -68,19 +75,12 @@ fn reset_instance(
 ) -> Result<u8, ToolError> {
     let global = GlobalConfig::load(&machine.paths.config_file)?;
     let manager = SystemdUserManager::new();
-    let setup = AppSetup {
-        checkout_root: &checkout.root,
-        instance,
-        context,
-        global: &global,
-        state_directory: machine.paths.state_directory(),
-        is_wait_skipped: false,
-    };
     let app = ResetApp {
         units: &manager,
         instance_name: &instance.name,
+        is_caller: is_in_own_unit(&instance.name),
         has_run_key: context.config.run.is_some(),
-        start: &|| start_app(&manager, &setup),
+        start: &|| restart_app(runner, &manager, machine, checkout, &global, instance),
     };
     let reset_databases = || reset_shared_databases(machine, instance, None);
     reset_everything(
@@ -89,6 +89,42 @@ fn reset_instance(
         context.has_compose_file,
         &app,
         &reset_databases,
+    )
+}
+
+/// Prepares and checks what `ds up` does before it starts the app, then starts it.
+fn restart_app(
+    runner: &dyn ComposeRunner,
+    manager: &dyn UnitManager,
+    machine: &Machine,
+    checkout: &Checkout,
+    global: &GlobalConfig,
+    instance: &InstanceRecord,
+) -> Result<u8, ToolError> {
+    let instance = prepare_shared(checkout, machine, global, instance.clone())?;
+    let context = load_instance_context(checkout, &instance)?;
+    let busy = busy_ports(
+        &effective_ports(&instance, &context.config.env),
+        true,
+        &own_published_ports(runner, &context.target),
+        &SystemPortProbe,
+    );
+    if !busy.is_empty() {
+        for port in &busy {
+            eprintln!("{}", port.message());
+        }
+        return Ok(exit_code::PORT_BUSY);
+    }
+    start_app(
+        manager,
+        &AppSetup {
+            checkout_root: &checkout.root,
+            instance: &instance,
+            context: &context,
+            global,
+            state_directory: machine.paths.state_directory(),
+            is_wait_skipped: false,
+        },
     )
 }
 
@@ -122,6 +158,8 @@ pub struct ResetApp<'a> {
     pub units: &'a dyn UnitManager,
     /// The name of the instance.
     pub instance_name: &'a str,
+    /// Whether this reset runs inside the app, which stopping would kill.
+    pub is_caller: bool,
     /// Whether `devslot.toml` still has a `run` key.
     pub has_run_key: bool,
     /// Starts the app the way `ds up` does and returns its exit code.
@@ -182,6 +220,10 @@ fn stop_running_app(app: &ResetApp<'_>) -> Result<AppStop, ToolError> {
     let state = app.units.state(&unit)?;
     if !state.is_running() && state.active != ActiveState::Deactivating {
         return Ok(AppStop::NotRunning);
+    }
+    if app.is_caller {
+        eprintln!("{RUN_BY_THE_APP_MESSAGE}");
+        return Ok(AppStop::Failed);
     }
     if let Err(error) = app.units.stop(&unit) {
         eprintln!(
@@ -392,6 +434,7 @@ mod tests {
         let app = ResetApp {
             units,
             instance_name: INSTANCE,
+            is_caller: false,
             has_run_key,
             start: &start,
         };
@@ -478,6 +521,25 @@ mod tests {
     }
 
     #[test]
+    fn should_stop_and_delete_nothing_when_the_app_itself_runs_the_reset() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(UNIT);
+        let app = ResetApp {
+            units: &units,
+            instance_name: INSTANCE,
+            is_caller: true,
+            has_run_key: true,
+            start: &|| Ok(exit_code::SUCCESS),
+        };
+
+        let code = reset_everything(&runner, &target(), true, &app, &|| 0).unwrap();
+
+        assert_eq!(code, exit_code::ERROR);
+        assert_eq!(stops(&units), Vec::<String>::new());
+        assert!(!commands(&runner).contains(&"up"));
+    }
+
+    #[test]
     fn should_leave_the_app_stopped_and_exit_1_when_deleting_or_starting_the_services_fails() {
         for failing in ["volume ls", "up"] {
             let runner = FakeComposeRunner::default().with_failing_commands(vec![failing]);
@@ -501,6 +563,7 @@ mod tests {
         let app = ResetApp {
             units: &units,
             instance_name: INSTANCE,
+            is_caller: false,
             has_run_key: true,
             start: &start,
         };
@@ -550,6 +613,7 @@ mod tests {
         let app = ResetApp {
             units: &units,
             instance_name: INSTANCE,
+            is_caller: false,
             has_run_key: false,
             start: &|| Ok(0),
         };

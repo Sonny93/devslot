@@ -283,7 +283,7 @@ pub fn start_services(
     }
 }
 
-fn own_published_ports(runner: &dyn ComposeRunner, target: &ComposeTarget) -> Vec<u16> {
+pub(super) fn own_published_ports(runner: &dyn ComposeRunner, target: &ComposeTarget) -> Vec<u16> {
     runner.containers(target).map_or_default(|containers| {
         containers
             .into_iter()

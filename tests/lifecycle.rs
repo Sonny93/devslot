@@ -774,6 +774,28 @@ fn should_stop_the_app_and_start_it_again_and_leave_a_neighbour_alone_when_reset
 }
 
 #[test]
+fn should_exit_6_without_starting_the_app_when_another_program_took_its_web_port() {
+    let project = git_project();
+    project
+        .machine()
+        .write_global_config("[slots]\nfirst_port = 17000\nlast_port = 17999\nsize = 10\n");
+    project.write("devslot.toml", "run = \"true\"\n[web]\nport = \"PORT\"\n");
+    project.run(&["up", "--no-wait"]);
+    let port: u16 = environment_of(&project)["PORT"].parse().unwrap();
+    let _listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+
+    let run = project.run(&["reset"]);
+
+    let calls = project.machine().systemd_calls();
+    let starts = calls.iter().filter(|call| call.contains("--unit=")).count();
+    assert_eq!(run.status, 6, "{}", run.stderr);
+    assert!(run.stderr.contains(&format!(
+        "ds: error: port {port} (PORT) is used by another program"
+    )));
+    assert_eq!(starts, 1);
+}
+
+#[test]
 fn should_leave_the_app_running_and_say_so_when_resetting_one_service() {
     let project = git_project();
     project.write("devslot.toml", "run = \"true\"\n");
