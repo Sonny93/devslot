@@ -44,8 +44,9 @@ use crate::deadline::Deadline;
 use crate::ensure_cache::remove_checkout_entries;
 use crate::error::ToolError;
 use crate::git_worktree::{
-    WorktreeGitError, current_branch, delete_branch, is_branch_merged, list_worktrees,
-    remove_worktree, uncommitted_change_count, unreachable_commit_count,
+    WorktreeGitError, base_config_key, branch_exists, current_branch, delete_branch, is_ancestor,
+    is_branch_merged, list_worktrees, read_config, remove_worktree, uncommitted_change_count,
+    unreachable_commit_count,
 };
 use crate::instance_processes::{
     CLAUDE_COMM, InstanceScope, ProcessControl, ProcessMarker, ProcessSummary, Requester,
@@ -871,8 +872,30 @@ pub fn is_branch_deletable(removal: &Removal) -> bool {
     let Some(branch) = &removal.branch else {
         return false;
     };
-    is_named_like_folder(removal, branch)
-        && is_branch_merged(&removal.main_root, branch).unwrap_or(false)
+    is_named_like_folder(removal, branch) && is_merged(&removal.main_root, branch).unwrap_or(false)
+}
+
+/// Whether the branch is merged into what the main checkout has, or into the
+/// base it was created from: a lot branch receives the work without ever being
+/// checked out there.
+fn is_merged(main_root: &Path, branch: &str) -> Result<bool, CheckoutError> {
+    if is_branch_merged(main_root, branch)? {
+        return Ok(true);
+    }
+    let Some(base) = recorded_base(main_root, branch)? else {
+        return Ok(false);
+    };
+    let branch_reference = format!("refs/heads/{branch}");
+    is_ancestor(main_root, &branch_reference, &format!("refs/heads/{base}"))
+}
+
+/// The base of `branch`, when it is another branch that still exists.
+fn recorded_base(main_root: &Path, branch: &str) -> Result<Option<String>, CheckoutError> {
+    let Some(base) = read_config(main_root, &base_config_key(branch))? else {
+        return Ok(None);
+    };
+    let is_usable = base != branch && branch_exists(main_root, &base, None)?;
+    Ok(is_usable.then_some(base))
 }
 
 fn is_named_like_folder(removal: &Removal, branch: &str) -> bool {
@@ -887,16 +910,24 @@ fn delete_branch_when_merged(removal: &Removal) {
         eprintln!("ds: kept branch {branch}: not the branch of this worktree");
         return;
     }
-    match is_branch_merged(&removal.main_root, branch) {
+    match is_merged(&removal.main_root, branch) {
         Ok(true) => delete_merged(removal, branch),
-        Ok(false) => {
-            let main_branch = current_branch(&removal.main_root)
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| DETACHED_HEAD_NAME.to_owned());
-            eprintln!("ds: kept branch {branch}: not merged into {main_branch}");
-        }
+        Ok(false) => eprintln!(
+            "ds: kept branch {branch}: not merged into {}",
+            describe_merge_targets(&removal.main_root, branch)
+        ),
         Err(error) => eprintln!("ds: warning: could not check branch {branch}: {error}"),
+    }
+}
+
+fn describe_merge_targets(main_root: &Path, branch: &str) -> String {
+    let main_branch = current_branch(main_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| DETACHED_HEAD_NAME.to_owned());
+    match recorded_base(main_root, branch).ok().flatten() {
+        Some(base) if base != main_branch => format!("{main_branch} nor into {base}"),
+        _ => main_branch,
     }
 }
 
