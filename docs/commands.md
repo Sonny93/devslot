@@ -100,6 +100,8 @@ Exit codes: 0 success, 1 a refusal or an error in the project, 2 the tool itself
 
 `ds ui start` starts a server in the user unit `devslot-ui.service`, waits like `ds up` until the port listens, and prints the address (`http://localhost:19999`, `[ui] port` changes the port) and, with `[tunneler] host` set, the Tunneler command that opens it from your computer. It exits 0, 2 when the unit could not start or did not listen within 3 s, 5 when another program uses the port, 7 without a systemd user manager. When the server already runs it says so and exits 0; when it was started by another build of `ds` or with other folders, it also prints `ds ui stop && ds ui start` and restarts nothing. `ds ui stop` stops the unit and exits 0 even when nothing ran: the actions already started keep running. `ds ui status` prints `state: running|stopped|unknown`, the URL and the actions in progress or last finished.
 
+The page shows the projects of the listing above (see [Projects in `ds ls`](#projects-in-ds-ls)), each with its worktrees, clones, leftovers and broken links, and the last landing on the page of a project.
+
 The server answers only the user that runs it, on `127.0.0.1`, with no authentication: reach it from another computer through an SSH tunnel to the loopback port. `ds ls --json` carries `ui` (`state`, `port`, `url`) and the `ui` capability. The rules are in [Business rules](rules.md#the-web-interface) and the decisions in [decisions](decisions.md).
 
 **Trying a build without touching the real server.** A sandbox needs its own folders and port, set on the command line of `ds ui start` itself (the hook refuses the command otherwise, and also any command that names the real port):
