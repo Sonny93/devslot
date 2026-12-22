@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::gone_instance::is_gone;
-use super::hook::worktree_create::{target_path, validate_name};
 use super::machine::{Machine, find_instance_by_name, locate_checkout};
+use super::worktree_creation::{target_path, validate_name};
 use super::worktree_removal::{
     PreparedRemoval, RemovalFailure, UnsavedWork, count_unsaved_work,
     describe_unsaved_work_needing, describe_use_needing, ensure_listed_and_unlocked,
@@ -286,8 +286,8 @@ fn is_path_argument(argument: &str) -> bool {
 }
 
 fn resolve_name(name: &str) -> Result<Resolution, ToolError> {
-    if let Err(reason) = validate_name(name) {
-        eprintln!("ds: error: the worktree name {name:?} is not valid: {reason}");
+    if let Err(failure) = validate_name(name) {
+        eprintln!("ds: error: {failure}");
         return Ok(Resolution::Refused(exit_code::USAGE));
     }
     let checkout = locate_checkout()?;

@@ -97,6 +97,7 @@ use commands::run::run_command;
 use commands::shared::{run_psql, run_shared_reset, run_shared_restart};
 use commands::ui::run_ui;
 use commands::up::run_up;
+use commands::worktree_add::run_worktree_add;
 use commands::worktree_land::run_worktree_land;
 use commands::worktree_rm::run_worktree_rm;
 use error::ToolError;
@@ -139,6 +140,7 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Ui(arguments) => run_ui(arguments.action),
         Command::Up(arguments) => run_up(cli.color, arguments),
         Command::Worktree(arguments) => match &arguments.action {
+            WorktreeAction::Add(add) => run_worktree_add(add),
             WorktreeAction::Land(land) => run_worktree_land(land),
             WorktreeAction::Rm(rm) => run_worktree_rm(rm),
         },

@@ -4,63 +4,12 @@
 
 mod support;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
-use serde_json::json;
-use support::{Project, Run, TEST_SLOTS};
+use support::Run;
+use support::sandbox::{Sandbox, commit_file, git_command, git_output, git_run, sandbox};
 
 const LOCAL_NOTE: &str = "my own notes\n";
-
-struct Sandbox {
-    main: Project,
-    root: tempfile::TempDir,
-}
-
-fn sandbox() -> Sandbox {
-    let main = Project::from_scenario("template");
-    main.initialize_git_and_commit(".env\n");
-    let root = tempfile::tempdir().unwrap();
-    main.machine().write_global_config(&format!(
-        "{TEST_SLOTS}[worktrees]\nroot = \"{}\"\n",
-        root.path().display()
-    ));
-    Sandbox { main, root }
-}
-
-fn git_command(directory: &Path, arguments: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args([
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(arguments)
-        .current_dir(directory)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1");
-    command
-}
-
-fn git_output(directory: &Path, arguments: &[&str]) -> String {
-    let output = git_command(directory, arguments).output().unwrap();
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-fn git_run(directory: &Path, arguments: &[&str]) {
-    let status = git_command(directory, arguments).status().unwrap();
-    assert!(status.success(), "git {arguments:?}");
-}
-
-fn commit_file(directory: &Path, name: &str, content: &str) {
-    std::fs::write(directory.join(name), content).unwrap();
-    git_run(directory, &["add", name]);
-    git_run(directory, &["commit", "-q", "--no-verify", "-m", name]);
-}
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()
@@ -72,36 +21,13 @@ struct Heads {
     worktree: String,
 }
 
-impl Sandbox {
-    fn main_path(&self) -> PathBuf {
-        self.main.path().canonicalize().unwrap()
-    }
+trait LandSandbox {
+    fn heads(&self, worktree: &Path) -> Heads;
+    fn write_local_note(&self);
+    fn assert_untouched(&self, worktree: &Path, before: &Heads);
+}
 
-    fn main_branch(&self) -> String {
-        git_output(&self.main_path(), &["symbolic-ref", "--short", "HEAD"])
-    }
-
-    fn created(&self, name: &str) -> PathBuf {
-        let input = json!({
-            "session_id": "session",
-            "transcript_path": "/tmp/transcript.jsonl",
-            "hook_event_name": "WorktreeCreate",
-            "cwd": self.main_path(),
-            "name": name,
-        })
-        .to_string();
-        let run = self.main.run_hook("worktree-create", &input, &[]);
-        assert_eq!(run.status, 0, "{}", run.stderr);
-        assert!(self.root.path().exists());
-        PathBuf::from(run.stdout.trim())
-    }
-
-    fn land_in(&self, directory: &Path, arguments: &[&str]) -> Run {
-        let mut command = vec!["worktree", "land"];
-        command.extend(arguments);
-        self.main.run_in(directory, &command)
-    }
-
+impl LandSandbox for Sandbox {
     fn heads(&self, worktree: &Path) -> Heads {
         Heads {
             main: git_output(&self.main_path(), &["rev-parse", &self.main_branch()]),
@@ -670,7 +596,14 @@ impl Remote {
     }
 }
 
-impl Sandbox {
+trait RemoteSandbox {
+    fn add_remote(&self, name: &str) -> Remote;
+    fn connect(&self) -> Remote;
+    fn write_local_config(&self, text: &str);
+    fn land_with_remote(&self, worktree: &Path) -> Run;
+}
+
+impl RemoteSandbox for Sandbox {
     fn add_remote(&self, name: &str) -> Remote {
         let remote = Remote::new();
         let path = remote.path().display().to_string();

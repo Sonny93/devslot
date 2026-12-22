@@ -128,10 +128,19 @@ pub fn branch_exists(
     name: &str,
     deadline: Option<Deadline>,
 ) -> Result<bool, CheckoutError> {
-    let reference = format!("refs/heads/{name}");
+    reference_exists(main_root, &format!("refs/heads/{name}"), deadline)
+}
+
+/// Whether the full reference `reference` exists. The git call stops at
+/// `deadline` when there is one.
+pub fn reference_exists(
+    main_root: &Path,
+    reference: &str,
+    deadline: Option<Deadline>,
+) -> Result<bool, CheckoutError> {
     let output = run_git_within(
         main_root,
-        ["show-ref", "--verify", "--quiet", reference.as_str()],
+        ["show-ref", "--verify", "--quiet", reference],
         quick_timeout(deadline)?,
     )?;
     match output.status.code() {
@@ -139,6 +148,21 @@ pub fn branch_exists(
         Some(BRANCH_MISSING_EXIT_CODE) => Ok(false),
         _ => Err(git_failure("show-ref", &output)),
     }
+}
+
+/// Whether git accepts `name` as the name of a local branch.
+pub fn is_branch_name(
+    main_root: &Path,
+    name: &str,
+    deadline: Option<Deadline>,
+) -> Result<bool, CheckoutError> {
+    let reference = format!("refs/heads/{name}");
+    let output = run_git_within(
+        main_root,
+        ["check-ref-format", reference.as_str()],
+        quick_timeout(deadline)?,
+    )?;
+    Ok(output.status.success())
 }
 
 /// `git worktree add <path> <branch>`: checks out the existing `branch`. The
@@ -162,13 +186,13 @@ pub fn add_on_existing_branch(
     )
 }
 
-/// `git worktree add -b <branch> <path> <base>`: creates `branch` from `base`.
-/// The git call is killed after `timeout`.
+/// `git worktree add --no-track -b <branch> <path> <start>`: creates `branch`
+/// from `start`, with no upstream. The git call is killed after `timeout`.
 pub fn add_on_new_branch(
     main_root: &Path,
     path: &Path,
     branch: &str,
-    base: &str,
+    start: &str,
     timeout: Duration,
 ) -> Result<(), WorktreeGitError> {
     run_forwarded(
@@ -177,10 +201,11 @@ pub fn add_on_new_branch(
         [
             OsStr::new("worktree"),
             OsStr::new("add"),
+            OsStr::new("--no-track"),
             OsStr::new("-b"),
             OsStr::new(branch),
             path.as_os_str(),
-            OsStr::new(base),
+            OsStr::new(start),
         ],
         "worktree add",
     )

@@ -347,6 +347,24 @@ pub fn describe_rm_exit_codes() -> String {
     ])
 }
 
+/// The exit codes in the form `ds worktree add --help` shows them.
+pub fn describe_worktree_add_exit_codes() -> String {
+    format_codes(&[
+        (
+            SUCCESS,
+            "the worktree is there, its path is the only line on stdout",
+        ),
+        (
+            ERROR,
+            "refused: not a git repository, the start or the base is not a branch ds accepts, a worktree or branch of that name has another base or branch, it is locked or being created, or git refused",
+        ),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed (git unavailable or timed out, the base could not be recorded), or invalid usage or name",
+        ),
+    ])
+}
+
 /// The exit codes in the form `ds worktree land --help` shows them.
 pub fn describe_worktree_land_exit_codes() -> String {
     format_codes(&[
@@ -493,6 +511,7 @@ mod tests {
             describe_prune_exit_codes(),
             describe_worktree_rm_exit_codes(),
             describe_worktree_land_exit_codes(),
+            describe_worktree_add_exit_codes(),
         ];
 
         assert!(descriptions.iter().all(|description| {

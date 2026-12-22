@@ -2,6 +2,8 @@
 //! Helpers shared by the integration tests: temp projects and the real binary
 //! run against the fake docker script.
 
+pub mod sandbox;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

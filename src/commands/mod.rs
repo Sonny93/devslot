@@ -29,6 +29,8 @@ pub mod shared;
 pub mod shared_step;
 pub mod ui;
 pub mod up;
+pub mod worktree_add;
+pub mod worktree_creation;
 pub mod worktree_land;
 pub mod worktree_removal;
 pub mod worktree_rm;

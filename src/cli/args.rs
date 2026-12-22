@@ -11,7 +11,8 @@ use super::exit_code::{
     describe_logs_exit_codes, describe_ls_exit_codes, describe_prune_exit_codes,
     describe_reset_exit_codes, describe_restart_exit_codes, describe_rm_exit_codes,
     describe_run_exit_codes, describe_ui_exit_codes, describe_up_exit_codes,
-    describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
+    describe_worktree_add_exit_codes, describe_worktree_land_exit_codes,
+    describe_worktree_rm_exit_codes,
 };
 use super::style::ColorChoice;
 
@@ -127,6 +128,10 @@ fn rm_help() -> String {
 
 fn prune_help() -> String {
     help_with(&describe_prune_exit_codes(), &[DOCKER_HELP, XDG_HELP])
+}
+
+fn worktree_add_help() -> String {
+    help_with(&describe_worktree_add_exit_codes(), &[XDG_HELP])
 }
 
 fn worktree_land_help() -> String {
@@ -277,12 +282,29 @@ pub struct WorktreeArguments {
 /// The actions of `ds worktree`.
 #[derive(Debug, Subcommand)]
 pub enum WorktreeAction {
+    /// Create a worktree on a branch of the same name, started from a chosen branch
+    #[command(after_help = worktree_add_help())]
+    Add(WorktreeAddArguments),
     /// Fast-forward the main checkout's branch onto this worktree's branch
     #[command(after_help = worktree_land_help())]
     Land(WorktreeLandArguments),
     /// Stop the processes of a worktree's instance, delete its data and remove the worktree (or forget an instance whose folder is gone)
     #[command(after_help = worktree_rm_help())]
     Rm(WorktreeRmArguments),
+}
+
+/// The arguments of `ds worktree add`.
+#[derive(Debug, Args)]
+pub struct WorktreeAddArguments {
+    /// The name of the worktree and of its branch
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// The branch a new branch starts from, local or already fetched (origin/x), recorded as the base; default the branch of the main checkout
+    #[arg(long, value_name = "BRANCH")]
+    pub from: Option<String>,
+    /// The local branch to record as the base ds worktree land advances, when it is not the starting branch
+    #[arg(long, value_name = "BRANCH")]
+    pub base: Option<String>,
 }
 
 /// The arguments of `ds worktree land`.
@@ -748,6 +770,24 @@ mod tests {
         };
         assert_eq!(plain.onto, None);
         assert_eq!(explicit.onto.as_deref(), Some("develop"));
+    }
+
+    #[test]
+    fn should_parse_worktree_add_with_its_start_and_base() {
+        let parsed = Cli::try_parse_from([
+            "ds", "worktree", "add", "feature", "--from", "lot/x", "--base", "develop",
+        ])
+        .unwrap();
+
+        let Command::Worktree(WorktreeArguments {
+            action: WorktreeAction::Add(arguments),
+        }) = parsed.command
+        else {
+            panic!("expected worktree add");
+        };
+        assert_eq!(arguments.name, "feature");
+        assert_eq!(arguments.from.as_deref(), Some("lot/x"));
+        assert_eq!(arguments.base.as_deref(), Some("develop"));
     }
 
     #[test]
