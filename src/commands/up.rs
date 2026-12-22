@@ -22,7 +22,8 @@ use crate::commands::machine::{
 use crate::commands::registering::{announce, register_checkout, registration_or_exit_code};
 use crate::commands::shared_step::prepare_shared;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner};
-use crate::effective_port::effective_ports;
+use crate::discovery::PortKind;
+use crate::effective_port::{EffectivePort, effective_ports};
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
 use crate::port_check::busy_ports;
@@ -267,7 +268,7 @@ pub fn start_services(
     plan: &UpPlan<'_>,
 ) -> Result<UpOutcome, ToolError> {
     if !plan.has_compose_file {
-        if reports_busy_ports(plan, &[], probe) {
+        if reports_busy_ports(plan, &web_ports_of_plan(plan), &[], probe) {
             return Ok(UpOutcome::PortsBusy);
         }
         eprintln!("ds: no compose file: no service to start");
@@ -277,7 +278,8 @@ pub fn start_services(
         return Ok(UpOutcome::NotIsolated);
     }
     let own_ports = own_published_ports(runner, plan.target);
-    if reports_busy_ports(plan, &own_ports, probe) {
+    let ports = effective_ports(plan.instance, plan.env_settings);
+    if reports_busy_ports(plan, &ports, &own_ports, probe) {
         return Ok(UpOutcome::PortsBusy);
     }
     let message = format!(
@@ -290,9 +292,21 @@ pub fn start_services(
     }
 }
 
-fn reports_busy_ports(plan: &UpPlan<'_>, own_ports: &[u16], probe: &dyn PortProbe) -> bool {
-    let ports = effective_ports(plan.instance, plan.env_settings);
-    let busy = busy_ports(&ports, plan.runs_app, own_ports, probe);
+/// Without compose nothing binds the service ports an earlier compose left in
+/// the entry, and its containers may still hold them.
+fn web_ports_of_plan(plan: &UpPlan<'_>) -> Vec<EffectivePort> {
+    let mut ports = effective_ports(plan.instance, plan.env_settings);
+    ports.retain(|port| port.detail.kind == PortKind::Web);
+    ports
+}
+
+fn reports_busy_ports(
+    plan: &UpPlan<'_>,
+    ports: &[EffectivePort],
+    own_ports: &[u16],
+    probe: &dyn PortProbe,
+) -> bool {
+    let busy = busy_ports(ports, plan.runs_app, own_ports, probe);
     for port in &busy {
         eprintln!("{}", port.message());
     }
@@ -489,6 +503,15 @@ mod tests {
 
         assert_eq!(outcome, UpOutcome::PortsBusy);
         assert_eq!(runner.calls(), vec![]);
+    }
+
+    #[test]
+    fn should_ignore_a_busy_service_port_when_there_is_no_compose_file() {
+        let runner = FakeComposeRunner::default();
+
+        let outcome = start(&runner, vec![20051], false, true);
+
+        assert_eq!(outcome, UpOutcome::NoComposeFile);
     }
 
     #[test]
