@@ -1,6 +1,7 @@
 //! What a folder is for git, read from its files alone: no git call, and
 //! nothing of the repository is run.
 
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -181,17 +182,18 @@ pub(super) fn claimed_record_of(folder: &Path) -> Option<PathBuf> {
         .trim_end_matches(['\n', '\r'])
         .strip_prefix(POINTER_PREFIX)?
         .strip_prefix(' ')?;
-    let is_one_plain_line =
-        !target.contains(['\n', '\r']) && target.trim() == target && !target.ends_with('/');
-    if !is_one_plain_line {
+    // git stops at a NUL byte, and takes what follows the last `/` as the name.
+    if target.trim() != target || target.chars().any(char::is_control) {
         return None;
     }
+    let written_name = target.rsplit('/').next()?;
     let record = folder.join(target);
     let is_in_worktrees = record
         .parent()
         .and_then(Path::file_name)
         .is_some_and(|name| name == WORKTREES_DIRECTORY);
-    (is_in_worktrees && record.file_name().is_some()).then_some(record)
+    let is_named_as_written = record.file_name() == Some(OsStr::new(written_name));
+    (is_in_worktrees && is_named_as_written).then_some(record)
 }
 
 /// An admin folder that does not exist: the folder is forgotten only when the

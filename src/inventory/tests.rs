@@ -496,11 +496,26 @@ fn should_call_a_git_file_unclear_when_git_could_read_another_record_in_it() {
     )
     .unwrap();
 
+    let nul_byte = machine.folder("dev/.worktrees/app/nul-byte");
+    fs::write(
+        nul_byte.join(".git"),
+        "gitdir: /nowhere/worktrees/feature\0x\n",
+    )
+    .unwrap();
+    let dotted = machine.folder("dev/.worktrees/app/dotted");
+    fs::write(
+        dotted.join(".git"),
+        "gitdir: /nowhere/worktrees/feature/.\n",
+    )
+    .unwrap();
+
     let inventory = machine.inventory();
 
     assert_eq!(
         broken_links(&inventory),
         [
+            (dotted, Some(Repair::Unclear)),
+            (nul_byte, Some(Repair::Unclear)),
             (too_long, Some(Repair::Unclear)),
             (two_lines, Some(Repair::Unclear)),
         ]
