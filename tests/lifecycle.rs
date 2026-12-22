@@ -741,6 +741,58 @@ fn should_start_the_services_only_when_no_user_manager_answers_and_up_has_no_run
 }
 
 #[test]
+fn should_stop_the_app_and_start_it_again_and_leave_a_neighbour_alone_when_resetting() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+    project
+        .machine()
+        .put_unit("devslot-app-other-9c1d.service", "active");
+
+    let run = project.run(&["reset"]);
+
+    let unit = app_unit_of(&project);
+    let calls = project.machine().systemd_calls();
+    let stops: Vec<&String> = calls
+        .iter()
+        .filter(|call| call.contains(" stop "))
+        .collect();
+    let starts = calls.iter().filter(|call| call.contains("--unit=")).count();
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(stops, [&format!("--user stop {unit}")]);
+    assert_eq!(starts, 2);
+    assert_eq!(
+        project.machine().systemd_units(),
+        vec![
+            (
+                "devslot-app-other-9c1d.service".to_owned(),
+                "active".to_owned()
+            ),
+            (unit, "active".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn should_leave_the_app_running_and_say_so_when_resetting_one_service() {
+    let project = git_project();
+    project.write("devslot.toml", "run = \"true\"\n");
+    project.run(&["up"]);
+
+    let run = project.run(&["reset", "postgres"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("the app still runs; ds restart"));
+    assert!(
+        !project
+            .machine()
+            .systemd_calls()
+            .iter()
+            .any(|call| call.contains(" stop "))
+    );
+}
+
+#[test]
 fn should_stop_the_unit_when_down_runs_and_leave_the_unit_of_another_instance() {
     let project = git_project();
     project.write("devslot.toml", "run = \"true\"\n");

@@ -26,7 +26,11 @@ pub struct FakeUnits {
     logs: RefCell<String>,
     extras: RefCell<BTreeMap<String, ExtraDetails>>,
     is_details_failing: Cell<bool>,
+    stop_observer: StopObserver,
 }
+
+/// What a test runs at each stop, to see what had happened by then.
+type StopObserver = RefCell<Option<Box<dyn Fn()>>>;
 
 impl Default for FakeUnits {
     fn default() -> Self {
@@ -43,6 +47,7 @@ impl Default for FakeUnits {
             logs: RefCell::default(),
             extras: RefCell::default(),
             is_details_failing: Cell::new(false),
+            stop_observer: RefCell::default(),
         }
     }
 }
@@ -135,6 +140,13 @@ impl FakeUnits {
         self
     }
 
+    /// Runs `observer` at each stop.
+    #[must_use]
+    pub fn observing_stops(self, observer: impl Fn() + 'static) -> Self {
+        *self.stop_observer.borrow_mut() = Some(Box::new(observer));
+        self
+    }
+
     /// The calls so far, as `verb unit`.
     pub fn calls(&self) -> Vec<String> {
         self.calls.borrow().clone()
@@ -218,6 +230,9 @@ impl UnitManager for FakeUnits {
 
     fn stop(&self, unit: &str) -> Result<(), UnitError> {
         self.record("stop", unit);
+        if let Some(observer) = self.stop_observer.borrow().as_ref() {
+            observer();
+        }
         self.stop_count.set(self.stop_count.get() + 1);
         let is_failing_from_here = self
             .first_failing_stop

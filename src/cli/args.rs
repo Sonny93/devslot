@@ -172,7 +172,7 @@ pub enum Command {
     Psql(PsqlArguments),
     /// Look after the shared servers of this machine
     Shared(SharedArguments),
-    /// Delete the data of this checkout's instance (or of one service) and start it again
+    /// Delete the data of this checkout's instance (or of one service), start the services again, and the app when it ran
     #[command(after_help = reset_help())]
     Reset(ResetArguments),
     /// Delete the instance's data, remove the .env block and opt the checkout out

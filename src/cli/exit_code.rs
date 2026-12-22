@@ -14,7 +14,8 @@ pub const BASE_NOT_PUSHED: u8 = 3;
 pub const UNKNOWN_INSTANCE: u8 = 4;
 /// `up`, `restart`: a port of the instance is used by another program.
 pub const PORT_BUSY: u8 = 5;
-/// `up`, `restart`: the app stopped right after it started.
+/// `up`, `restart`: the app stopped right after it started; `reset`: the data is
+/// reset but the app was not started again.
 pub const APP_FAILED: u8 = 6;
 /// `up`, `restart`: the systemd user manager cannot be reached from this process.
 pub const NO_SERVICE_MANAGER: u8 = 7;
@@ -296,15 +297,19 @@ pub fn describe_reset_exit_codes() -> String {
     format_codes(&[
         (
             SUCCESS,
-            "the data is deleted and the services are started again",
+            "the data is deleted, the services are started again, and so is the app when it was running (never with a service)",
         ),
         (
             ERROR,
-            "this checkout is not registered, the service is unknown or shares a volume with another service, or Compose failed",
+            "this checkout is not registered, the service is unknown or shares a volume with another service, the app could not be stopped (nothing is deleted), or Compose failed (a stopped app stays stopped)",
         ),
         (
             TOOL_FAILURE,
-            "the tool itself failed (Docker unavailable, unreadable config or registry), or invalid usage",
+            "the tool itself failed (Docker or systemd unavailable, unreadable config or registry), or invalid usage",
+        ),
+        (
+            APP_FAILED,
+            "the data is reset but the app was not started again: it failed to start, or devslot.toml has no run key any more",
         ),
     ])
 }

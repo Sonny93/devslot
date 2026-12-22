@@ -1,22 +1,33 @@
 //! `ds reset [service]`: delete the data of this checkout's instance, then
-//! start the services again.
+//! start the services again. Without a service, an app that was running is
+//! stopped before anything is deleted and started again afterwards.
 
 use crate::analysis::{CheckoutAnalysis, ProbeOutcome, ProbeScope, rejection_finding};
+use crate::app_unit::{ActiveState, SystemdUserManager, UnitManager, unit_name};
 use crate::checkout::Checkout;
 use crate::cli::exit_code;
 use crate::commands::docker_step::checked_step;
 use crate::commands::isolation_gate::is_model_isolated;
-use crate::commands::machine::{Machine, load_instance_context, locate_checkout};
+use crate::commands::machine::{InstanceContext, Machine, load_instance_context, locate_checkout};
 use crate::commands::shared_step::{is_switched_service, kept_mailboxes, reset_shared};
+use crate::commands::up::{AppSetup, start_app};
 use crate::compose::model::ComposeConfig;
 use crate::compose::runner::{ComposeRunner, ComposeTarget, DockerRunner, delete_project_data};
 use crate::docker::DockerCompose;
 use crate::error::ToolError;
+use crate::global_config::GlobalConfig;
 use crate::registry::record::InstanceRecord;
 use crate::reset_plan::{ServiceReset, plan_service_reset};
 use crate::session_leases;
 
 const NOT_REGISTERED_MESSAGE: &str = "ds: error: this checkout is not registered; nothing to reset";
+const UNCHECKED_APP_MESSAGE: &str = "ds: warning: the systemd user manager cannot be reached from this process: the app was neither checked nor started again";
+const APP_STILL_RUNS_MESSAGE: &str = "ds: the app still runs; ds restart replays its preparation";
+const RUN_KEY_GONE_MESSAGE: &str = "ds: error: the data is reset, but the app was stopped and not started again: devslot.toml has no run key any more";
+const APP_NOT_STARTED_MESSAGE: &str =
+    "ds: error: the data is reset, but the app failed to start again";
+const APP_LEFT_STOPPED_MESSAGE: &str =
+    "ds: error: the app was stopped and not started again; ds up starts it once the error is fixed";
 
 /// Resets the data of the whole instance, or of one service.
 pub fn run_reset(service: Option<&str>) -> Result<u8, ToolError> {
@@ -35,19 +46,50 @@ pub fn run_reset(service: Option<&str>) -> Result<u8, ToolError> {
         instance.path.display()
     );
     let runner = DockerRunner::from_environment();
-    match service {
-        None => {
-            let code = reset_everything(&runner, &context.target, context.has_compose_file)?;
-            if code != exit_code::SUCCESS {
-                return Ok(code);
-            }
-            Ok(reset_shared_databases(&machine, instance, None))
-        }
+    let code = match service {
+        None => return reset_instance(&runner, &machine, &checkout, instance, &context),
         Some(name) if is_switched_service(instance, name) => {
-            Ok(reset_shared_databases(&machine, instance, Some(name)))
+            reset_shared_databases(&machine, instance, Some(name))
         }
-        Some(service) => reset_one_service(&runner, &checkout, &context.target, service),
+        Some(service) => reset_one_service(&runner, &checkout, &context.target, service)?,
+    };
+    if code == exit_code::SUCCESS {
+        report_running_app(&SystemdUserManager::new(), &instance.name);
     }
+    Ok(code)
+}
+
+fn reset_instance(
+    runner: &dyn ComposeRunner,
+    machine: &Machine,
+    checkout: &Checkout,
+    instance: &InstanceRecord,
+    context: &InstanceContext,
+) -> Result<u8, ToolError> {
+    let global = GlobalConfig::load(&machine.paths.config_file)?;
+    let manager = SystemdUserManager::new();
+    let setup = AppSetup {
+        checkout_root: &checkout.root,
+        instance,
+        context,
+        global: &global,
+        state_directory: machine.paths.state_directory(),
+        is_wait_skipped: false,
+    };
+    let app = ResetApp {
+        units: &manager,
+        instance_name: &instance.name,
+        has_run_key: context.config.run.is_some(),
+        start: &|| start_app(&manager, &setup),
+    };
+    let reset_databases = || reset_shared_databases(machine, instance, None);
+    reset_everything(
+        runner,
+        &context.target,
+        context.has_compose_file,
+        &app,
+        &reset_databases,
+    )
 }
 
 fn reset_shared_databases(
@@ -74,18 +116,109 @@ fn reset_shared_databases(
     }
 }
 
-/// Deletes the containers, volumes and networks of the project by label, then
-/// `up` when the checkout has a compose file. Nothing is deleted when the
-/// resolved model is not isolated.
+/// The app of the instance, as a reset of the whole instance sees it.
+pub struct ResetApp<'a> {
+    /// The user manager that runs the app.
+    pub units: &'a dyn UnitManager,
+    /// The name of the instance.
+    pub instance_name: &'a str,
+    /// Whether `devslot.toml` still has a `run` key.
+    pub has_run_key: bool,
+    /// Starts the app the way `ds up` does and returns its exit code.
+    pub start: &'a dyn Fn() -> Result<u8, ToolError>,
+}
+
+/// What became of the app before the data is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppStop {
+    /// It was running and is stopped now: it is started again afterwards.
+    Stopped,
+    /// There is nothing to start again.
+    NotRunning,
+    /// It could not be stopped: nothing may be deleted.
+    Failed,
+}
+
+/// Stops the running app, deletes the data of the instance, starts the services
+/// again and empties its shared databases, then starts the app again. Nothing is
+/// stopped or deleted when the resolved model is not isolated.
 pub fn reset_everything(
+    runner: &dyn ComposeRunner,
+    target: &ComposeTarget,
+    has_compose_file: bool,
+    app: &ResetApp<'_>,
+    reset_databases: &dyn Fn() -> u8,
+) -> Result<u8, ToolError> {
+    if has_compose_file && !is_model_isolated(runner, target)? {
+        return Ok(exit_code::ERROR);
+    }
+    let stop = stop_running_app(app)?;
+    if stop == AppStop::Failed {
+        return Ok(exit_code::ERROR);
+    }
+    let outcome = delete_and_restart(runner, target, has_compose_file).map(|code| {
+        if code == exit_code::SUCCESS {
+            reset_databases()
+        } else {
+            code
+        }
+    });
+    if stop == AppStop::NotRunning {
+        return outcome;
+    }
+    if !matches!(outcome, Ok(exit_code::SUCCESS)) {
+        eprintln!("{APP_LEFT_STOPPED_MESSAGE}");
+        return outcome;
+    }
+    Ok(start_again(app))
+}
+
+fn stop_running_app(app: &ResetApp<'_>) -> Result<AppStop, ToolError> {
+    if !app.units.is_reachable() {
+        eprintln!("{UNCHECKED_APP_MESSAGE}");
+        return Ok(AppStop::NotRunning);
+    }
+    let unit = unit_name(app.instance_name);
+    let state = app.units.state(&unit)?;
+    if !state.is_running() && state.active != ActiveState::Deactivating {
+        return Ok(AppStop::NotRunning);
+    }
+    if let Err(error) = app.units.stop(&unit) {
+        eprintln!(
+            "ds: error: the app of {} could not be stopped, nothing was deleted: {error}",
+            app.instance_name
+        );
+        return Ok(AppStop::Failed);
+    }
+    if state.is_running() {
+        Ok(AppStop::Stopped)
+    } else {
+        Ok(AppStop::NotRunning)
+    }
+}
+
+fn start_again(app: &ResetApp<'_>) -> u8 {
+    if !app.has_run_key {
+        eprintln!("{RUN_KEY_GONE_MESSAGE}");
+        return exit_code::APP_FAILED;
+    }
+    match (app.start)() {
+        Ok(exit_code::SUCCESS) => return exit_code::SUCCESS,
+        Ok(_) => {}
+        Err(error) => eprintln!("ds: error: {error}"),
+    }
+    eprintln!("{APP_NOT_STARTED_MESSAGE}");
+    exit_code::APP_FAILED
+}
+
+/// Deletes the containers, volumes and networks of the project by label, then
+/// `up` when the checkout has a compose file.
+fn delete_and_restart(
     runner: &dyn ComposeRunner,
     target: &ComposeTarget,
     has_compose_file: bool,
 ) -> Result<u8, ToolError> {
     let name = &target.project_name;
-    if has_compose_file && !is_model_isolated(runner, target)? {
-        return Ok(exit_code::ERROR);
-    }
     let delete_message = format!("ds: error: the data of {name} was not deleted");
     if checked_step(delete_project_data(runner, name), &delete_message)?.is_none() {
         return Ok(exit_code::ERROR);
@@ -100,6 +233,17 @@ pub fn reset_everything(
         return Ok(exit_code::ERROR);
     }
     Ok(exit_code::SUCCESS)
+}
+
+/// Says that the app was left running after the reset of one service.
+fn report_running_app(units: &dyn UnitManager, instance_name: &str) {
+    let is_running = units.is_reachable()
+        && units
+            .state(&unit_name(instance_name))
+            .is_ok_and(|state| state.is_running());
+    if is_running {
+        eprintln!("{APP_STILL_RUNS_MESSAGE}");
+    }
 }
 
 fn reset_one_service(
@@ -198,12 +342,19 @@ fn find_volume_names(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
+    use std::rc::Rc;
 
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
     use crate::compose::runner::testing::FakeComposeRunner;
+
+    const INSTANCE: &str = "app-3f2a";
+    const UNIT: &str = "devslot-app-app-3f2a.service";
+    const NEIGHBOUR_UNIT: &str = "devslot-app-app-9c1d.service";
 
     fn target() -> ComposeTarget {
         ComposeTarget {
@@ -218,6 +369,48 @@ mod tests {
         runner.calls().iter().map(|call| call.command).collect()
     }
 
+    /// How a reset of the whole instance went.
+    struct Reset {
+        code: u8,
+        starts: u32,
+        commands_before_start: Vec<&'static str>,
+    }
+
+    fn reset_with(
+        runner: &FakeComposeRunner,
+        units: &FakeUnits,
+        has_run_key: bool,
+        start_code: u8,
+    ) -> Reset {
+        let starts = Cell::new(0);
+        let commands_before_start = RefCell::new(Vec::new());
+        let start = || {
+            starts.set(starts.get() + 1);
+            commands_before_start.replace(commands(runner));
+            Ok(start_code)
+        };
+        let app = ResetApp {
+            units,
+            instance_name: INSTANCE,
+            has_run_key,
+            start: &start,
+        };
+        let code = reset_everything(runner, &target(), true, &app, &|| 0).unwrap();
+        Reset {
+            code,
+            starts: starts.get(),
+            commands_before_start: commands_before_start.into_inner(),
+        }
+    }
+
+    fn stops(units: &FakeUnits) -> Vec<String> {
+        units
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("stop"))
+            .collect()
+    }
+
     fn postgres_plan() -> ServiceReset {
         ServiceReset {
             volume_keys: vec!["postgres-volume".to_owned()],
@@ -226,35 +419,144 @@ mod tests {
     }
 
     #[test]
-    fn should_delete_the_volumes_then_start_the_services_when_resetting_everything() {
-        let runner = FakeComposeRunner::default();
+    fn should_stop_the_app_before_deleting_and_start_it_after_the_services_when_it_runs() {
+        let runner = Rc::new(FakeComposeRunner::default());
+        let commands_at_stop = Rc::new(RefCell::new(Vec::new()));
+        let (seen, observed) = (Rc::clone(&commands_at_stop), Rc::clone(&runner));
+        let units = FakeUnits::default()
+            .with_running(UNIT)
+            .observing_stops(move || {
+                seen.replace(commands(&observed));
+            });
 
-        let code = reset_everything(&runner, &target(), true).unwrap();
+        let reset = reset_with(&runner, &units, true, 0);
 
-        assert_eq!(code, 0);
+        assert_eq!((reset.code, reset.starts), (0, 1));
+        assert_eq!(*commands_at_stop.borrow(), ["config"]);
         assert_eq!(
-            commands(&runner),
+            reset.commands_before_start,
             ["config", "docker ps", "volume ls", "network ls", "up"]
         );
+        assert_eq!(stops(&units), [format!("stop {UNIT}")]);
     }
 
     #[test]
-    fn should_not_start_the_services_when_there_is_no_compose_file() {
-        let runner = FakeComposeRunner::default();
+    fn should_neither_stop_nor_start_the_app_when_it_was_not_running() {
+        for units in [FakeUnits::default(), FakeUnits::default().with_failed(UNIT)] {
+            let runner = FakeComposeRunner::default();
 
-        reset_everything(&runner, &target(), false).unwrap();
+            let reset = reset_with(&runner, &units, true, 0);
+
+            assert_eq!((reset.code, reset.starts), (0, 0));
+            assert_eq!(stops(&units), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn should_leave_the_app_of_a_neighbour_running_when_resetting() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default()
+            .with_running(UNIT)
+            .with_running(NEIGHBOUR_UNIT);
+
+        reset_with(&runner, &units, true, 0);
+
+        assert!(units.holds(NEIGHBOUR_UNIT));
+        assert_eq!(stops(&units), [format!("stop {UNIT}")]);
+        assert!(runner.calls().iter().all(|call| call.project == INSTANCE));
+    }
+
+    #[test]
+    fn should_delete_nothing_and_exit_1_when_the_app_does_not_stop() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(UNIT).with_failing_stop();
+
+        let reset = reset_with(&runner, &units, true, 0);
+
+        assert_eq!((reset.code, reset.starts), (1, 0));
+        assert_eq!(commands(&runner), ["config"]);
+    }
+
+    #[test]
+    fn should_leave_the_app_stopped_and_exit_1_when_deleting_or_starting_the_services_fails() {
+        for failing in ["volume ls", "up"] {
+            let runner = FakeComposeRunner::default().with_failing_commands(vec![failing]);
+            let units = FakeUnits::default().with_running(UNIT);
+
+            let reset = reset_with(&runner, &units, true, 0);
+
+            assert_eq!((reset.code, reset.starts), (1, 0), "{failing}");
+        }
+    }
+
+    #[test]
+    fn should_leave_the_app_stopped_when_a_shared_database_is_not_reset() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(UNIT);
+        let starts = Cell::new(0);
+        let start = || {
+            starts.set(starts.get() + 1);
+            Ok(0)
+        };
+        let app = ResetApp {
+            units: &units,
+            instance_name: INSTANCE,
+            has_run_key: true,
+            start: &start,
+        };
+
+        let code = reset_everything(&runner, &target(), true, &app, &|| 1).unwrap();
+
+        assert_eq!((code, starts.get()), (1, 0));
+    }
+
+    #[test]
+    fn should_exit_6_when_only_starting_the_app_again_fails() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(UNIT);
+
+        let reset = reset_with(&runner, &units, true, exit_code::ERROR);
+
+        assert_eq!((reset.code, reset.starts), (exit_code::APP_FAILED, 1));
+    }
+
+    #[test]
+    fn should_stop_the_app_without_starting_it_and_exit_6_when_the_run_key_is_gone() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default().with_running(UNIT);
+
+        let reset = reset_with(&runner, &units, false, 0);
+
+        assert_eq!((reset.code, reset.starts), (exit_code::APP_FAILED, 0));
+        assert_eq!(stops(&units), [format!("stop {UNIT}")]);
+    }
+
+    #[test]
+    fn should_reset_without_touching_the_app_when_systemd_cannot_be_reached() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::unreachable().with_running(UNIT);
+
+        let reset = reset_with(&runner, &units, true, 0);
+
+        assert_eq!((reset.code, reset.starts), (0, 0));
+        assert_eq!(stops(&units), Vec::<String>::new());
+        assert!(commands(&runner).contains(&"up"));
+    }
+
+    #[test]
+    fn should_not_call_compose_when_there_is_no_compose_file() {
+        let runner = FakeComposeRunner::default();
+        let units = FakeUnits::default();
+        let app = ResetApp {
+            units: &units,
+            instance_name: INSTANCE,
+            has_run_key: false,
+            start: &|| Ok(0),
+        };
+
+        reset_everything(&runner, &target(), false, &app, &|| 0).unwrap();
 
         assert_eq!(commands(&runner), ["docker ps", "volume ls", "network ls"]);
-    }
-
-    #[test]
-    fn should_stop_and_exit_1_when_deleting_the_volumes_fails() {
-        let runner = FakeComposeRunner::default().with_failing_commands(vec!["volume ls"]);
-
-        let code = reset_everything(&runner, &target(), true).unwrap();
-
-        assert_eq!(code, 1);
-        assert_eq!(commands(&runner), ["config", "docker ps", "volume ls"]);
     }
 
     #[test]
@@ -289,11 +591,14 @@ mod tests {
         let runner = FakeComposeRunner::default()
             .with_model(r#"{"volumes":{"data":{"name":"victim_pgdata"}}}"#);
 
-        let everything = reset_everything(&runner, &target(), true).unwrap();
+        let units = FakeUnits::default().with_running(UNIT);
+
+        let everything = reset_with(&runner, &units, true, 0);
         let one = reset_service(&runner, &target(), "postgres", &postgres_plan()).unwrap();
 
-        assert_eq!((everything, one), (1, 1));
+        assert_eq!((everything.code, one), (1, 1));
         assert_eq!(commands(&runner), ["config", "config"]);
+        assert_eq!(stops(&units), Vec::<String>::new());
     }
 
     #[test]

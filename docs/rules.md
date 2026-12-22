@@ -40,6 +40,10 @@
 - A removal refused because the worktree is in use never stops the app.
 - No app outlives its registry entry: `ds rm`, `ds prune` and a worktree removal stop the unit before they forget the instance, and keep the entry when they cannot.
 - A repo works the same with or without devslot: the `run` key is a plain shell command that runs by hand too.
+- `ds reset` stops the running app, resets the data, starts the services again, then starts the app again. An app that was not running is not started.
+- `ds reset <service>` does not touch the app.
+- No data is deleted before the app is stopped, when devslot can know it (the one exception: systemd cannot be reached, and `ds reset` then warns that the app was neither checked nor started again).
+- An app that runs while the `run` key is gone is stopped and not started again (exit 6). When the deletion or the services fail, the app stays stopped (exit 1). When only the start of the app fails, the data is reset (exit 6).
 
 ## Removing a worktree by instance name
 
