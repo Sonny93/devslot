@@ -504,6 +504,8 @@ pub enum InternalAction {
     },
     /// Serve the web interface on the loopback address (run by its systemd unit)
     UiServe,
+    /// Retry refused removals and stop instances without a worktree (run by its systemd unit)
+    Cleanup,
     /// Run one action of the web interface for an instance and keep its result
     UiAction {
         /// The label of the action, such as `start` or `stop-all`

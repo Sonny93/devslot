@@ -173,6 +173,9 @@ pub enum Requester {
     /// A person at a terminal: the instance's processes are shown in the
     /// preview and stopped after confirmation, so they are not foreign.
     Terminal,
+    /// devslot trying a refused removal again: nothing in the worktree is its
+    /// own, and nobody is there to confirm anything.
+    Retry,
 }
 
 /// What the removal of a worktree asks of the processes of the machine.
@@ -227,7 +230,7 @@ impl ProcessControl for SystemProcesses {
     fn own_session(&self, requester: Requester) -> Option<SessionProcess> {
         match requester {
             Requester::Session { claude_pid } => current_session(claude_pid),
-            Requester::Terminal => None,
+            Requester::Terminal | Requester::Retry => None,
         }
     }
 }

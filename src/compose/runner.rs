@@ -207,6 +207,9 @@ pub trait ComposeRunner {
     /// found by label alone.
     fn project_containers(&self, project_name: &str) -> Result<Vec<String>, RunnerError>;
 
+    /// `stop`, which keeps the containers: no call when `ids` is empty.
+    fn stop_containers(&self, ids: &[String]) -> Result<(), RunnerError>;
+
     /// `rm -f`: no call when `ids` is empty.
     fn remove_containers(&self, ids: &[String]) -> Result<(), RunnerError>;
 
@@ -457,6 +460,10 @@ impl ComposeRunner for DockerRunner {
             .args(["ps", "-aq"])
             .args(["--filter".to_owned(), project_filter(project_name)]);
         self.list_names(command, "ps")
+    }
+
+    fn stop_containers(&self, ids: &[String]) -> Result<(), RunnerError> {
+        self.remove_all(&["stop"], ids, "stop")
     }
 
     fn remove_containers(&self, ids: &[String]) -> Result<(), RunnerError> {
@@ -750,6 +757,10 @@ pub mod testing {
         fn project_containers(&self, project_name: &str) -> Result<Vec<String>, RunnerError> {
             self.record_project("docker ps", project_name, None)?;
             Ok(self.project_containers.clone())
+        }
+
+        fn stop_containers(&self, ids: &[String]) -> Result<(), RunnerError> {
+            self.record_removal("docker stop", ids)
         }
 
         fn remove_containers(&self, ids: &[String]) -> Result<(), RunnerError> {

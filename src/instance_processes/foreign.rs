@@ -21,7 +21,9 @@ const SUBREAPER_COMM: &str = "systemd";
 pub fn foreign_processes(context: &ScanContext, requester: Requester) -> Vec<ProcessSummary> {
     let found = scan(context);
     let candidates: Vec<ProcessSummary> = match requester {
-        Requester::Session { .. } => found.targets.into_iter().chain(found.others).collect(),
+        Requester::Session { .. } | Requester::Retry => {
+            found.targets.into_iter().chain(found.others).collect()
+        }
         Requester::Terminal => found.others,
     };
     let own = own_pids(context, requester);

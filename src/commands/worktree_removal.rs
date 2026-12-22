@@ -44,15 +44,15 @@ use crate::deadline::Deadline;
 use crate::ensure_cache::remove_checkout_entries;
 use crate::error::ToolError;
 use crate::git_worktree::{
-    WorktreeGitError, base_config_key, branch_exists, current_branch, delete_branch, is_ancestor,
-    is_branch_merged, list_worktrees, read_config, remove_worktree, uncommitted_change_count,
-    unreachable_commit_count,
+    WorktreeGitError, base_config_key, branch_exists, current_branch, delete_branch, head_commit,
+    is_ancestor, is_branch_merged, list_worktrees, read_config, remove_worktree,
+    uncommitted_change_count, unreachable_commit_count,
 };
 use crate::instance_processes::{
     CLAUDE_COMM, InstanceScope, ProcessControl, ProcessMarker, ProcessSummary, Requester,
     SystemProcesses, join_summaries,
 };
-use crate::kept_worktrees::KeptCode;
+use crate::kept_worktrees::{self, KeptCode};
 use crate::registry::record::{InstanceRecord, RegistryChange};
 use crate::session_leases::{self, SessionLease, join_descriptions};
 use crate::shell_quote::shell_quote;
@@ -143,6 +143,10 @@ pub enum RemovalFailure {
     /// while `ds worktree rm` waited, so nothing was removed.
     #[error("the worktree {} changed since the preview; nothing was removed, run the command again", .0.display())]
     ChangedSincePreview(PathBuf),
+    /// Somebody took the worktree back into use while it was being removed
+    /// again: nothing was deleted or forgotten.
+    #[error("{} was taken back into use; nothing was removed", .0.display())]
+    RetryCancelled(PathBuf),
     /// Another creation or removal of the worktree holds its lock.
     #[error("another creation or removal of {} is running; nothing was removed, try again", .0.display())]
     Busy(PathBuf),
@@ -172,6 +176,7 @@ impl RemovalFailure {
             | Self::UnsavedWorkInSession { .. }
             | Self::ChangedSincePreview(_)
             | Self::Busy(_)
+            | Self::RetryCancelled(_)
             | Self::AppNotStopped { .. }
             | Self::Git(WorktreeGitError::Rejected { .. }) => exit_code::ERROR,
             Self::Git(WorktreeGitError::Tool(_)) | Self::Checkout(_) => exit_code::TOOL_FAILURE,
@@ -194,7 +199,9 @@ impl RemovalFailure {
                 "it holds unsaved work".to_owned()
             }
             Self::Checkout(_) => "it could not be examined".to_owned(),
-            Self::ChangedSincePreview(_) => "it changed while it was being removed".to_owned(),
+            Self::ChangedSincePreview(_) | Self::RetryCancelled(_) => {
+                "it changed while it was being removed".to_owned()
+            }
             Self::Busy(_) => BUSY_REASON.to_owned(),
             Self::AppNotStopped { .. } => "its app could not be stopped".to_owned(),
         }
@@ -212,10 +219,21 @@ impl RemovalFailure {
             Self::Git(_) => KeptCode::GitFailed,
             Self::UnsavedWork { .. } | Self::UnsavedWorkInSession { .. } => KeptCode::UnsavedWork,
             Self::Checkout(_) => KeptCode::Unexamined,
-            Self::ChangedSincePreview(_) => KeptCode::Changed,
+            Self::ChangedSincePreview(_) | Self::RetryCancelled(_) => KeptCode::Changed,
             Self::Busy(_) => KeptCode::Busy,
             Self::AppNotStopped { .. } => KeptCode::AppNotStopped,
         }
+    }
+
+    /// Whether a retry that ends this way would end the same way next time, so
+    /// that the removal is not tried again.
+    pub const fn ends_retries(&self) -> bool {
+        matches!(
+            self,
+            Self::NotLinkedWorktree(_)
+                | Self::Git(WorktreeGitError::Rejected { .. })
+                | Self::AppNotStopped { .. }
+        )
     }
 
     fn names_a_session(&self) -> bool {
@@ -252,7 +270,9 @@ fn describe_use_refusal(
 ) -> String {
     match requester {
         Requester::Session { .. } => describe_use_in_session(path, processes, sessions),
-        Requester::Terminal => describe_use_needing(path, processes, sessions, "--force"),
+        Requester::Terminal | Requester::Retry => {
+            describe_use_needing(path, processes, sessions, "--force")
+        }
     }
 }
 
@@ -516,6 +536,39 @@ pub fn remove_linked_worktree(
     claude_pid: Option<i32>,
     state_directory: &Path,
 ) -> Result<(), RemovalFailure> {
+    let waiting = Waiting {
+        deadline: Some(Deadline::starting_now(HOOK_REMOVAL_BUDGET)),
+        session_exit_grace: SESSION_EXIT_GRACE,
+    };
+    let requester = Requester::Session { claude_pid };
+    remove_unconfirmed(path, requester, state_directory, waiting)
+}
+
+/// Removes the worktree at `path` (canonical) again after a refusal, with every
+/// check of the first time. The caller holds the lock of the worktree.
+pub fn remove_again(path: PathBuf, state_directory: &Path) -> Result<(), RemovalFailure> {
+    let waiting = Waiting {
+        deadline: None,
+        session_exit_grace: Duration::ZERO,
+    };
+    remove_unconfirmed(path, Requester::Retry, state_directory, waiting)
+}
+
+/// How long a removal may take and how long it waits for a session.
+#[derive(Clone, Copy)]
+struct Waiting {
+    deadline: Option<Deadline>,
+    session_exit_grace: Duration,
+}
+
+/// A removal nobody confirms on a screen: it never forces and refuses unsaved
+/// work.
+fn remove_unconfirmed(
+    path: PathBuf,
+    requester: Requester,
+    state_directory: &Path,
+    waiting: Waiting,
+) -> Result<(), RemovalFailure> {
     let prepared = prepare_removal(path)?;
     let runner = DockerRunner::from_environment();
     let units = SystemdUserManager::new();
@@ -525,11 +578,11 @@ pub fn remove_linked_worktree(
         cgroup_root: Path::new(SYSTEM_CGROUP_ROOT),
         processes: &SystemProcesses,
         state_directory,
-        requester: Requester::Session { claude_pid },
+        requester,
         is_forced: false,
         shown_work: Some(NO_WORK_SHOWN),
-        deadline: Some(Deadline::starting_now(HOOK_REMOVAL_BUDGET)),
-        session_exit_grace: SESSION_EXIT_GRACE,
+        deadline: waiting.deadline,
+        session_exit_grace: waiting.session_exit_grace,
     };
     remove_prepared(&prepared, &context)
 }
@@ -566,11 +619,13 @@ pub fn remove_prepared(
     let removal = &prepared.removal;
     ensure_listed_and_unlocked(removal)?;
     ensure_not_in_use_once_sessions_exited(prepared, context)?;
-    ensure_session_closes_no_unsaved_work(removal, context)?;
+    ensure_no_unconfirmed_loss(removal, context)?;
+    ensure_retry_still_wanted(prepared, context)?;
     stop_app_of_instance(prepared, context)?;
     stop_processes(prepared, context.processes);
     ensure_not_in_use(prepared, context)?;
     ensure_no_new_work(removal, context)?;
+    ensure_retry_still_wanted(prepared, context)?;
     remove_git_worktree(removal, context.deadline)?;
     if let Some(instance) = &prepared.instance {
         forget_instance(&instance.machine, &instance.record, context);
@@ -579,13 +634,35 @@ pub fn remove_prepared(
     Ok(())
 }
 
-/// A session closing the worktree never deletes unsaved work: it is counted
-/// before anything is stopped, and a non-empty count refuses the removal.
-fn ensure_session_closes_no_unsaved_work(
+/// A retry goes on only while the note that asks for it is still there for the
+/// commit the worktree is on: a session, a start or a commit since then takes
+/// the request back. Use is checked again with it, last.
+fn ensure_retry_still_wanted(
+    prepared: &PreparedRemoval,
+    context: &RemovalContext,
+) -> Result<(), RemovalFailure> {
+    if context.requester != Requester::Retry {
+        return Ok(());
+    }
+    let path = &prepared.removal.path;
+    let commit = head_commit(path)?;
+    let is_wanted = WorktreeKey::of(path)
+        .and_then(|key| kept_worktrees::read(context.state_directory, &key))
+        .is_some_and(|kept| kept.is_awaiting_retry() && kept.commit == Some(commit));
+    if !is_wanted {
+        return Err(RemovalFailure::RetryCancelled(path.clone()));
+    }
+    ensure_not_in_use(prepared, context)
+}
+
+/// A session closing the worktree and a retry never delete unsaved work: it is
+/// counted before anything is stopped, and a non-empty count refuses the
+/// removal. A terminal shows the work and asks first.
+fn ensure_no_unconfirmed_loss(
     removal: &Removal,
     context: &RemovalContext,
 ) -> Result<(), RemovalFailure> {
-    if context.is_forced || !matches!(context.requester, Requester::Session { .. }) {
+    if context.is_forced || context.requester == Requester::Terminal {
         return Ok(());
     }
     let work = count_unsaved_work_within(removal, context.deadline)?;
@@ -603,7 +680,7 @@ fn unsaved_work_failure(
     let path = removal.path.clone();
     match requester {
         Requester::Session { .. } => RemovalFailure::UnsavedWorkInSession { path, work },
-        Requester::Terminal => RemovalFailure::UnsavedWork { path, work },
+        Requester::Terminal | Requester::Retry => RemovalFailure::UnsavedWork { path, work },
     }
 }
 

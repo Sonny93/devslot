@@ -17,6 +17,7 @@ use crate::cli::args::LsArguments;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
+use crate::commands::cleanup;
 use crate::commands::gone_forget::forget_empty_gone_instances;
 use crate::commands::gone_instance::is_gone;
 use crate::commands::info::info_port;
@@ -236,14 +237,15 @@ pub fn run_ls(arguments: &LsArguments) -> Result<u8, ToolError> {
     let listing = runner.list_containers().ok();
     let units = SystemdUserManager::new();
     let registry = registry_after_forgetting(&machine, &runner, &units, listing.as_ref())?;
-    let (running, containers) = listing
-        .map(|listing| (listing.running_services, listing.containers))
-        .unzip();
     let global = GlobalConfig::load(&machine.paths.config_file).ok();
     let kept = kept_worktrees::list(machine.paths.state_directory());
+    cleanup::launch_if_due(&machine, &registry, &kept, listing.as_ref(), &units);
     let worktrees_root = global
         .as_ref()
         .and_then(|global| global.worktrees_root(home_from_environment().as_deref()));
+    let (running, containers) = listing
+        .map(|listing| (listing.running_services, listing.containers))
+        .unzip();
     let probe = SystemProbe {
         worktrees_root,
         state_directory: machine.paths.state_directory().to_path_buf(),

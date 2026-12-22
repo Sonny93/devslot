@@ -9,8 +9,8 @@
 //! stays, which is also what happens when another session or program still
 //! runs in the worktree. The closing session is recognised through the
 //! `CLAUDE_PID` variable Claude Code sets for its hooks. A kept worktree is
-//! noted with the commit it is on, so that `ds cleanup` can try the removal
-//! again once what refused it is gone.
+//! noted with the commit it is on, so that the automatic cleanup can try the
+//! removal again once what refused it is gone.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

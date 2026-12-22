@@ -1,6 +1,7 @@
 //! The commands of `ds`.
 
 pub mod app_launch;
+pub mod cleanup;
 pub mod describe;
 pub mod docker_step;
 pub mod doctor;
@@ -28,6 +29,7 @@ pub mod reset;
 pub mod restart;
 pub mod rm;
 pub mod run;
+mod service_environment;
 pub mod shared;
 pub mod shared_step;
 pub mod ui;

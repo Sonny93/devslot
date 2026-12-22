@@ -9,8 +9,7 @@ use crate::global_config::GlobalConfig;
 use crate::paths::{DevslotPaths, PathVariables};
 use crate::ui_setting::DEFAULT_UI_PORT;
 
-const DEFAULT_UNIT: &str = "devslot-ui.service";
-const UNIT_PREFIX: &str = "devslot-ui-";
+const UI_UNIT: &str = "devslot-ui";
 const UNIT_SUFFIX: &str = ".service";
 const HASH_CHARACTERS: usize = 8;
 const HOME_VARIABLE: &str = "HOME";
@@ -21,12 +20,18 @@ const HOME_VARIABLE: &str = "HOME";
 /// sandbox) never shares a unit with the real server. The port comes from the
 /// configuration, so a sandbox sets its own `[ui] port`.
 pub fn unit_name(state_directory: &Path) -> String {
+    scoped_unit_name(UI_UNIT, state_directory)
+}
+
+/// `<base>.service` for the default state folder, else the unit of `base` for
+/// this folder only.
+pub fn scoped_unit_name(base: &str, state_directory: &Path) -> String {
     if is_default_state_directory(state_directory) {
-        return DEFAULT_UNIT.to_owned();
+        return format!("{base}{UNIT_SUFFIX}");
     }
     let digest = Sha256::digest(state_directory.as_os_str().as_encoded_bytes());
     let hash: String = hex(&digest).chars().take(HASH_CHARACTERS).collect();
-    format!("{UNIT_PREFIX}{hash}{UNIT_SUFFIX}")
+    format!("{base}-{hash}{UNIT_SUFFIX}")
 }
 
 /// Whether `state_directory` is where devslot keeps its state when

@@ -2,17 +2,13 @@
 //! address, or say that it already runs.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::app_unit::{
-    PathSources, ServiceSpec, StartOutcome, SystemdUserManager, UnitManager,
-    mise_data_directory_from_environment,
-};
+use crate::app_unit::{ServiceSpec, StartOutcome, SystemdUserManager, UnitManager};
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
+use crate::commands::service_environment::service_environment;
 use crate::error::ToolError;
-use crate::global_config::GlobalConfig;
 use crate::instance_processes::is_listening;
 use crate::ui_server::record::{ServerRecord, read_record};
 use crate::ui_unit;
@@ -22,16 +18,6 @@ use super::status::{actions_text, is_running, running_details};
 
 const WAIT_FOR_PORT: Duration = Duration::from_secs(3);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const FORWARDED_VARIABLES: [&str; 8] = [
-    "XDG_CONFIG_HOME",
-    "XDG_STATE_HOME",
-    "DEVSLOT_DOCKER",
-    "DOCKER_HOST",
-    "DOCKER_CONTEXT",
-    "DEVSLOT_SYSTEMD_RUN",
-    "DEVSLOT_SYSTEMCTL",
-    "DEVSLOT_JOURNALCTL",
-];
 const UNIT_DESCRIPTION: &str = "devslot web interface";
 const RESTART_COMMAND: &str = "ds ui stop && ds ui start";
 const NO_SERVICE_MANAGER_MESSAGE: &str = "ds: error: the systemd user manager cannot be reached from this process, so the web interface cannot be started";
@@ -101,7 +87,7 @@ fn start_unit(context: &UiContext, manager: &SystemdUserManager) -> Result<u8, T
         unit: context.unit.clone(),
         description: UNIT_DESCRIPTION.to_owned(),
         command: server_command()?,
-        environment: unit_environment(manager, &context.paths.config_file),
+        environment: service_environment(manager, &context.paths.config_file),
     };
     match manager.start_service(&spec) {
         Ok(StartOutcome::Started) => wait_for_server(context),
@@ -120,29 +106,6 @@ fn server_command() -> Result<Vec<String>, ToolError> {
         "internal".to_owned(),
         "ui-serve".to_owned(),
     ])
-}
-
-fn unit_environment(manager: &dyn UnitManager, config_file: &Path) -> Vec<(String, String)> {
-    let mut environment: Vec<(String, String)> = FORWARDED_VARIABLES
-        .iter()
-        .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
-        .collect();
-    environment.push(("PATH".to_owned(), server_path(manager, config_file)));
-    environment
-}
-
-fn server_path(manager: &dyn UnitManager, config_file: &Path) -> String {
-    let global = GlobalConfig::load(config_file).unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let mise_data_directory = mise_data_directory_from_environment();
-    let manager_path = manager.manager_path();
-    PathSources {
-        configured: global.app.path.as_deref(),
-        home: home.as_deref(),
-        mise_data_directory: mise_data_directory.as_deref(),
-        manager_path: manager_path.as_deref(),
-    }
-    .resolve(Path::is_dir)
 }
 
 fn wait_for_server(context: &UiContext) -> Result<u8, ToolError> {

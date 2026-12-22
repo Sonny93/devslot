@@ -9,6 +9,7 @@ use crate::app_unit::{belongs_to_unit, unit_name};
 use crate::checkout::Checkout;
 use crate::cli::args::InternalAction;
 use crate::cli::exit_code;
+use crate::commands::cleanup::run_cleanup;
 use crate::commands::launch::exec_shell_script;
 use crate::commands::machine::{Machine, load_instance_context};
 use crate::commands::ui::serve::run_ui_serve;
@@ -24,6 +25,10 @@ pub fn run_internal(action: &InternalAction) -> Result<u8, ToolError> {
     match action {
         InternalAction::LaunchApp { instance } => launch_app(instance),
         InternalAction::UiServe => run_ui_serve(),
+        InternalAction::Cleanup => {
+            run_cleanup()?;
+            Ok(exit_code::SUCCESS)
+        }
         InternalAction::UiAction {
             action,
             instance,
