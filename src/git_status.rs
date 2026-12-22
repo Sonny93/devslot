@@ -194,8 +194,9 @@ fn ensure_files_are_in(submodule: &Path, timeout: Timeout) -> Result<(), Checkou
     if !output.status.success() {
         return Err(git_failure("rev-parse", &output));
     }
-    let top_level = Path::new(OsStr::from_bytes(output.stdout.trim_ascii_end()));
-    if top_level.canonicalize().ok() == submodule.canonicalize().ok() {
+    let printed = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let top_level = Path::new(OsStr::from_bytes(printed)).canonicalize();
+    if matches!((top_level, submodule.canonicalize()), (Ok(top), Ok(own)) if top == own) {
         return Ok(());
     }
     Err(CheckoutError::GitFailed {
@@ -348,7 +349,7 @@ mod tests {
         repository_with_filter(&below, "x", &marker);
         git(&repository, &["init", "-q"]);
         git(&repository, &["add", "below"]);
-        let elsewhere = root.path().join("elsewhere");
+        let elsewhere = repository.join("below ");
         std::fs::create_dir(&elsewhere).unwrap();
         git(
             &below,
