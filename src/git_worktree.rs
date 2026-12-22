@@ -25,6 +25,7 @@ const BRANCH_LINE_PREFIX: &str = "branch refs/heads/";
 const WORKTREE_LINE_PREFIX: &str = "worktree ";
 const LOCKED_MARKER: &str = "locked";
 const UNTRACKED_PREFIX: &[u8] = b"?? ";
+const CONFIG_UNSET_MISSING_EXIT_CODE: i32 = 5;
 const CONFIG_KEY_MISSING_EXIT_CODE: i32 = 1;
 const BASE_CONFIG_NAME: &str = "devslotBase";
 const FILE_ENTRY_MODES: [&[u8]; 3] = [b"100644", b"100755", b"120000"];
@@ -479,13 +480,35 @@ pub fn record_branch_base(
     (branch, base): (&str, &str),
     deadline: Option<Deadline>,
 ) -> Result<(), CheckoutError> {
-    let key = base_config_key(branch);
+    write_config(main_root, (&base_config_key(branch), base), deadline)
+}
+
+/// Sets `key` in the git config of the repository. The git call stops at
+/// `deadline` when there is one.
+pub fn write_config(
+    main_root: &Path,
+    (key, value): (&str, &str),
+    deadline: Option<Deadline>,
+) -> Result<(), CheckoutError> {
     let output = run_git_within(
         main_root,
-        ["config", "--end-of-options", key.as_str(), base],
+        ["config", "--end-of-options", key, value],
         quick_timeout(deadline)?,
     )?;
     if output.status.success() {
+        return Ok(());
+    }
+    Err(git_failure("config", &output))
+}
+
+/// Removes `key` from the git config of the repository; a missing key is fine.
+pub fn unset_config(main_root: &Path, key: &str) -> Result<(), CheckoutError> {
+    let output = run_git_within(
+        main_root,
+        ["config", "--unset", "--end-of-options", key],
+        QUICK_TIMEOUT,
+    )?;
+    if output.status.success() || output.status.code() == Some(CONFIG_UNSET_MISSING_EXIT_CODE) {
         return Ok(());
     }
     Err(git_failure("config", &output))

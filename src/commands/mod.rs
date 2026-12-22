@@ -14,6 +14,7 @@ pub mod info;
 pub mod init;
 pub mod internal;
 pub mod isolation_gate;
+pub mod land_memory;
 pub mod land_overwrite;
 pub mod land_publication;
 pub mod launch;

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use super::land_memory::{PendingLanding, recall, remember};
 use super::land_overwrite::{list_paths, untracked_blockers};
 use super::land_publication::{Publication, PublishRequest, PushPlan, publish};
 use super::machine::{Machine, locate_checkout};
@@ -226,8 +227,12 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     }
     let is_in_main = checkout.as_ref().is_some_and(|checkout| checkout.is_main);
     let plan = prepare_push_plan(&worktree, &target, is_in_main)?;
-    let previous_base = commit_id(&worktree.root, &target_reference)?;
-    let landing = fast_forward(&worktree, checkout.as_ref(), &target)?;
+    let remembered = recall(&worktree.main_root, (&worktree.branch, &target))?;
+    let pending = pending_landing(&worktree, &target_reference, remembered.as_ref())?;
+    remember_or_warn(&worktree, Some(&pending));
+    let landing = fast_forward(&worktree, checkout.as_ref(), (&target, &pending.commit))
+        .inspect_err(|_| remember_or_warn(&worktree, remembered.as_ref()))?;
+    let previous_base = pending.base;
     let request = PublishRequest {
         worktree_root: &worktree.root,
         main_root: &worktree.main_root,
@@ -236,6 +241,9 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         previous_base: &previous_base,
     };
     let publication = publish(&plan, &request);
+    if publication.is_remote_branch_settled() {
+        remember_or_warn(&worktree, None);
+    }
     Ok(LandReport {
         landing,
         publication,
@@ -243,6 +251,33 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         target,
         previous_base,
     })
+}
+
+/// The landing about to happen. After a failed publication the base already
+/// holds the branch: the commit it was at before the first attempt is kept.
+fn pending_landing(
+    worktree: &LinkedWorktree,
+    target_reference: &str,
+    remembered: Option<&PendingLanding>,
+) -> Result<PendingLanding, LandFailure> {
+    let base = match remembered {
+        Some(remembered) => remembered.base.clone(),
+        None => commit_id(&worktree.root, target_reference)?,
+    };
+    Ok(PendingLanding {
+        base,
+        commit: commit_id(&worktree.root, HEAD)?,
+    })
+}
+
+/// Losing this memory only leaves a branch on the remote: never a reason to
+/// stop a landing.
+fn remember_or_warn(worktree: &LinkedWorktree, landing: Option<&PendingLanding>) {
+    if let Err(error) = remember(&worktree.main_root, &worktree.branch, landing) {
+        eprintln!(
+            "ds: warning: could not update what is remembered of this landing: {error}; the branch may stay on the remote"
+        );
+    }
 }
 
 /// The push policy comes from the main checkout, read before the
@@ -307,7 +342,7 @@ fn commits_to_land(
 fn fast_forward(
     worktree: &LinkedWorktree,
     checkout: Option<&TargetCheckout>,
-    target: &str,
+    (target, landed_commit): (&str, &str),
 ) -> Result<Landing, LandFailure> {
     let target_reference = format!("refs/heads/{target}");
     let commit_count = commits_to_land(worktree, &target_reference)?;
@@ -317,12 +352,11 @@ fn fast_forward(
         });
     }
     let old_commit = short_commit(&worktree.main_root, &target_reference)?;
-    let landed_commit = commit_id(&worktree.root, HEAD)?;
     match checkout {
         Some(checkout) => fast_forward_onto(&checkout.root, &worktree.branch)?,
         None => fast_forward_branch(&worktree.main_root, (&worktree.branch, target))?,
     }
-    if !is_ancestor(&worktree.main_root, &landed_commit, &target_reference)? {
+    if !is_ancestor(&worktree.main_root, landed_commit, &target_reference)? {
         return Err(Refusal::TargetNotMoved(target.to_owned()).into());
     }
     let new_commit = short_commit(&worktree.main_root, &target_reference)?;

@@ -4,7 +4,7 @@
 
 mod support;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use support::Run;
 use support::sandbox::{Sandbox, commit_file, git_command, git_output, git_run, sandbox};
@@ -1064,4 +1064,164 @@ fn should_push_to_the_upstream_remote_when_several_remotes_exist_and_the_base_tr
         git_output(&worktree, &["rev-parse", "HEAD"])
     );
     assert_eq!(second.branch_commit(&branch), second_before);
+}
+
+/// The hook of a remote that refuses the base, then a landing that exits 3.
+fn land_refused_by_the_remote(sandbox: &Sandbox, remote: &Remote, worktree: &Path) {
+    remote.install_hook(
+        "pre-receive",
+        &format!(
+            "#!/bin/sh\nwhile read old new ref; do\n  [ \"$ref\" = refs/heads/{} ] && exit 1\ndone\nexit 0\n",
+            sandbox.main_branch()
+        ),
+    );
+    let run = sandbox.land_with_remote(worktree);
+    assert_eq!(run.status, 3, "{}", run.stderr);
+    std::fs::remove_file(remote.path().join("hooks/pre-receive")).unwrap();
+}
+
+/// A published branch whose first landing was refused by the remote.
+fn refused_landing() -> (Sandbox, Remote, PathBuf) {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    land_refused_by_the_remote(&sandbox, &remote, &worktree);
+    (sandbox, remote, worktree)
+}
+
+fn remembered_base(sandbox: &Sandbox) -> String {
+    let key = format!("branch.{FEATURE}.devslotLandBase");
+    git_output(&sandbox.main_path(), &["config", "--get", &key])
+}
+
+#[test]
+fn should_delete_the_remote_branch_when_the_land_is_run_again_after_exit_3() {
+    let (sandbox, remote, worktree) = refused_landing();
+    assert_ne!(remembered_base(&sandbox), "");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=deleted"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+    assert_eq!(remembered_base(&sandbox), "");
+}
+
+#[test]
+fn should_delete_the_remote_branch_when_the_base_was_pushed_by_hand_after_exit_3() {
+    let (sandbox, remote, worktree) = refused_landing();
+    git_run(
+        &sandbox.main_path(),
+        &["push", "-q", "origin", &sandbox.main_branch()],
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        land_line(&run).ends_with("remote-branch=deleted"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_delete_the_remote_branch_when_commits_were_added_after_exit_3() {
+    let (sandbox, remote, worktree) = refused_landing();
+    commit_file(&worktree, "two.txt", "2\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        land_line(&run).ends_with("remote-branch=deleted"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_someone_added_a_commit_to_it_after_exit_3() {
+    let (sandbox, remote, worktree) = refused_landing();
+    let landed = git_output(&worktree, &["rev-parse", "HEAD"]);
+    commit_file(&worktree, "theirs.txt", "theirs\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    let theirs = remote.branch_commit(FEATURE);
+    git_run(&worktree, &["reset", "-q", "--hard", &landed]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-merged)"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), theirs);
+}
+
+#[test]
+fn should_keep_the_remote_branch_when_another_branch_took_it_as_base_after_exit_3() {
+    let (sandbox, remote, worktree) = refused_landing();
+    git_run(
+        &sandbox.main_path(),
+        &["config", "branch.other.devslotBase", FEATURE],
+    );
+    git_run(&sandbox.main_path(), &["branch", "other"]);
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert!(
+        land_line(&run).ends_with("remote-branch=kept(in-use)"),
+        "{}",
+        run.stdout
+    );
+    assert_ne!(remote.branch_commit(FEATURE), "");
+}
+
+#[test]
+fn should_keep_a_remote_branch_merely_behind_the_base_when_the_land_is_run_again() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    push_branch_to(&sandbox.main_path(), "origin", FEATURE);
+    let behind = remote.branch_commit(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    remote.install_hook("pre-receive", "#!/bin/sh\nexit 1\n");
+    assert_eq!(sandbox.land_with_remote(&worktree).status, 3);
+    std::fs::remove_file(remote.path().join("hooks/pre-receive")).unwrap();
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(
+        land_line(&run),
+        "land: base=pushed branch=not-needed remote-branch=kept(not-merged)"
+    );
+    assert_eq!(remote.branch_commit(FEATURE), behind);
+}
+
+#[test]
+fn should_ignore_the_remembered_landing_when_its_commit_left_the_branch() {
+    let (sandbox, remote, worktree) = refused_landing();
+    git_run(&sandbox.main_path(), &["reset", "-q", "--hard", "HEAD~1"]);
+    commit_file(&sandbox.main_path(), "moved.txt", "moved\n");
+    let base = sandbox.main_branch();
+    git_run(&sandbox.main_path(), &["push", "-q", "origin", &base]);
+    git_run(&worktree, &["reset", "-q", "--hard", &base]);
+    git_run(&worktree, &["push", "-q", "-f", "origin", FEATURE]);
+    let behind = remote.branch_commit(FEATURE);
+    commit_file(&worktree, "two.txt", "2\n");
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert!(
+        land_line(&run).ends_with("remote-branch=kept(not-merged)"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(remote.branch_commit(FEATURE), behind);
 }

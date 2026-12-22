@@ -143,6 +143,18 @@ impl KeptReason {
         }
     }
 
+    /// Whether running the landing again could not delete the branch either.
+    const fn is_definitive(self) -> bool {
+        matches!(
+            self,
+            Self::NotMerged
+                | Self::InUse
+                | Self::NotNamedLikeWorktree
+                | Self::Disabled
+                | Self::NoRemote
+        )
+    }
+
     const fn explanation(self) -> &'static str {
         match self {
             Self::NotMerged => "it has commits the pushed base does not contain",
@@ -212,6 +224,15 @@ impl Publication {
             remote_branch: RemoteBranch::Kept(reason),
             remote: None,
             unpushed_commits: 0,
+        }
+    }
+
+    /// Whether nothing is left to do about the branch of the worktree on the
+    /// remote: it is gone, or it stays for good.
+    pub const fn is_remote_branch_settled(&self) -> bool {
+        match self.remote_branch {
+            RemoteBranch::Deleted | RemoteBranch::Absent => true,
+            RemoteBranch::Kept(reason) => reason.is_definitive(),
         }
     }
 
