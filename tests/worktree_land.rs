@@ -180,51 +180,6 @@ fn should_warn_and_land_when_only_untracked_files_are_left() {
 }
 
 #[test]
-fn should_refuse_when_the_main_checkout_is_on_another_branch() {
-    let sandbox = sandbox();
-    let worktree = sandbox.created("feature-x");
-    commit_file(&worktree, "one.txt", "1\n");
-    let base = sandbox.main_branch();
-    git_run(&sandbox.main_path(), &["checkout", "-q", "-b", "other"]);
-    sandbox.write_local_note();
-    let main_before = git_output(&sandbox.main_path(), &["rev-parse", &base]);
-    let worktree_before = git_output(&worktree, &["rev-parse", "HEAD"]);
-
-    let run = sandbox.land_in(&worktree, &[]);
-
-    assert_refused(&run, &format!("is on other, not on {base}"));
-    assert_eq!(
-        git_output(&sandbox.main_path(), &["rev-parse", &base]),
-        main_before
-    );
-    assert_eq!(
-        git_output(&worktree, &["rev-parse", "HEAD"]),
-        worktree_before
-    );
-    assert_eq!(read(&sandbox.main_path().join("notes.txt")), LOCAL_NOTE);
-}
-
-#[test]
-fn should_refuse_when_the_main_checkout_is_detached() {
-    let sandbox = sandbox();
-    let worktree = sandbox.created("feature-x");
-    commit_file(&worktree, "one.txt", "1\n");
-    let base = sandbox.main_branch();
-    let main_before = git_output(&sandbox.main_path(), &["rev-parse", "HEAD"]);
-    git_run(&sandbox.main_path(), &["checkout", "-q", "--detach"]);
-    sandbox.write_local_note();
-
-    let run = sandbox.land_in(&worktree, &[]);
-
-    assert_refused(&run, &format!("is on a detached HEAD, not on {base}"));
-    assert_eq!(
-        git_output(&sandbox.main_path(), &["rev-parse", &base]),
-        main_before
-    );
-    assert_eq!(read(&sandbox.main_path().join("notes.txt")), LOCAL_NOTE);
-}
-
-#[test]
 fn should_refuse_when_a_merge_is_in_progress_in_the_main_checkout() {
     let sandbox = sandbox();
     let worktree = sandbox.created("feature-x");

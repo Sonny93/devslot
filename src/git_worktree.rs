@@ -21,6 +21,7 @@ const ANCESTOR_EXIT_CODE: i32 = 0;
 const NOT_ANCESTOR_EXIT_CODE: i32 = 1;
 const MINIMUM_REMOVE_TIME: Duration = Duration::from_secs(10);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(60);
+const BRANCH_LINE_PREFIX: &str = "branch refs/heads/";
 const WORKTREE_LINE_PREFIX: &str = "worktree ";
 const LOCKED_MARKER: &str = "locked";
 const UNTRACKED_PREFIX: &[u8] = b"?? ";
@@ -267,6 +268,8 @@ pub fn remove_interrupted_worktree(
 pub struct ListedWorktree {
     /// The path git has recorded.
     pub path: PathBuf,
+    /// The local branch checked out there; `None` when detached or bare.
+    pub branch: Option<String>,
     /// Whether the worktree is locked.
     pub is_locked: bool,
     /// Why it is locked, when the lock has a reason. Git runs here with
@@ -317,8 +320,13 @@ fn parse_worktree_listing(listing: &str) -> Vec<ListedWorktree> {
             let lock_reason = lock_line
                 .and_then(|line| line.strip_prefix("locked "))
                 .map(str::to_owned);
+            let branch = entry
+                .lines()
+                .find_map(|line| line.strip_prefix(BRANCH_LINE_PREFIX))
+                .map(str::to_owned);
             Some(ListedWorktree {
                 path: PathBuf::from(path),
+                branch,
                 is_locked: lock_line.is_some(),
                 lock_reason,
             })
@@ -643,6 +651,69 @@ pub fn fast_forward_onto(checkout_root: &Path, branch: &str) -> Result<(), Workt
     )
 }
 
+/// Moves the branch `target`, checked out nowhere, forward to `branch` with
+/// `git fetch .`: git only fast-forwards it, and refuses a branch that is
+/// checked out or being rebased. No tag, pruning, `FETCH_HEAD` or maintenance.
+pub fn fast_forward_branch(
+    main_root: &Path,
+    (branch, target): (&str, &str),
+) -> Result<(), WorktreeGitError> {
+    let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
+    run_forwarded(
+        main_root,
+        WORKTREE_TIMEOUT,
+        [
+            OsStr::new("fetch"),
+            OsStr::new("--quiet"),
+            OsStr::new("--no-tags"),
+            OsStr::new("--no-prune"),
+            OsStr::new("--no-prune-tags"),
+            OsStr::new("--no-write-fetch-head"),
+            OsStr::new("--no-auto-maintenance"),
+            OsStr::new("--no-recurse-submodules"),
+            OsStr::new("."),
+            OsStr::new(refspec.as_str()),
+        ],
+        "fetch",
+    )
+}
+
+/// Whether `reference` points to another reference instead of a commit.
+pub fn is_symbolic_reference(main_root: &Path, reference: &str) -> Result<bool, CheckoutError> {
+    let output = run_git_within(
+        main_root,
+        ["symbolic-ref", "--quiet", reference],
+        QUICK_TIMEOUT,
+    )?;
+    Ok(output.status.success())
+}
+
+/// The text of the file `path` as committed at `reference`; `None` when the
+/// commit has no such file.
+pub fn read_committed_file(
+    main_root: &Path,
+    reference: &str,
+    path: &str,
+) -> Result<Option<String>, CheckoutError> {
+    let listed = run_git_within(
+        main_root,
+        ["ls-tree", "--name-only", reference, "--", path],
+        QUICK_TIMEOUT,
+    )?;
+    if !listed.status.success() {
+        return Err(git_failure("ls-tree", &listed));
+    }
+    if listed.stdout.is_empty() {
+        return Ok(None);
+    }
+    let object = format!("{reference}:{path}");
+    let output = run_git_within(main_root, ["cat-file", "blob", &object], QUICK_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(git_failure("cat-file", &output));
+    }
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
 fn timeout_as_budget(error: CheckoutError, deadline: Option<Deadline>) -> CheckoutError {
     match error {
         CheckoutError::GitTimedOut { .. } if has_run_out(deadline) => {
@@ -708,6 +779,15 @@ mod tests {
     }
 
     #[test]
+    fn should_read_the_branch_of_every_worktree_that_has_one() {
+        let listed = parse_worktree_listing(LISTING);
+
+        let branches: Vec<Option<&str>> =
+            listed.iter().map(|entry| entry.branch.as_deref()).collect();
+        assert_eq!(branches, [Some("main"), Some("a"), None, Some("c")]);
+    }
+
+    #[test]
     fn should_read_the_reason_of_a_lock_when_there_is_one() {
         let listed = parse_worktree_listing(LISTING);
 
@@ -732,6 +812,7 @@ mod tests {
         let canonical = folder.path().canonicalize().unwrap();
         let entry = ListedWorktree {
             path: folder.path().join("."),
+            branch: None,
             is_locked: false,
             lock_reason: None,
         };

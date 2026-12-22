@@ -1,5 +1,5 @@
 //! The per-worktree lock that serializes the creation and the removal of one
-//! worktree. Claude Code can run the plugin's hook and the same hook declared
+//! worktree, and the per-branch lock that serializes the landings. Claude Code can run the plugin's hook and the same hook declared
 //! in `settings.json` side by side, and `ds worktree rm` can run next to a
 //! hook: the lock makes the second one wait for, or give way to, the first.
 
@@ -45,6 +45,8 @@ pub enum LockPurpose {
     Create,
     /// The holder removes the worktree.
     Remove,
+    /// The holder lands onto a branch.
+    Land,
 }
 
 impl LockPurpose {
@@ -52,6 +54,7 @@ impl LockPurpose {
         match self {
             Self::Create => "create",
             Self::Remove => "remove",
+            Self::Land => "land",
         }
     }
 
@@ -59,6 +62,7 @@ impl LockPurpose {
         match text.trim() {
             "create" => Some(Self::Create),
             "remove" => Some(Self::Remove),
+            "land" => Some(Self::Land),
             _ => None,
         }
     }
@@ -88,6 +92,17 @@ impl WorktreeKey {
         Self::of(path).unwrap_or_else(|| Self {
             path: path.to_path_buf(),
         })
+    }
+
+    /// The key of the landings onto `branch` in the repository of
+    /// `main_root`: no file is at this path, it only names the lock.
+    pub fn of_land_target(main_root: &Path, branch: &str) -> Self {
+        let root = main_root
+            .canonicalize()
+            .unwrap_or_else(|_| main_root.to_path_buf());
+        Self {
+            path: root.join(".git").join("devslot-land").join(branch),
+        }
     }
 
     /// The worktree path with its parent folder resolved.
@@ -220,6 +235,26 @@ mod tests {
 
     fn key_in(directory: &Path, name: &str) -> WorktreeKey {
         WorktreeKey::of(&directory.join(name)).unwrap()
+    }
+
+    #[test]
+    fn should_make_a_second_landing_wait_only_when_it_has_the_same_target() {
+        let state = tempfile::tempdir().unwrap();
+        let repository = tempfile::tempdir().unwrap();
+        let key = |branch| WorktreeKey::of_land_target(repository.path(), branch);
+        let take = |branch| {
+            WorktreeLock::acquire_within(
+                state.path(),
+                &key(branch),
+                Duration::ZERO,
+                LockPurpose::Land,
+            )
+            .unwrap()
+        };
+        let _held = take("lot/x").unwrap();
+
+        assert!(take("lot/x").is_none());
+        assert!(take("lot/y").is_some());
     }
 
     #[test]

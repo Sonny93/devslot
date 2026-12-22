@@ -883,6 +883,7 @@ mod tests {
     fn listed(is_locked: bool) -> ListedWorktree {
         ListedWorktree {
             path: PathBuf::from("/wt/feature"),
+            branch: None,
             is_locked,
             lock_reason: is_locked.then(|| INITIALIZING_LOCK_REASON.to_owned()),
         }

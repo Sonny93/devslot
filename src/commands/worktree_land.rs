@@ -1,18 +1,20 @@
-//! `ds worktree land [--onto <branch>]`: fast-forwards the branch checked out
-//! in the main checkout onto the branch of the current linked worktree, then
-//! pushes it (unless `[land] push = false`). It only ever fast-forwards: when
-//! the base moved, the worktree is rebased by hand first. It never forces,
-//! stashes or resets. It prints a `land:` line that says what was pushed and
-//! deleted on the remote.
+//! `ds worktree land [--onto <branch>]`: fast-forwards a local branch, checked
+//! out or not, onto the branch of the current linked worktree, then pushes it
+//! (unless `[land] push = false`). It only ever fast-forwards: when the base
+//! moved, the worktree is rebased by hand first. It never forces, stashes or
+//! resets. One landing at a time per target branch. It prints a `land:` line
+//! that says what was pushed and deleted on the remote.
 
-use std::collections::HashMap;
+use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use thiserror::Error;
 
+use super::land_overwrite::{list_paths, untracked_blockers};
 use super::land_publication::{Publication, PublishRequest, PushPlan, publish};
-use super::machine::locate_checkout;
+use super::machine::{Machine, locate_checkout};
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeLandArguments;
 use crate::cli::exit_code;
@@ -20,14 +22,15 @@ use crate::cli::output::write_stdout;
 use crate::error::ToolError;
 use crate::git_remote::commit_id;
 use crate::git_worktree::{
-    WorktreeGitError, added_paths, base_config_key, commits_between, current_branch,
-    fast_forward_onto, is_ancestor, is_tracked_file_in_index, operation_in_progress, read_config,
-    short_commit, worktree_status,
+    WorktreeGitError, base_config_key, branch_exists, commits_between, current_branch,
+    fast_forward_branch, fast_forward_onto, is_ancestor, is_symbolic_reference, list_worktrees,
+    operation_in_progress, read_committed_file, read_config, short_commit, worktree_status,
 };
-use crate::project_config::ProjectConfig;
+use crate::project_config::{CONFIG_FILE, ProjectConfig};
+use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
 
 const HEAD: &str = "HEAD";
-const MAX_LISTED_PATHS: usize = 10;
+const OTHER_LANDING_WAIT: Duration = Duration::from_secs(60);
 
 /// Why nothing was landed. Each one is a refusal, exit code 1.
 #[derive(Debug, Error)]
@@ -49,21 +52,29 @@ enum Refusal {
         "the worktree has {count} uncommitted change(s) to tracked files; commit them first, nothing was landed"
     )]
     UncommittedChanges { count: usize },
+    #[error("{0} is not a local branch; nothing was landed")]
+    UnknownTarget(String),
+    #[error("{0} is the branch of this worktree; pass the branch to land on")]
+    OwnBranch(String),
+    #[error("{0} is an alias of another branch; land on that branch, nothing was landed")]
+    AliasTarget(String),
+    #[error("another land onto {0} is in progress; run ds worktree land again")]
+    OtherLanding(String),
     #[error(
-        "the main checkout {} is on {actual}, not on {target}; nothing was landed",
+        "{target} is checked out in {}, which is missing; restore it or run `git worktree prune`, nothing was landed",
         .path.display()
     )]
-    MainOnOtherBranch {
-        path: PathBuf,
-        actual: String,
-        target: String,
+    MissingCheckout { path: PathBuf, target: String },
+    #[error(
+        "{checkout} has {count} uncommitted change(s) to tracked files; commit them there first, nothing was landed"
+    )]
+    ModifiedCheckout {
+        checkout: TargetCheckout,
+        count: usize,
     },
-    #[error(
-        "{operation} is in progress in the main checkout {}; finish or abort it, nothing was landed",
-        .path.display()
-    )]
-    MainBusy {
-        path: PathBuf,
+    #[error("{operation} is in progress in {checkout}; finish or abort it, nothing was landed")]
+    BusyCheckout {
+        checkout: TargetCheckout,
         operation: &'static str,
     },
     #[error(
@@ -71,12 +82,38 @@ enum Refusal {
     )]
     BaseMoved { target: String },
     #[error(
-        "the landing would overwrite {paths} in the main checkout {}, which git does not track there; move them aside or remove them from the branch, nothing was landed",
-        .path.display()
+        "the landing would overwrite {paths} in {checkout}, which git does not track there; move them aside or remove them from the branch, nothing was landed"
     )]
-    WouldOverwrite { path: PathBuf, paths: String },
-    #[error("git refused the fast-forward; nothing was landed")]
+    WouldOverwrite {
+        checkout: TargetCheckout,
+        paths: String,
+    },
+    #[error(
+        "git refused the fast-forward (the base may be checked out or being rebased); nothing was landed"
+    )]
     GitRefused,
+    #[error(
+        "{0} did not receive the commit (another branch was checked out meanwhile?); check your branches, nothing was pushed"
+    )]
+    TargetNotMoved(String),
+}
+
+/// A checkout that has the target branch: the landing happens in its files.
+#[derive(Debug, Clone)]
+struct TargetCheckout {
+    root: PathBuf,
+    is_main: bool,
+}
+
+impl fmt::Display for TargetCheckout {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = if self.is_main {
+            "the main checkout"
+        } else {
+            "the worktree"
+        };
+        write!(formatter, "{kind} {}", self.root.display())
+    }
 }
 
 enum LandFailure {
@@ -173,16 +210,24 @@ fn print_report(report: &LandReport) -> Result<u8, ToolError> {
 fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     let worktree = locate_linked_worktree()?;
     let target = resolve_target(&worktree, onto)?;
+    ensure_target_branch(&worktree, &target)?;
+    let _lock = lock_target(&worktree.main_root, &target)?;
     ensure_committed(&worktree)?;
-    ensure_main_ready(&worktree.main_root, &target)?;
+    let checkout = locate_target(&worktree.main_root, &target)?;
+    if let Some(checkout) = &checkout {
+        ensure_checkout_ready(checkout, &target)?;
+    }
     let target_reference = format!("refs/heads/{target}");
     if !is_ancestor(&worktree.root, &target_reference, HEAD)? {
         return Err(Refusal::BaseMoved { target }.into());
     }
-    ensure_no_untracked_overwrite_when_needed(&worktree, &target_reference)?;
-    let plan = prepare_push_plan(&worktree, &target)?;
+    if let Some(checkout) = &checkout {
+        ensure_no_untracked_overwrite(&worktree, checkout, &target_reference)?;
+    }
+    let is_in_main = checkout.as_ref().is_some_and(|checkout| checkout.is_main);
+    let plan = prepare_push_plan(&worktree, &target, is_in_main)?;
     let previous_base = commit_id(&worktree.root, &target_reference)?;
-    let landing = fast_forward(&worktree, &target)?;
+    let landing = fast_forward(&worktree, checkout.as_ref(), &target)?;
     let request = PublishRequest {
         worktree_root: &worktree.root,
         main_root: &worktree.main_root,
@@ -201,22 +246,49 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
 }
 
 /// The push policy comes from the main checkout, read before the
-/// fast-forward: after it, `devslot.toml` there is the one of the branch.
-fn prepare_push_plan(worktree: &LinkedWorktree, target: &str) -> Result<PushPlan, LandFailure> {
+/// fast-forward: after it, `devslot.toml` there is the one of the branch. When
+/// the target is not checked out there, its own `devslot.toml` can also
+/// disable the push.
+fn prepare_push_plan(
+    worktree: &LinkedWorktree,
+    target: &str,
+    is_in_main: bool,
+) -> Result<PushPlan, LandFailure> {
     let config = ProjectConfig::load(&worktree.main_root)
         .map_err(|error| LandFailure::Tool(error.into()))?;
-    let is_push_enabled = config.land_push.unwrap_or(true);
+    let is_push_enabled = config.land_push.unwrap_or(true)
+        && (is_in_main || is_push_enabled_by_target(&worktree.main_root, target)?);
     PushPlan::prepare(is_push_enabled, &worktree.root, target).map_err(LandFailure::from)
 }
 
-fn ensure_no_untracked_overwrite_when_needed(
+fn is_push_enabled_by_target(main_root: &Path, target: &str) -> Result<bool, LandFailure> {
+    let reference = format!("refs/heads/{target}");
+    let Some(text) = read_committed_file(main_root, &reference, CONFIG_FILE)? else {
+        return Ok(true);
+    };
+    let config =
+        ProjectConfig::from_text(&text).map_err(|error| LandFailure::Tool(error.into()))?;
+    Ok(config.land_push.unwrap_or(true))
+}
+
+fn ensure_no_untracked_overwrite(
     worktree: &LinkedWorktree,
+    checkout: &TargetCheckout,
     target_reference: &str,
 ) -> Result<(), LandFailure> {
     if commits_to_land(worktree, target_reference)? == 0 {
         return Ok(());
     }
-    ensure_no_untracked_overwrite(worktree, target_reference)
+    let branch_reference = format!("refs/heads/{}", worktree.branch);
+    let blockers = untracked_blockers(&checkout.root, (target_reference, &branch_reference))?;
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    Err(Refusal::WouldOverwrite {
+        checkout: checkout.clone(),
+        paths: list_paths(&blockers),
+    }
+    .into())
 }
 
 fn commits_to_land(
@@ -230,7 +302,13 @@ fn commits_to_land(
     )?)
 }
 
-fn fast_forward(worktree: &LinkedWorktree, target: &str) -> Result<Landing, LandFailure> {
+/// Merges in the checkout that has the target, or moves the branch alone when
+/// none has it, then makes sure the target received the commit.
+fn fast_forward(
+    worktree: &LinkedWorktree,
+    checkout: Option<&TargetCheckout>,
+    target: &str,
+) -> Result<Landing, LandFailure> {
     let target_reference = format!("refs/heads/{target}");
     let commit_count = commits_to_land(worktree, &target_reference)?;
     if commit_count == 0 {
@@ -239,7 +317,14 @@ fn fast_forward(worktree: &LinkedWorktree, target: &str) -> Result<Landing, Land
         });
     }
     let old_commit = short_commit(&worktree.main_root, &target_reference)?;
-    fast_forward_onto(&worktree.main_root, &worktree.branch)?;
+    let landed_commit = commit_id(&worktree.root, HEAD)?;
+    match checkout {
+        Some(checkout) => fast_forward_onto(&checkout.root, &worktree.branch)?,
+        None => fast_forward_branch(&worktree.main_root, (&worktree.branch, target))?,
+    }
+    if !is_ancestor(&worktree.main_root, &landed_commit, &target_reference)? {
+        return Err(Refusal::TargetNotMoved(target.to_owned()).into());
+    }
     let new_commit = short_commit(&worktree.main_root, &target_reference)?;
     Ok(Landing::Landed {
         target: target.to_owned(),
@@ -298,19 +383,65 @@ fn ensure_committed(worktree: &LinkedWorktree) -> Result<(), LandFailure> {
     Ok(())
 }
 
-fn ensure_main_ready(main_root: &Path, target: &str) -> Result<(), LandFailure> {
-    let actual = current_branch(main_root)?.unwrap_or_else(|| "a detached HEAD".to_owned());
-    if actual != target {
-        return Err(Refusal::MainOnOtherBranch {
-            path: main_root.to_path_buf(),
-            actual,
-            target: target.to_owned(),
-        }
-        .into());
+/// The target has to be an existing branch of its own, so that it is safe in
+/// a refspec and that no checked out branch moves under another name.
+fn ensure_target_branch(worktree: &LinkedWorktree, target: &str) -> Result<(), LandFailure> {
+    if !branch_exists(&worktree.main_root, target, None)? {
+        return Err(Refusal::UnknownTarget(target.to_owned()).into());
     }
-    if let Some(operation) = operation_in_progress(main_root)? {
-        return Err(Refusal::MainBusy {
-            path: main_root.to_path_buf(),
+    if target == worktree.branch {
+        return Err(Refusal::OwnBranch(target.to_owned()).into());
+    }
+    if is_symbolic_reference(&worktree.main_root, &format!("refs/heads/{target}"))? {
+        return Err(Refusal::AliasTarget(target.to_owned()).into());
+    }
+    Ok(())
+}
+
+/// Held from the checks to the end of the push.
+fn lock_target(main_root: &Path, target: &str) -> Result<WorktreeLock, LandFailure> {
+    let machine = Machine::from_process().map_err(LandFailure::Tool)?;
+    let key = WorktreeKey::of_land_target(main_root, target);
+    let lock = WorktreeLock::acquire_within(
+        machine.paths.state_directory(),
+        &key,
+        OTHER_LANDING_WAIT,
+        LockPurpose::Land,
+    )
+    .map_err(|error| LandFailure::Tool(error.into()))?;
+    lock.ok_or_else(|| Refusal::OtherLanding(target.to_owned()).into())
+}
+
+/// The checkout that has `target`; `None` when no worktree does.
+fn locate_target(main_root: &Path, target: &str) -> Result<Option<TargetCheckout>, LandFailure> {
+    let listed = list_worktrees(main_root)?
+        .into_iter()
+        .find(|listed| listed.branch.as_deref() == Some(target));
+    let main_path = main_root
+        .canonicalize()
+        .unwrap_or_else(|_| main_root.to_path_buf());
+    Ok(listed.map(|listed| {
+        let is_main = listed.is_at(&main_path);
+        TargetCheckout {
+            root: if is_main {
+                main_root.to_path_buf()
+            } else {
+                listed.path
+            },
+            is_main,
+        }
+    }))
+}
+
+/// The main checkout may have uncommitted changes, git keeps them; another
+/// worktree belongs to somebody else and has to be clean.
+fn ensure_checkout_ready(checkout: &TargetCheckout, target: &str) -> Result<(), LandFailure> {
+    if !checkout.is_main {
+        ensure_clean_worktree(checkout, target)?;
+    }
+    if let Some(operation) = operation_in_progress(&checkout.root)? {
+        return Err(Refusal::BusyCheckout {
+            checkout: checkout.clone(),
             operation,
         }
         .into());
@@ -318,89 +449,25 @@ fn ensure_main_ready(main_root: &Path, target: &str) -> Result<(), LandFailure> 
     Ok(())
 }
 
-/// `git merge` replaces ignored files without a word: the paths the branch
-/// adds must not exist in the main checkout.
-fn ensure_no_untracked_overwrite(
-    worktree: &LinkedWorktree,
-    target_reference: &str,
-) -> Result<(), LandFailure> {
-    let branch_reference = format!("refs/heads/{}", worktree.branch);
-    let added = added_paths(&worktree.main_root, (target_reference, &branch_reference))?;
-    let mut tracked_parents: HashMap<PathBuf, bool> = HashMap::new();
-    let mut existing: Vec<PathBuf> = Vec::new();
-    for path in &added {
-        let blocker = first_blocker(&worktree.main_root, path, &mut tracked_parents)?;
-        if let Some(blocker) = blocker.filter(|blocker| !existing.contains(blocker)) {
-            existing.push(blocker);
+fn ensure_clean_worktree(checkout: &TargetCheckout, target: &str) -> Result<(), LandFailure> {
+    let is_there = checkout.root.join(".git").exists()
+        && current_branch(&checkout.root)?.as_deref() == Some(target);
+    if !is_there {
+        return Err(Refusal::MissingCheckout {
+            path: checkout.root.clone(),
+            target: target.to_owned(),
         }
+        .into());
     }
-    if existing.is_empty() {
-        return Ok(());
-    }
-    Err(Refusal::WouldOverwrite {
-        path: worktree.main_root.clone(),
-        paths: list_paths(&existing),
-    }
-    .into())
-}
-
-/// What stops `added` from being written in `checkout_root` without losing
-/// something: a parent that exists as a file or a symlink and is not a
-/// tracked file of the main checkout's index (git replaces a tracked one, and
-/// refuses when it is modified), or the path itself when anything is there.
-/// `tracked_parents` remembers the answer of git per parent.
-fn first_blocker(
-    checkout_root: &Path,
-    added: &Path,
-    tracked_parents: &mut HashMap<PathBuf, bool>,
-) -> Result<Option<PathBuf>, CheckoutError> {
-    if let Some(parent) = blocking_parent(checkout_root, added) {
-        if is_tracked_file(checkout_root, parent, tracked_parents)? {
-            return Ok(None);
+    let count = worktree_status(&checkout.root)?.tracked_changes;
+    if count > 0 {
+        return Err(Refusal::ModifiedCheckout {
+            checkout: checkout.clone(),
+            count,
         }
-        return Ok(Some(parent.to_path_buf()));
+        .into());
     }
-    let exists = std::fs::symlink_metadata(checkout_root.join(added)).is_ok();
-    Ok(exists.then(|| added.to_path_buf()))
-}
-
-fn blocking_parent<'a>(checkout_root: &Path, added: &'a Path) -> Option<&'a Path> {
-    let mut ancestors: Vec<&Path> = added
-        .ancestors()
-        .skip(1)
-        .filter(|ancestor| !ancestor.as_os_str().is_empty())
-        .collect();
-    ancestors.reverse();
-    ancestors.into_iter().find(|ancestor| {
-        std::fs::symlink_metadata(checkout_root.join(ancestor))
-            .is_ok_and(|metadata| !metadata.is_dir())
-    })
-}
-
-fn is_tracked_file(
-    checkout_root: &Path,
-    parent: &Path,
-    tracked_parents: &mut HashMap<PathBuf, bool>,
-) -> Result<bool, CheckoutError> {
-    if let Some(is_tracked) = tracked_parents.get(parent) {
-        return Ok(*is_tracked);
-    }
-    let is_tracked = is_tracked_file_in_index(checkout_root, parent)?;
-    tracked_parents.insert(parent.to_path_buf(), is_tracked);
-    Ok(is_tracked)
-}
-
-fn list_paths(paths: &[PathBuf]) -> String {
-    let listed: Vec<String> = paths
-        .iter()
-        .take(MAX_LISTED_PATHS)
-        .map(|path| path.display().to_string())
-        .collect();
-    let hidden = paths.len().saturating_sub(MAX_LISTED_PATHS);
-    if hidden == 0 {
-        return listed.join(", ");
-    }
-    format!("{} and {hidden} more", listed.join(", "))
+    Ok(())
 }
 
 fn render_landing(landing: &Landing) -> String {

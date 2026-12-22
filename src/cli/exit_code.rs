@@ -374,7 +374,7 @@ pub fn describe_worktree_land_exit_codes() -> String {
         ),
         (
             ERROR,
-            "nothing was landed: not a linked worktree, detached HEAD, no base known and no --onto, uncommitted changes, the main checkout is not on the target branch or is in the middle of an operation, the base moved, or git refused",
+            "nothing was landed: not a linked worktree, detached HEAD, no base known and no --onto, the target is not a local branch, uncommitted changes, the checkout of the target is missing, modified (another worktree) or in the middle of an operation, the base moved, another land onto it is running, or git refused",
         ),
         (
             TOOL_FAILURE,

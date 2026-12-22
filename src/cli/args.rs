@@ -285,7 +285,7 @@ pub enum WorktreeAction {
     /// Create a worktree on a branch of the same name, started from a chosen branch
     #[command(after_help = worktree_add_help())]
     Add(WorktreeAddArguments),
-    /// Fast-forward the main checkout's branch onto this worktree's branch
+    /// Fast-forward the base branch, checked out or not, onto this worktree's branch
     #[command(after_help = worktree_land_help())]
     Land(WorktreeLandArguments),
     /// Stop the processes of a worktree's instance, delete its data and remove the worktree (or forget an instance whose folder is gone)
