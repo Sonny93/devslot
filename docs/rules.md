@@ -16,6 +16,15 @@
 - The agent proposes the setup once per session, when it has to start the app or give its address, and runs `ds init` only after the user's agreement. It commits `devslot.toml` alone. It never gives the user an SSH tunnel to run by hand.
 - A `devslot.toml` created in a worktree reaches the base with the work, by `ds worktree land`. The agent reports it when it does not get there by itself: the work is abandoned or never delivered, or `[land] push = false`. One committed in the main checkout stays a local commit: the agent never pushes the base, and the next `ds worktree land` does.
 
+## Worktrees
+
+- `ds worktree add <name>` creates the worktree where the hook would, on a branch of the same name. Its recorded base is `--base`, else the local branch of `--from`, else the branch of the main checkout. It never fetches.
+- `ds worktree land` only fast-forwards the base, checked out or not. A base checked out in another worktree advances there with its files, and is refused while that worktree has uncommitted changes to tracked files. A base checked out nowhere advances without any file moving.
+- One landing at a time per base.
+- A removed worktree loses its local branch when it is named like the worktree folder and merged into the branch of the main checkout or into its recorded base.
+- The remote branch of another worktree is never deleted, and ds never forces the push of a base.
+- A landing is remembered until the remote branch of the worktree is settled, so that running it again after a failure can still delete that branch.
+
 ## Tunneler link
 
 - With `[tunneler] host` set, `ds info` (text and `--json`) and the SessionStart context give a command and a link; `tunneler.command` always carries the full instance name.

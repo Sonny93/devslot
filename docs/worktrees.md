@@ -32,6 +32,18 @@ Claude Code does not merge a plugin's hook with the same hook declared in settin
 
 Headless sessions (`claude -p`) never fire `WorktreeRemove`: their worktrees stay until you remove them by hand.
 
+## Start from another branch
+
+The hook starts a new branch from the branch of the main checkout. To start from another one, such as a release branch or the branch a group of tasks is delivered on, create the worktree first:
+
+```sh
+ds worktree add <name> --from <branch> [--base <branch>]
+```
+
+It creates `<name>` at the same place as the hook, on a branch `<name>` started from `<branch>` (a local branch, or an already fetched remote one such as `origin/lot/x`: ds never fetches), registers it and prints its path, the only line on stdout. Then `claude --worktree <name>`, or `EnterWorktree` with that name, reopens it: no checkout of `<branch>` is needed anywhere and the main checkout does not move.
+
+The base recorded for `ds worktree land` is `--base`, else the local branch of `--from`, else the branch of the main checkout. Running the same command again prints the same path; a worktree or a branch of that name with another base or branch is refused. The refusals and exit codes are in [Commands](commands.md).
+
 ## Sessions deleted from agent view
 
 Claude Code does not run a plugin's `WorktreeRemove` hook when you delete a session from agent view (`claude agents`). Without the hook in your settings, the deletion keeps the worktree and says:
@@ -68,7 +80,7 @@ With the plugin, a Claude Code session in a worktree goes like this:
 1. `WorktreeCreate`: `ds hook worktree-create` creates the worktree, then registers it (slot, `.env`, block). It never starts services.
 2. `PreToolUse`: before each Bash command and, with the worktree guard on, before each file write (see [Worktree guard](#worktree-guard)), `ds hook pre-tool-use` registers a checkout that is not (worktrees entered mid-session included), tells the agent about its instance, and denies `ds rm`, `ds prune`, `ds worktree rm` and every `ds hook` command (Claude Code runs the hooks itself, never through the Bash tool, so this only stops an agent calling one by hand). The guard reads the text of the command, not what the shell would run, so it also refuses a command that only quotes these words (for example `grep -n "ds rm" README.md`, or a commit message that mentions `ds hook`); it is a guard rail, not a sandbox.
 3. `SessionStart`: `ds hook session-start` adds the instance to the agent's context.
-4. `WorktreeRemove`: `ds hook worktree-remove` removes the worktree the way `ds worktree rm` does (see [Commands](commands.md)): it refuses a locked worktree and a worktree that another session or program still uses (see [Worktrees in use](#worktrees-in-use-linux-only)), stops the instance's processes, removes the git worktree, deletes the instance's containers, volumes and networks by label, forgets the instance, and deletes the branch when it is named like the worktree folder and `git merge-base --is-ancestor` confirms it is merged into the `HEAD` of the main checkout. It first refuses a worktree that holds unsaved work (see [Unsaved work](#unsaved-work-blocks-the-removal-hook)). When Docker fails, the registry keeps the entry: `ds worktree rm --instance <name>` or `ds prune` cleans it later.
+4. `WorktreeRemove`: `ds hook worktree-remove` removes the worktree the way `ds worktree rm` does (see [Commands](commands.md)): it refuses a locked worktree and a worktree that another session or program still uses (see [Worktrees in use](#worktrees-in-use-linux-only)), stops the instance's processes, removes the git worktree, deletes the instance's containers, volumes and networks by label, forgets the instance, and deletes the branch when it is named like the worktree folder and `git merge-base --is-ancestor` confirms it is merged into the `HEAD` of the main checkout or into its recorded base. It first refuses a worktree that holds unsaved work (see [Unsaved work](#unsaved-work-blocks-the-removal-hook)). When Docker fails, the registry keeps the entry: `ds worktree rm --instance <name>` or `ds prune` cleans it later.
 
 ## Worktree guard
 
@@ -81,7 +93,7 @@ The workflow, end to end:
 3. The agent writes code and commits in the worktree, where writes and `ds up`, `ds run` and `ds reset` are allowed.
 
 `ds init` passes the guard in the main checkout: it only creates a `devslot.toml` that does not exist, after the user's agreement, and the setup of a project belongs to its base.
-4. When the work is committed and verified, the user's go-ahead (the "ok, livre" of the delivery, or `/devslot:finish`) is the only thing the agent waits for: it asks nothing about the worktree or the conversation. It runs `ds worktree land` with a Bash timeout of 180000 ms (see [Land the work](#land-the-work-on-the-main-checkout)), reads the line that starts with `land: ` and leaves with `ExitWorktree` (action `remove`, `discard_changes: true`) only when the exit code is 0 and the line says `base=pushed` or `base=no-remote`. It ends with a report that reads alone: "worktree and branches deleted, you can close the conversation", or what remains and why. It never pushes the base itself.
+4. When the work is committed and verified, the user's go-ahead (the "ok, livre" of the delivery, or `/devslot:finish`) is the only thing the agent waits for: it asks nothing about the worktree or the conversation. It runs `ds worktree land` with a Bash timeout of 180000 ms (see [Land the work](#land-the-work-on-its-base)), reads the line that starts with `land: ` and leaves with `ExitWorktree` (action `remove`, `discard_changes: true`) only when the exit code is 0 and the line says `base=pushed` or `base=no-remote`. It ends with a report that reads alone: "worktree and branches deleted, you can close the conversation", or what remains and why. It never pushes the base itself.
 5. The `WorktreeRemove` hook removes the worktree, which also stops the instance's processes and deletes its containers, volumes and networks, unless it holds unsaved work. No `ds down` comes first.
 
 What is refused, by `ds hook pre-tool-use`:
@@ -97,9 +109,9 @@ A covered main checkout is not registered: `ds ensure`, and so the hook, leaves 
 
 `ds hook session-start` adds one line when the guard is on: in a covered main checkout, to read there, enter a worktree before editing or starting an environment, and run `ds worktree land` when the user approves (with the number of kept worktrees of the repository when there are some, listed by `ds ls`); in a linked worktree, to work there; and, when `devslot.local.toml` switches it off, that the guard is off for the checkout.
 
-## Land the work on the main checkout
+## Land the work on its base
 
-`ds worktree land` brings the committed work back to the branch checked out in the main checkout, then pushes it. It only fast-forwards: the worktree's branch must contain the target branch. The target is the base recorded when the worktree was created, or `--onto <branch>`. The agent runs it only after the user's explicit go-ahead on the committed work.
+`ds worktree land` brings the committed work back to the base branch, then pushes it. It only fast-forwards: the worktree's branch must contain the target branch. The target is the base recorded when the worktree was created, or `--onto <branch>`. The agent runs it only after the user's explicit go-ahead on the committed work.
 
 When the base moved since the worktree was created, `ds worktree land` refuses and says how to continue:
 
@@ -108,7 +120,13 @@ git rebase <base>      # in the worktree, resolve the conflicts, commit
 ds worktree land
 ```
 
-It runs `git merge --ff-only` in the main checkout, so a landing updates that checkout's files and runs the repository's `post-merge` hook; an uncommitted change of yours there that the landing touches makes git refuse, and nothing is landed. It also refuses when the branch adds a file that exists in the main checkout without being tracked there (untracked or ignored, such as a local `.env`), instead of overwriting it. The full list of refusals and the exit codes are in [Commands](commands.md).
+The base does not have to be checked out in the main checkout:
+
+- **Checked out in the main checkout:** `git merge --ff-only` there, so the landing updates that checkout's files and runs the repository's `post-merge` hook. An uncommitted change of yours that the landing touches makes git refuse, and nothing is landed.
+- **Checked out in another worktree:** the same there, but any uncommitted change to a tracked file of that worktree refuses the landing, because it is someone else's work.
+- **Checked out nowhere:** the branch is advanced with `git fetch .`, which moves no file and refuses anything but a fast-forward.
+
+Only one landing at a time per base: a second one waits, then asks to run it again. It also refuses when the branch adds a file that exists where it lands without being tracked there (untracked or ignored, such as a local `.env`), instead of overwriting it. The full list of refusals and the exit codes are in [Commands](commands.md).
 
 Landing does not remove the worktree: the branch and the folder stay until the agent leaves with `ExitWorktree` (the closing question, or `/devslot:finish`) or you run `ds worktree rm`.
 
@@ -117,9 +135,10 @@ Landing does not remove the worktree: the branch and the folder stay until the a
 After the fast-forward, unless `[land] push = false` or the repository has no remote, `ds worktree land` pushes the base, never forced, from the root of the worktree (so the repository's `pre-push` hook runs there, on the worktree's instance). The pushes never ask for anything: no terminal prompt, no credential window, `ssh` in batch mode. They share a budget of about 90 seconds: call the command with a Bash timeout of 180000 ms.
 
 - **Destination.** Resolved like git does for a push (`<base>@{push}`), else `branch.<base>.pushRemote`, `remote.pushDefault`, `branch.<base>.remote`, else the only remote. With several remotes and none chosen, nothing is pushed: `base=not-pushed(ambiguous-remote)`, exit 3, and the message gives `git config remote.pushDefault <name>`. There is no devslot key for the remote: only the git config of the repository decides, so a branch that nobody reviewed cannot redirect the push. The remote branch must be named like the base. The output names the remote, never its URL.
-- **`[land] push = false`** (in `devslot.toml`, or `devslot.local.toml` which wins), for projects that work through pull requests or protected branches: fast-forward only, nothing is pushed, the branch included, exit 0, `base=disabled`. The agent then pushes the branch itself and reports "branch pushed, pull request to open". The key is read in the main checkout before the fast-forward, so the branch being landed cannot change its own push policy.
+- **`[land] push = false`** (in `devslot.toml`, or `devslot.local.toml` which wins), for projects that work through pull requests or protected branches: fast-forward only, nothing is pushed, the branch included, exit 0, `base=disabled`. The agent then pushes the branch itself and reports "branch pushed, pull request to open". The key is read in the main checkout before the fast-forward, so the branch being landed cannot change its own push policy. When the main checkout is not on the base, the `devslot.toml` committed on the base can switch the push off too.
 - **Base refused or failed.** The branch is pushed instead when possible, so the work is safe on the remote; nothing is deleted; exit 3. After a non-fast-forward refusal, `ds worktree land` reads the remote base again: when it already holds the branch (another delivery went through) it is a success. A refusal that looks like a protected branch names `[land] push = false`.
 - **Remote branch.** Once the base is pushed, the branch of the worktree is deleted on the remote only when it exists there, its remote commit is merged into the pushed base (an ancestor of it, or every commit it adds has a patch-equivalent one in the base, `git cherry`: a branch pushed for review and rebased since) but is not an ancestor of the base as it was before the fast-forward (so it holds work of the branch: a same-named remote branch that only lags behind the base, such as `staging`, is kept as `kept(not-merged)`), it is named like the worktree folder, and no other local branch (worktree or not) has it as its base (`branch.<name>.devslotBase`) or as its upstream (`branch.<name>.merge`). The deletion is `git push --force-with-lease=<branch>:<commit read just before>`: a branch someone pushed to in the meantime is kept. Every failure keeps the branch, says why, and never makes the command fail. The local branch and the worktree stay: the `WorktreeRemove` hook removes them.
+- **Running it again after a failure.** A landing whose remote branch is not settled (a base not pushed, exit 3, or a deletion that failed) is remembered in `git config branch.<name>.devslotLandBase` and `devslotLandCommit`, so that the next run still sees that the remote branch holds work of the branch and can delete it once the base is pushed. A rebase or a reset of either branch makes the memory stale.
 - **Output.** `ds worktree land` says how many commits of the base outside the branch were pushed too (`<remote>/<base>..<old base>`, counted before the fast-forward). The last line of stdout, printed after stderr is flushed, is `land: base=<pushed|not-pushed(<reason>)|disabled|no-remote> branch=<not-needed|pushed|not-pushed(<reason>)|disabled|no-remote> remote-branch=<deleted|absent|kept(<reason>)>`. The words are a closed vocabulary, never text from git or the server. Reasons for the base and the branch: `non-fast-forward`, `rejected`, `auth`, `network`, `timeout`, `ambiguous-remote`. Reasons for a kept remote branch: `not-merged`, `in-use`, `not-named-like-worktree`, `lease`, `rejected`, `network`, `timeout`, `base-not-pushed`, `disabled`, `no-remote`. Read the line that starts with `land: `, since stdout and stderr may be mixed; no line, or an unreadable one, means keep the worktree.
 - **When to remove the worktree.** Only after exit 0 with `base=pushed` or `base=no-remote`. `base=disabled`: keep it. Exit 3: keep it and report the reason.
 

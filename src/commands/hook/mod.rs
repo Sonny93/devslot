@@ -61,6 +61,7 @@ mod agent_rules_tests {
     const SETUP_COMMAND: &str = "ds init";
     const UNDELIVERED_SETUP: &str = "[land] push = false";
     const SHARING_OPT_OUT: &str = "[shared] enabled = false";
+    const ADDING_COMMAND: &str = "ds worktree add";
 
     fn readme_rules() -> &'static str {
         let from_heading = README
@@ -105,7 +106,12 @@ mod agent_rules_tests {
                 ("the README rules for agents", readme_rules()),
                 ("GUIDANCE", GUIDANCE),
             ],
-            &[SETUP_COMMAND, UNDELIVERED_SETUP, SHARING_OPT_OUT],
+            &[
+                SETUP_COMMAND,
+                UNDELIVERED_SETUP,
+                SHARING_OPT_OUT,
+                ADDING_COMMAND,
+            ],
         ));
         problems.extend(missing(
             &[

@@ -6,6 +6,10 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- `ds worktree add <name> [--from <branch>] [--base <branch>]` creates a worktree that starts from a chosen branch, local or already fetched, and records the base `ds worktree land` advances. `claude --worktree <name>` or `EnterWorktree` then reopens it.
+
+- `ds worktree land` lands onto a branch that the main checkout does not have: checked out nowhere, or in another worktree that has no uncommitted change. One landing at a time per target branch.
+
 - `ds init [--run '<command>'] [--web-port <VARIABLE>]` creates the `devslot.toml` of a repository that has none. The session start proposes it when a repository has a compose file or a `dev` or `start` script and no `devslot.toml` (stop it with `ds rm` in the main checkout or `[auto] exclude`), and `ds doctor` shows how (`setup_missing`). `ds doctor` also warns when several remotes are configured and none is chosen (`push_remote_ambiguous`), and the agent rules propose a shared server when `ds doctor` reports a candidate.
 
 - A compose file is no longer needed: a `devslot.toml` that declares `run`, `[ports] extra` or `[web] port` is enough for the hooks to register a checkout and its worktrees, and `ds up` then only starts the app, after checking its ports (exit 5). With no `.env` nor anything to create it from, `ds` creates one that holds its block only.
@@ -30,6 +34,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Changed
 
+- Removing a worktree also deletes its branch when it is merged into its recorded base, not only into the branch of the main checkout.
+
 - The docs, the help of `ds up` and `ds restart` and the agent rules now say that the `run` key takes a fresh checkout to the ready app (install, migrate, seed, then start), so it has to be safe to replay.
 - `ds reset` now stops a running app before deleting the data and starts it again once the services are back, so its `run` key replays its preparation (exit 6 when the app cannot be started again). An app that was not running is not started, and `ds reset <service>` leaves the app running.
 
@@ -44,6 +50,8 @@ All notable changes to devslot are written here for the people who use it. The f
 - With a `[tunneler] host`, the link of `ds info` (`tunneler.url` in `--json`, text, session start) is now the short form `tunneler://ds/<host>/<hash>` when the hash at the end of the instance name is unique on the machine, and still the long `tunneler://devslot/<host>/<instance>` otherwise. It needs Tunneler 0.8.0 or later, which accepts `tunneler://ds/` links: update Tunneler first, older versions refuse the short link. The `tunneler.command` is unchanged.
 
 ### Fixed
+
+- `ds worktree land` run again after a push that failed (exit 3) deletes the branch of the worktree on the remote instead of keeping it as not merged.
 
 - The `WorktreeRemove` hook no longer refuses a removal because the session being deleted is still exiting: it waits up to 10 seconds for it. Deleting sessions from agent view also needs the hook in your settings, see [Sessions deleted from agent view](docs/worktrees.md#sessions-deleted-from-agent-view).
 
