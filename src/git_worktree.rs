@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use crate::checkout::{CheckoutError, git_failure, run_git_within};
 use crate::deadline::{BudgetExhausted, Deadline, has_run_out, timeout_within};
+use crate::git_status::porcelain_status;
 use crate::process::CapturedOutput;
 
 const WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -352,17 +353,9 @@ pub fn uncommitted_change_count(
     deadline: Option<Deadline>,
 ) -> Result<usize, CheckoutError> {
     let timeout = timeout_within(deadline, STATUS_TIMEOUT)?;
-    let output = run_git_within(
-        worktree,
-        ["--no-optional-locks", "status", "--porcelain"],
-        timeout,
-    )
-    .map_err(|error| timeout_as_budget(error, deadline))?;
-    if !output.status.success() {
-        return Err(git_failure("status", &output));
-    }
-    Ok(output
-        .stdout
+    let status =
+        porcelain_status(worktree, timeout).map_err(|error| timeout_as_budget(error, deadline))?;
+    Ok(status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
         .count())
@@ -441,16 +434,8 @@ pub struct WorktreeStatus {
 
 /// The changed and the untracked files of `worktree`, counted apart.
 pub fn worktree_status(worktree: &Path) -> Result<WorktreeStatus, CheckoutError> {
-    let output = run_git_within(
-        worktree,
-        ["--no-optional-locks", "status", "--porcelain"],
-        STATUS_TIMEOUT,
-    )?;
-    if !output.status.success() {
-        return Err(git_failure("status", &output));
-    }
-    let lines = output
-        .stdout
+    let status = porcelain_status(worktree, STATUS_TIMEOUT)?;
+    let lines = status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty());
     let (untracked, tracked): (Vec<_>, Vec<_>) =

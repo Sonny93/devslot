@@ -59,6 +59,12 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Fixed
 
+- Counting the uncommitted files of a worktree no longer follows `status.showUntrackedFiles` or an ignored submodule setting, which could hide work from a removal.
+
+- Counting those files no longer runs the clean filters a repository configures for itself. With `git-crypt` or `git lfs install --local`, a file git has not refreshed can count as changed.
+
+- A leftover holding a bare repository is kept, like one holding a clone.
+
 - The commands `ds` shows with a path are quoted for the shell, so that a path with a space or an apostrophe can be pasted as it is. The refusal of a locked worktree says to unlock it first and ends with the whole command.
 
 - `ds worktree land` run again after a push that failed (exit 3) deletes the branch of the worktree on the remote instead of keeping it as not merged.

@@ -127,6 +127,9 @@ impl<'a> Reading<'a> {
     /// The entries of `directory`, by name, each checked and counted.
     fn entries_of(&mut self, directory: &Path) -> Result<Vec<(PathBuf, Metadata)>, Obstacle> {
         let unreadable = |_: io::Error| Obstacle::Unreadable(directory.to_path_buf());
+        if is_bare_repository(directory) {
+            return Err(Obstacle::NestedRepository(directory.to_path_buf()));
+        }
         self.ensure_owned(directory, &metadata_of(directory)?)?;
         let mut paths = std::fs::read_dir(directory)
             .map_err(unreadable)?
@@ -183,6 +186,13 @@ impl<'a> Reading<'a> {
     }
 }
 
+/// A repository without a `.git`, told from the entries git needs.
+fn is_bare_repository(directory: &Path) -> bool {
+    directory.join("HEAD").symlink_metadata().is_ok()
+        && directory.join("objects").is_dir()
+        && directory.join("refs").is_dir()
+}
+
 fn metadata_of(path: &Path) -> Result<Metadata, Obstacle> {
     std::fs::symlink_metadata(path).map_err(|_| Obstacle::Unreadable(path.to_path_buf()))
 }
@@ -219,6 +229,22 @@ mod tests {
             std::fs::write(path, "abc").unwrap();
         }
         (root, folder)
+    }
+
+    #[test]
+    fn should_refuse_a_bare_repository_below_the_folder() {
+        let (_root, folder) = folder_with(&[
+            "a/backup.git/HEAD",
+            "a/backup.git/objects/pack",
+            "a/backup.git/refs/heads/main",
+        ]);
+
+        let obstacle = read(&folder).unwrap_err();
+
+        assert_eq!(
+            obstacle,
+            Obstacle::NestedRepository(folder.join("a/backup.git"))
+        );
     }
 
     #[test]
