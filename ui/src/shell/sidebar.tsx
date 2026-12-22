@@ -11,6 +11,7 @@ import { instancesOf } from '#instances/instances.ts';
 import type { Listing } from '#instances/types.ts';
 import { projectsOf, worktreeCountOf } from '#projects/inventory.ts';
 import { ProjectEntries } from '#projects/project_entries.tsx';
+import { ProjectsHelp } from '#projects/projects_help.tsx';
 import { type PageName, SERVICES_HASH } from '#route/fragment.ts';
 import { Counters } from '#shell/counters.tsx';
 import { Icon } from '#shell/icons.tsx';
@@ -51,11 +52,14 @@ export function ProjectSidebar({
 			width={SIDEBAR_WIDTH}
 			header={
 				<div className="side-heading">
-					{!isOverlay && (
-						<h2>
-							<Trans>Projects</Trans>
-						</h2>
-					)}
+					<div className="side-title">
+						{!isOverlay && (
+							<h2>
+								<Trans>Projects</Trans>
+							</h2>
+						)}
+						<ProjectsHelp />
+					</div>
 					<span className="muted-small">
 						{plural(total, {
 							one: '# worktree',

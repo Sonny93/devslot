@@ -486,6 +486,10 @@ msgstr "Chaque instance a sa base et son rôle. La base part avec le worktree."
 msgid "exit code"
 msgstr "code de sortie"
 
+#: ui/src/projects/projects_help.tsx
+msgid "Explain the groups of projects"
+msgstr "Expliquer les groupes de projets"
+
 #: ui/src/instances/instances.ts
 msgid "Failed"
 msgstr "Échec"
@@ -684,6 +688,10 @@ msgstr "Sans réponse depuis {since}"
 msgid "No app"
 msgstr "Pas d'app"
 
+#: ui/src/projects/projects_help.tsx
+msgid "No app to launch found and no folder: there is nothing to open. To add one, run <0>ds init --run '…'</0> in it."
+msgstr "Aucune app à lancer détectée et aucun dossier : il n’y a rien à ouvrir. Pour en ajouter un, lancez-y <0>ds init --run '…'</0>."
+
 #: ui/src/removal/check_rows.ts
 #: ui/src/removal/leftover_rows.ts
 msgid "No Claude Code session inside"
@@ -872,6 +880,10 @@ msgstr "autre raison ({code})"
 msgid "other reason ({code})."
 msgstr "autre raison ({code})."
 
+#: ui/src/projects/projects_help.tsx
+msgid "Other repositories"
+msgstr "Autres dépôts"
+
 #: ui/src/instances/instances.ts
 msgid "out of memory"
 msgstr "mémoire épuisée"
@@ -946,9 +958,14 @@ msgstr "Projet, worktree, branche"
 msgid "Project, worktree, branch: search"
 msgstr "Projet, worktree, branche : chercher"
 
+#: ui/src/projects/projects_help.tsx
 #: ui/src/shell/sidebar.tsx
 msgid "Projects"
 msgstr "Projets"
+
+#: ui/src/projects/projects_help.tsx
+msgid "Projects to configure"
+msgstr "Projets à configurer"
 
 #: ui/src/projects/landing.ts
 msgid "pushed"
@@ -1149,6 +1166,10 @@ msgstr "Session"
 msgid "Sessions"
 msgstr "Sessions"
 
+#: ui/src/projects/projects_help.tsx
+msgid "Set up for devslot, or with folders: worktrees, clones, leftovers or broken links."
+msgstr "Configurés pour devslot, ou ayant des dossiers : worktrees, clones, restes ou liens cassés."
+
 #: ui/src/projects/landing.ts
 msgid "several remotes"
 msgstr "plusieurs dépôts distants"
@@ -1277,6 +1298,10 @@ msgstr "L'interface devslot ne répond plus."
 msgid "The folder no longer exists."
 msgstr "Le dossier n'existe plus."
 
+#: ui/src/projects/projects_help.tsx
+msgid "The groups of the column"
+msgstr "Les groupes de la colonne"
+
 #: ui/src/removal/sentences.ts
 msgid "The instance {name} is registered inside it."
 msgstr "L’instance {name} est inscrite dedans."
@@ -1356,6 +1381,10 @@ msgstr "Le worktree a changé depuis l'aperçu."
 #: ui/src/removal/sentences.ts
 msgid "The worktree is locked: git worktree unlock first, in a terminal."
 msgstr "Le worktree est verrouillé : git worktree unlock d'abord, dans un terminal."
+
+#: ui/src/projects/projects_help.tsx
+msgid "They show an app (a compose file, or a dev or start script) but have no devslot.toml, and no folder. Their page gives the command to set them up."
+msgstr "Une app y est visible (fichier compose, ou script dev ou start), sans devslot.toml ni dossier. Leur page donne la commande pour les configurer."
 
 #: ui/src/removal/refusal_box.tsx
 msgid "This command lists the files, then asks for confirmation:"

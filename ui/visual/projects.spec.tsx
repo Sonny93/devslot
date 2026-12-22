@@ -174,6 +174,49 @@ describe('the projects to configure', () => {
 	});
 });
 
+describe('the help of the project column', () => {
+	const trigger = () =>
+		page.getByRole('button', { name: 'Expliquer les groupes de projets' });
+	const help = () =>
+		page.getByRole('dialog', { name: 'Les groupes de la colonne' });
+
+	it('should explain the three groups', async () => {
+		await mountApp(WIDE);
+
+		await trigger().click();
+
+		await expect.element(help().getByText('Autres dépôts')).toBeVisible();
+		await expect
+			.element(help().getByText('Projets à configurer'))
+			.toBeVisible();
+		await animationsEnd();
+		expect(layoutDefects(document.body)).toEqual([]);
+		expect(await axeViolations()).toEqual([]);
+	});
+
+	it('should close on Escape and give the focus back', async () => {
+		await mountApp(WIDE);
+		await trigger().click();
+		await expect.element(help()).toBeVisible();
+
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(help()).not.toBeInTheDocument();
+		await expect.element(trigger()).toHaveFocus();
+	});
+
+	it('should open inside the drawer of a narrow screen', async () => {
+		await mountApp(NARROW);
+		await page.getByRole('button', { name: 'Afficher la navigation' }).click();
+
+		await trigger().click();
+
+		await expect.element(help().getByText('Autres dépôts')).toBeVisible();
+		await animationsEnd();
+		expect(layoutDefects(document.body)).toEqual([]);
+	});
+});
+
 describe('the page of all projects', () => {
 	it('should count the folders without instance and open their project', async () => {
 		await mountApp(WIDE);

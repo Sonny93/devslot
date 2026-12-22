@@ -486,6 +486,10 @@ msgstr "Each instance has its database and its role. The database goes with the 
 msgid "exit code"
 msgstr "exit code"
 
+#: ui/src/projects/projects_help.tsx
+msgid "Explain the groups of projects"
+msgstr "Explain the groups of projects"
+
 #: ui/src/instances/instances.ts
 msgid "Failed"
 msgstr "Failed"
@@ -684,6 +688,10 @@ msgstr "No answer since {since}"
 msgid "No app"
 msgstr "No app"
 
+#: ui/src/projects/projects_help.tsx
+msgid "No app to launch found and no folder: there is nothing to open. To add one, run <0>ds init --run '…'</0> in it."
+msgstr "No app to launch found and no folder: there is nothing to open. To add one, run <0>ds init --run '…'</0> in it."
+
 #: ui/src/removal/check_rows.ts
 #: ui/src/removal/leftover_rows.ts
 msgid "No Claude Code session inside"
@@ -872,6 +880,10 @@ msgstr "other reason ({code})"
 msgid "other reason ({code})."
 msgstr "other reason ({code})."
 
+#: ui/src/projects/projects_help.tsx
+msgid "Other repositories"
+msgstr "Other repositories"
+
 #: ui/src/instances/instances.ts
 msgid "out of memory"
 msgstr "out of memory"
@@ -946,9 +958,14 @@ msgstr "Project, worktree, branch"
 msgid "Project, worktree, branch: search"
 msgstr "Project, worktree, branch: search"
 
+#: ui/src/projects/projects_help.tsx
 #: ui/src/shell/sidebar.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: ui/src/projects/projects_help.tsx
+msgid "Projects to configure"
+msgstr "Projects to configure"
 
 #: ui/src/projects/landing.ts
 msgid "pushed"
@@ -1149,6 +1166,10 @@ msgstr "Session"
 msgid "Sessions"
 msgstr "Sessions"
 
+#: ui/src/projects/projects_help.tsx
+msgid "Set up for devslot, or with folders: worktrees, clones, leftovers or broken links."
+msgstr "Set up for devslot, or with folders: worktrees, clones, leftovers or broken links."
+
 #: ui/src/projects/landing.ts
 msgid "several remotes"
 msgstr "several remotes"
@@ -1277,6 +1298,10 @@ msgstr "The devslot interface no longer answers."
 msgid "The folder no longer exists."
 msgstr "The folder no longer exists."
 
+#: ui/src/projects/projects_help.tsx
+msgid "The groups of the column"
+msgstr "The groups of the column"
+
 #: ui/src/removal/sentences.ts
 msgid "The instance {name} is registered inside it."
 msgstr "The instance {name} is registered inside it."
@@ -1356,6 +1381,10 @@ msgstr "The worktree changed since the preview."
 #: ui/src/removal/sentences.ts
 msgid "The worktree is locked: git worktree unlock first, in a terminal."
 msgstr "The worktree is locked: git worktree unlock first, in a terminal."
+
+#: ui/src/projects/projects_help.tsx
+msgid "They show an app (a compose file, or a dev or start script) but have no devslot.toml, and no folder. Their page gives the command to set them up."
+msgstr "They show an app (a compose file, or a dev or start script) but have no devslot.toml, and no folder. Their page gives the command to set them up."
 
 #: ui/src/removal/refusal_box.tsx
 msgid "This command lists the files, then asks for confirmation:"

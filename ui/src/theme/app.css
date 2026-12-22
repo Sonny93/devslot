@@ -179,6 +179,15 @@ ul {
 	font-weight: 600;
 }
 
+.side-title {
+	/* The info button is one step below the other controls, above the 24px target minimum. */
+	--ms-control-min-height: 24px;
+
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
 .side-empty {
 	padding: 4px 10px;
 	color: var(--ms-color-ink-subtle);

@@ -263,3 +263,24 @@ button:hover .side-state.tone-warn {
 		right: 16px;
 	}
 }
+
+/* What the groups of the column are */
+
+.side-help {
+	width: 280px;
+	font-size: 12.5px;
+	line-height: 18px;
+}
+
+.side-help dt {
+	font-weight: 600;
+}
+
+.side-help dd {
+	margin: 2px 0 10px;
+	color: var(--ms-color-ink-muted);
+}
+
+.side-help dd:last-child {
+	margin-bottom: 0;
+}
