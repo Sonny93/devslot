@@ -1,5 +1,7 @@
 /** The only module of the interface that talks to the server (a lint rule checks it). */
 
+import { checkoutIdOf } from '#removal/removal_subject.ts';
+
 export type Answer = {
 	status: number;
 	body: unknown;
@@ -26,8 +28,12 @@ async function send(path: string, options: RequestInit): Promise<Answer> {
 	}
 }
 
-function instancePath(name: string, route: string): string {
-	return `/api/instances/${encodeURIComponent(name)}/${route}`;
+/** `key` is an instance name, or names a folder that has no instance. */
+function targetPath(key: string, route: string): string {
+	const id = checkoutIdOf(key);
+	return id === null
+		? `/api/instances/${encodeURIComponent(key)}/${route}`
+		: `/api/checkouts/${encodeURIComponent(id)}/${route}`;
 }
 
 export function fetchState(signal: AbortSignal): Promise<Answer> {
@@ -36,29 +42,29 @@ export function fetchState(signal: AbortSignal): Promise<Answer> {
 	});
 }
 
-export function postAction(name: string, route: string): Promise<Answer> {
-	return send(instancePath(name, route), {
+export function postAction(key: string, route: string): Promise<Answer> {
+	return send(targetPath(key, route), {
 		method: 'POST',
 		signal: AbortSignal.timeout(ACTION_TIMEOUT_MS),
 	});
 }
 
 export function fetchLogs(name: string, signal: AbortSignal): Promise<Answer> {
-	return send(instancePath(name, 'logs'), {
+	return send(targetPath(name, 'logs'), {
 		signal: AbortSignal.any([signal, AbortSignal.timeout(LOG_TIMEOUT_MS)]),
 	});
 }
 
 export function fetchRemovalPreview(
-	name: string,
+	key: string,
 	signal: AbortSignal
 ): Promise<Answer> {
-	return send(instancePath(name, 'removal'), {
+	return send(targetPath(key, 'removal'), {
 		signal: AbortSignal.any([signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS)]),
 	});
 }
 
 /** The digest ties the removal to the preview the user read: never forced. */
-export function postRemoval(name: string, digest: string): Promise<Answer> {
-	return postAction(name, `remove/${encodeURIComponent(digest)}`);
+export function postRemoval(key: string, digest: string): Promise<Answer> {
+	return postAction(key, `remove/${encodeURIComponent(digest)}`);
 }

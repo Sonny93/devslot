@@ -22,6 +22,7 @@ import {
 	type RemovalStage,
 	removalStageOf,
 } from '#removal/removal_stage.ts';
+import { type RemovalSubject, checkoutIdOf } from '#removal/removal_subject.ts';
 import { useIsShown } from '#removal/use_is_shown.ts';
 import { usePreview } from '#removal/use_preview.ts';
 import { leaveSelection } from '#route/leave_selection.ts';
@@ -38,12 +39,13 @@ type UseRemovalReturn = {
 	readAgain: () => void;
 };
 
-async function removeInstance(
-	name: string,
+async function removeSubject(
+	{ key, name, kind }: Readonly<RemovalSubject>,
 	digest: string
 ): Promise<RecordedRemoval> {
-	const answer = await postRemoval(name, digest);
-	const outcomeNow = () => removalOutcomeOf(name, answer);
+	const answer = await postRemoval(key, digest);
+	const hasBranch = kind !== 'leftover';
+	const outcomeNow = () => removalOutcomeOf(name, answer, { hasBranch });
 	const { removal } = outcomeNow();
 	const isInstanceGone = removal.kind === 'removed';
 	return { outcomeNow, removal, at: Date.now(), isInstanceGone };
@@ -51,35 +53,47 @@ async function removeInstance(
 
 /**
  * The removal shares the mutation key of the actions: one at a time on an
- * instance. It goes on once the window closes, and ends in a toast then.
+ * instance or a folder. It goes on once the window closes, and ends in a toast
+ * then.
  */
-export function useRemoval(name: string, close: () => void): UseRemovalReturn {
+export function useRemoval(
+	subject: Readonly<RemovalSubject>,
+	close: () => void
+): UseRemovalReturn {
+	const { key, name } = subject;
 	const client = useQueryClient();
 	const { snapshot, isOffline, showSection } = usePage();
-	const preview = usePreview(name);
+	const preview = usePreview(subject);
 	const [answer, setAnswer] = useState<RecordedRemoval | null>(null);
 	const isShown = useIsShown();
-	const pending = usePendingAction(name);
+	const pending = usePendingAction(key);
 
 	const report = (outcome: RecordedRemoval) => {
-		if (outcome.isInstanceGone) leaveSelection(name);
+		if (outcome.isInstanceGone) leaveSelection(key);
 		if (isShown() && !outcome.isInstanceGone) {
 			setAnswer(outcome);
 			if (outcome.removal.kind === 'changed') void preview.refetch();
 			return;
 		}
 		if (isShown()) close();
-		toastOutcome(name, outcome.outcomeNow(), () => {
-			focusRow(name);
-			showSection(name, 'last_action');
-		});
+		/* A folder without instance has no panel to show the detail in. */
+		const showDetail = () => {
+			focusRow(key);
+			showSection(key, 'last_action');
+		};
+		toastOutcome(
+			name,
+			outcome.outcomeNow(),
+			checkoutIdOf(key) === null ? showDetail : undefined
+		);
 	};
-	const run = ({ digest }: { digest: string }) => removeInstance(name, digest);
+	const run = ({ digest }: { digest: string }) =>
+		removeSubject(subject, digest);
 	const { mutate } = useMutation(
-		instanceMutationOptions(client, name, run, report)
+		instanceMutationOptions(client, key, run, report)
 	);
 
-	const blockedBy = blockedByOf(name, {
+	const blockedBy = blockedByOf(key, {
 		isOffline,
 		isPending: pending !== null,
 		runningActions: snapshot.actions,
@@ -91,7 +105,7 @@ export function useRemoval(name: string, close: () => void): UseRemovalReturn {
 	});
 
 	const confirm = () => {
-		const mutationKey = actionKeyOf(name);
+		const mutationKey = actionKeyOf(key);
 		const isBusy = client.isMutating({ mutationKey, exact: true }) > 0;
 		if (stage.id !== 'ready' || isBusy || blockedBy !== null) return;
 		if (!canRemove(stage.preview)) return;

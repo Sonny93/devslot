@@ -6,6 +6,12 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- A worktree removal that was refused for a program, a session, a lock or unsaved work is tried again once the cause is gone, with the same checks and never forced. A session in the worktree, a start of its instance or a commit takes the retry back. The app and the containers of an instance whose worktree no longer exists are stopped; volumes, database and registry entry stay. It needs systemd, and runs after a `ds ls` or while the web interface is open.
+
+- `ds worktree rm --id <identifier>` removes a folder of the projects listing: a worktree, registered or not, or a leftover of the worktrees root (with its files only from a terminal with `--force`). `ds ls --json` gives `is_empty` for a leftover.
+
+- The web interface removes an unregistered worktree and a leftover that holds no file, after a preview, and gives the command to copy for a leftover with files.
+
 - `ds ls` and the web interface list the projects of the machine with their worktrees (registered or not), clones, leftovers and broken links, and the result of the last `ds worktree land` of each project. `ds ls --all` also names the repositories that have nothing to show. `ds ls --json` gains `projects` and `projects_partial` (`capabilities`: `projects`); existing keys are unchanged.
 
 - `ds worktree add <name> [--from <branch>] [--base <branch>]` creates a worktree that starts from a chosen branch, local or already fetched, and records the base `ds worktree land` advances. `claude --worktree <name>` or `EnterWorktree` then reopens it.
@@ -52,6 +58,8 @@ All notable changes to devslot are written here for the people who use it. The f
 - With a `[tunneler] host`, the link of `ds info` (`tunneler.url` in `--json`, text, session start) is now the short form `tunneler://ds/<host>/<hash>` when the hash at the end of the instance name is unique on the machine, and still the long `tunneler://devslot/<host>/<instance>` otherwise. It needs Tunneler 0.8.0 or later, which accepts `tunneler://ds/` links: update Tunneler first, older versions refuse the short link. The `tunneler.command` is unchanged.
 
 ### Fixed
+
+- The commands `ds` shows with a path are quoted for the shell, so that a path with a space or an apostrophe can be pasted as it is. The refusal of a locked worktree says to unlock it first and ends with the whole command.
 
 - `ds worktree land` run again after a push that failed (exit 3) deletes the branch of the worktree on the remote instead of keeping it as not merged.
 

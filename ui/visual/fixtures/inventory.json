@@ -600,14 +600,16 @@
 						"kind": "leftover",
 						"path": "/home/sonny/dev/.worktrees/my-links/ancien-import",
 						"branch": null,
-						"instance": null
+						"instance": null,
+						"is_empty": true
 					},
 					{
 						"id": "1e34bf3fb2aef60c",
 						"kind": "leftover",
 						"path": "/home/sonny/dev/.worktrees/my-links/a traiter",
 						"branch": null,
-						"instance": null
+						"instance": null,
+						"is_empty": false
 					},
 					{
 						"id": "90d8cc1a7dd1ee21",

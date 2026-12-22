@@ -12,12 +12,12 @@ function titleOf(message: string, name: string): string {
 
 /**
  * One toast per instance: a new result replaces the previous one. Only a
- * success closes on its own.
+ * success closes on its own. Without `showDetail`, a failure offers no detail.
  */
 export function toastOutcome(
 	name: string,
 	{ kind, message, hint, output }: Outcome,
-	showDetail: () => void
+	showDetail?: () => void
 ) {
 	const options = { id: name };
 	const title = titleOf(message, name);
@@ -32,6 +32,6 @@ export function toastOutcome(
 	toast.error(title, {
 		...options,
 		description: lastLineOf(output) || undefined,
-		action: { label: t`View details`, onClick: showDetail },
+		action: showDetail && { label: t`View details`, onClick: showDetail },
 	});
 }

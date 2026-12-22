@@ -187,6 +187,7 @@ fn not_a_worktree(path: &Path) -> Examination {
             deletes_ignored_files: false,
             shared_databases: Vec::new(),
             remains: None,
+            empty_folders: None,
             kept: None,
         },
         identity: None,
@@ -255,6 +256,7 @@ fn examine_worktree(prepared: &PreparedRemoval, state_directory: &Path) -> Exami
         deletes_ignored_files: true,
         shared_databases,
         remains: None,
+        empty_folders: None,
         kept: kept.as_ref().map(KeptReport::from),
     };
     Examination {

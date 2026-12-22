@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::routes::is_valid_name;
+use super::routes::is_valid_key;
 
 /// Where the files of the actions sit, under the state folder of devslot.
 pub const ACTIONS_SUBPATH: &str = "ui/actions";
@@ -193,7 +193,7 @@ fn summary_of(path: &Path) -> Option<ActionSummary> {
     let name = path.file_name()?.to_str()?;
     if let Some(instance) = name.strip_suffix(RUNNING_SUFFIX) {
         let file: RunningFile = read_json(path)?;
-        return (is_valid_name(instance) && is_alive(file.pid)).then(|| ActionSummary {
+        return (is_valid_key(instance) && is_alive(file.pid)).then(|| ActionSummary {
             instance: instance.to_owned(),
             action: file.action,
             status: ActionStatus::Running { since: file.since },
@@ -201,7 +201,7 @@ fn summary_of(path: &Path) -> Option<ActionSummary> {
     }
     let instance = name.strip_suffix(RESULT_SUFFIX)?;
     let file: ResultFile = read_json(path)?;
-    is_valid_name(instance).then(|| ActionSummary {
+    is_valid_key(instance).then(|| ActionSummary {
         instance: instance.to_owned(),
         action: file.action,
         status: ActionStatus::Finished {

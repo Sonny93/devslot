@@ -21,7 +21,7 @@ export type CheckRow = {
 	text: string;
 };
 
-type SharedDatabases = { server: string; names: string[] };
+export type SharedDatabases = { server: string; names: string[] };
 
 /** The checks of a preview: a blocker of this code means the check failed. */
 const CHECKS = [
@@ -156,6 +156,12 @@ export function nothingToLoseText(preview: Readonly<Preview>): string {
 	}
 	const nothing = t`Nothing to lose, as far as devslot knows.`;
 	return preview.deletes_ignored_files
-		? `${nothing} ${t`Ignored files (.env, local databases) go with the folder, as does the data of the instance.`}`
+		? `${nothing} ${ignoredFilesText(preview)}`
 		: nothing;
+}
+
+function ignoredFilesText({ instance }: Readonly<Preview>): string {
+	return instance === null
+		? t`Ignored files (.env, local databases) go with the folder.`
+		: t`Ignored files (.env, local databases) go with the folder, as does the data of the instance.`;
 }

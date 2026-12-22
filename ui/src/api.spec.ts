@@ -62,6 +62,17 @@ describe('fetchLogs', () => {
 });
 
 describe('postRemoval', () => {
+	it('should address a folder without instance by its identifier', async () => {
+		const request = answerWith('{"ok":true}');
+
+		await postRemoval('checkout.0123456789abcdef', 'fedcba9876543210');
+
+		expect(request).toHaveBeenCalledWith(
+			'/api/checkouts/0123456789abcdef/remove/fedcba9876543210',
+			expect.objectContaining({ method: 'POST' })
+		);
+	});
+
 	it('should send nothing but the encoded name and digest', async () => {
 		const request = answerWith('{"ok":true}');
 

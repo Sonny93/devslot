@@ -66,6 +66,10 @@ msgstr "{count, plural, one {# clone} other {# clones}}"
 msgid "{count, plural, one {# commit found nowhere else: it would be lost.} other {# commits found nowhere else: they would be lost.}}"
 msgstr "{count, plural, one {# commit introuvable ailleurs : il serait perdu.} other {# commits introuvables ailleurs : ils seraient perdus.}}"
 
+#: ui/src/removal/leftover_rows.ts
+msgid "{count, plural, one {# empty folder removed} other {# empty folders removed}}"
+msgstr "{count, plural, one {# dossier vide supprimé} other {# dossiers vides supprimés}}"
+
 #: ui/src/page/use_count_announcement.ts
 msgid "{count, plural, one {# instance shown} other {# instances shown}}"
 msgstr "{count, plural, one {# instance affichée} other {# instances affichées}}"
@@ -90,6 +94,10 @@ msgstr "{count, plural, one {# modification non commitée.} other {# modificatio
 #: ui/src/projects/kind_texts.ts
 msgid "{count, plural, one {# unregistered worktree} other {# unregistered worktrees}}"
 msgstr "{count, plural, one {# worktree non inscrit} other {# worktrees non inscrits}}"
+
+#: ui/src/removal/sentences.ts
+msgid "{count, plural, one {It holds # file git cannot check.} other {It holds # files git cannot check.}}"
+msgstr "{count, plural, one {Il contient # fichier que git ne peut pas vérifier.} other {Il contient # fichiers que git ne peut pas vérifier.}}"
 
 #: ui/src/instances/instance_texts.ts
 msgid "{count, plural, one {session {titles}} other {sessions {titles}}}"
@@ -145,8 +153,12 @@ msgid "{name} no longer exists"
 msgstr "{name} n'existe plus"
 
 #: ui/src/removal/removal_outcome.ts
-msgid "{name} removed, {branch}"
-msgstr "{name} supprimé, {branch}"
+msgid "{name} removed"
+msgstr "{name} supprimé"
+
+#: ui/src/removal/removal_outcome.ts
+msgid "{name} removed, {fate}"
+msgstr "{name} supprimé, {fate}"
 
 #: ui/src/actions/outcome.ts
 msgid "{name} running"
@@ -159,6 +171,10 @@ msgstr "{name} partagé (port {port})"
 #: ui/src/actions/outcome.ts
 msgid "{name} stopped, services included"
 msgstr "{name} arrêtée, services compris"
+
+#: ui/src/removal/sentences.ts
+msgid "{path} belongs to another user: devslot cannot delete it."
+msgstr "{path} appartient à un autre utilisateur : devslot ne peut pas le supprimer."
 
 #: ui/src/services/shared_servers.ts
 msgid "{running, plural, one {# app running} other {# apps running}}"
@@ -203,6 +219,10 @@ msgid "A Claude Code session uses it: {session}."
 msgstr "Une session Claude Code l'utilise : {session}."
 
 #: ui/src/removal/sentences.ts
+msgid "A git repository is inside: {path}."
+msgstr "Un dépôt git se trouve dedans : {path}."
+
+#: ui/src/removal/sentences.ts
 msgid "A process runs in it: {running}."
 msgstr "Un processus y tourne : {running}."
 
@@ -215,7 +235,7 @@ msgid "a session was using it"
 msgstr "une session l'utilisait"
 
 #: ui/src/instances/list/instance_row.tsx
-#: ui/src/projects/checkout_row.tsx
+#: ui/src/projects/unregistered_row.tsx
 msgid "Actions of {name}"
 msgstr "Actions de {name}"
 
@@ -295,6 +315,7 @@ msgstr "authentification"
 
 #: ui/src/removal/check_rows.ts
 #: ui/src/removal/gone_rows.ts
+#: ui/src/removal/leftover_rows.ts
 #: ui/src/removal/removal_body.tsx
 msgid "Blocks"
 msgstr "Bloque"
@@ -365,7 +386,7 @@ msgid "Copy"
 msgstr "Copier"
 
 #: ui/src/actions/menu_entries.ts
-#: ui/src/projects/checkout_row.tsx
+#: ui/src/projects/unregistered_row.tsx
 msgid "Copy the path"
 msgstr "Copier le chemin"
 
@@ -394,6 +415,10 @@ msgstr "Tête détachée : aucune branche"
 #: ui/src/removal/sentences.ts
 msgid "devslot could not check everything: nothing proves that this worktree holds no work to lose."
 msgstr "devslot n'a pas pu tout vérifier : rien ne prouve que ce worktree ne contient pas de travail à perdre."
+
+#: ui/src/removal/leftover_rows.ts
+msgid "devslot could not check everything: what this folder holds is unknown."
+msgstr "devslot n’a pas pu tout vérifier : le contenu de ce dossier est inconnu."
 
 #: ui/src/instances/panel/journal_section.tsx
 msgid "devslot does not have its log: the app runs outside devslot."
@@ -469,7 +494,12 @@ msgstr "en échec, son unité est supprimée"
 msgid "Fix the cause in the worktree, then come back."
 msgstr "Régler la cause dans le worktree, puis revenir."
 
+#: ui/src/removal/refusal_box.tsx
+msgid "Fix the cause in this folder, then come back."
+msgstr "Réglez la cause dans ce dossier, puis revenez."
+
 #: ui/src/removal/gone_rows.ts
+#: ui/src/removal/leftover_rows.ts
 msgid "Folder"
 msgstr "Dossier"
 
@@ -485,6 +515,10 @@ msgstr "depuis {duration}"
 msgid "From another machine, the address answers when the tunnel of an instance that uses it is open."
 msgstr "À distance, l'adresse répond quand le tunnel d'une instance qui l'utilise est ouvert."
 
+#: ui/src/removal/leftover_rows.ts
+msgid "Git branches and everything else"
+msgstr "Les branches git et tout le reste"
+
 #: ui/src/removal/sentences.ts
 msgid "git could not examine the worktree."
 msgstr "git n'a pas pu examiner le worktree."
@@ -496,6 +530,10 @@ msgstr "git n'avait pas pu l'examiner"
 #: ui/src/removal/check_rows.ts
 msgid "Ignored files (.env, local databases) go with the folder, as does the data of the instance."
 msgstr "Les fichiers ignorés (.env, bases locales) partent avec le dossier, ainsi que les données de l'instance."
+
+#: ui/src/removal/check_rows.ts
+msgid "Ignored files (.env, local databases) go with the folder."
+msgstr "Les fichiers ignorés (.env, bases locales) partent avec le dossier."
 
 #: ui/src/services/own_services.ts
 msgid "image built by the project"
@@ -550,6 +588,7 @@ msgid "its app had not stopped"
 msgstr "son app ne s'était pas arrêtée"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/leftover_rows.ts
 msgid "Kept"
 msgstr "Gardé"
 
@@ -642,6 +681,7 @@ msgid "No app"
 msgstr "Pas d'app"
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/leftover_rows.ts
 msgid "No Claude Code session inside"
 msgstr "Aucune session Claude Code dedans"
 
@@ -652,6 +692,14 @@ msgstr "Aucun commit introuvable ailleurs"
 #: ui/src/instances/panel/work_section.tsx
 msgid "No description noted."
 msgstr "Aucune description notée."
+
+#: ui/src/removal/leftover_rows.ts
+msgid "No file in the folder"
+msgstr "Aucun fichier dans le dossier"
+
+#: ui/src/projects/leftover_row.tsx
+msgid "No file, only empty folders."
+msgstr "Aucun fichier, seulement des dossiers vides."
 
 #: ui/src/instances/displayed.ts
 msgid "No inactive worktree: nothing to clean up here."
@@ -678,6 +726,7 @@ msgid "No output."
 msgstr "Aucune sortie."
 
 #: ui/src/removal/check_rows.ts
+#: ui/src/removal/leftover_rows.ts
 msgid "No process inside"
 msgstr "Aucun processus dedans"
 
@@ -750,6 +799,7 @@ msgstr "Rien à perdre d'après devslot."
 
 #: ui/src/removal/check_rows.ts
 #: ui/src/removal/gone_rows.ts
+#: ui/src/removal/leftover_rows.ts
 msgid "OK"
 msgstr "OK"
 
@@ -768,6 +818,10 @@ msgstr "Une seule boîte pour toutes les instances : les mails de chaque app s'y
 #: ui/src/services/services_page.tsx
 msgid "One server per image, one database per instance"
 msgstr "Un serveur par image, une base par instance"
+
+#: ui/src/removal/preview_content.tsx
+msgid "Only what is listed above is deleted."
+msgstr "Seul ce qui est listé ci-dessus est supprimé."
 
 #: ui/src/removal/check_rows.ts
 msgid "Only what is listed above is deleted. The git branch is kept."
@@ -798,7 +852,7 @@ msgid "Open sessions are not stopped: {titles}."
 msgstr "Les sessions ouvertes ne sont pas arrêtées : {titles}."
 
 #: ui/src/actions/instance_menu.tsx
-#: ui/src/projects/checkout_row.tsx
+#: ui/src/projects/unregistered_row.tsx
 msgid "Other actions for {name}"
 msgstr "Autres actions pour {name}"
 
@@ -875,6 +929,10 @@ msgstr "Aperçu de {name} : {verdict}."
 #: ui/src/shell/summary.ts
 msgid "project"
 msgstr "projet"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Project {project} on {machine}"
+msgstr "Projet {project} sur {machine}"
 
 #: ui/src/shell/header.tsx
 msgid "Project, worktree, branch"
@@ -971,6 +1029,14 @@ msgid "Remove the instance…"
 msgstr "Supprimer l'instance…"
 
 #: ui/src/removal/open_removal_window.tsx
+msgid "Remove the leftover {name}?"
+msgstr "Supprimer le reste {name} ?"
+
+#: ui/src/removal/removal_heading.tsx
+msgid "Remove the leftover <0>{name}</0>?"
+msgstr "Supprimer le reste <0>{name}</0> ?"
+
+#: ui/src/removal/open_removal_window.tsx
 msgid "Remove the worktree {name}?"
 msgstr "Supprimer le worktree {name} ?"
 
@@ -980,8 +1046,13 @@ msgstr "Supprimer le worktree <0>{name}</0> ?"
 
 #: ui/src/actions/menu_entries.ts
 #: ui/src/instances/panel/remove_section.tsx
+#: ui/src/projects/unregistered_row.tsx
 msgid "Remove the worktree…"
 msgstr "Supprimer le worktree…"
+
+#: ui/src/projects/leftover_row.tsx
+msgid "Remove…"
+msgstr "Supprimer…"
 
 #: ui/src/removal/confirm_button.tsx
 #: ui/src/removal/removal_stage.ts
@@ -1078,6 +1149,10 @@ msgstr "Sessions"
 msgid "several remotes"
 msgstr "plusieurs dépôts distants"
 
+#: ui/src/removal/sentences.ts
+msgid "Something is mounted on {path}."
+msgstr "Quelque chose est monté sur {path}."
+
 #: ui/src/actions/availability.ts
 #: ui/src/actions/definitions.ts
 msgid "Start"
@@ -1170,6 +1245,10 @@ msgstr "systemd est injoignable : rien n'a été supprimé de {name}"
 msgid "systemd is unreachable: nothing was done on {name}"
 msgstr "systemd est injoignable : rien n'a été fait sur {name}"
 
+#: ui/src/removal/refusal_box.tsx
+msgid "Take the folder back in a terminal, then come back:"
+msgstr "Reprenez le dossier dans un terminal, puis revenez :"
+
 #: ui/src/projects/broken_link_note.tsx
 msgid "The <0>.git</0> file of this folder does not say plainly which worktree it was, so no repair is offered. It may hold work in progress."
 msgstr "Le fichier <0>.git</0> de ce dossier ne dit pas clairement de quel worktree il s’agissait : aucune réparation n’est proposée. Il peut contenir du travail en cours."
@@ -1193,6 +1272,10 @@ msgstr "L'interface devslot ne répond plus."
 #: ui/src/removal/gone_rows.ts
 msgid "The folder no longer exists."
 msgstr "Le dossier n'existe plus."
+
+#: ui/src/removal/sentences.ts
+msgid "The instance {name} is registered inside it."
+msgstr "L’instance {name} est inscrite dedans."
 
 #: ui/src/removal/removal_stage.ts
 msgid "The interface no longer answers: the removal is impossible for now."
@@ -1269,6 +1352,14 @@ msgstr "Le worktree a changé depuis l'aperçu."
 #: ui/src/removal/sentences.ts
 msgid "The worktree is locked: git worktree unlock first, in a terminal."
 msgstr "Le worktree est verrouillé : git worktree unlock d'abord, dans un terminal."
+
+#: ui/src/removal/refusal_box.tsx
+msgid "This command lists the files, then asks for confirmation:"
+msgstr "Cette commande liste les fichiers, puis demande confirmation :"
+
+#: ui/src/projects/leftover_row.tsx
+msgid "This folder holds files that git cannot check. This command lists them, then asks for confirmation:"
+msgstr "Ce dossier contient des fichiers que git ne peut pas vérifier. Cette commande les liste, puis demande confirmation :"
 
 #: ui/src/projects/broken_link_note.tsx
 msgid "This folder names the same record as the worktree <0>{owner}</0>. A repair could take that worktree’s registration, so none is offered. It may hold work in progress."

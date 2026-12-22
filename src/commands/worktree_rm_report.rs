@@ -259,6 +259,9 @@ pub struct PreviewReport {
     /// Only for a gone folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remains: Option<RemainsReport>,
+    /// Only for a leftover without any file: how many folders go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty_folders: Option<usize>,
     pub kept: Option<KeptReport>,
 }
 

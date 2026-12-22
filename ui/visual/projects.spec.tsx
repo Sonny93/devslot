@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
-import { fetchState } from '#api.ts';
+import { fetchRemovalPreview, fetchState, postRemoval } from '#api.ts';
+import { buildPreview } from '#removal/preview_factory.ts';
 import {
 	animationsEnd,
 	find,
@@ -45,6 +46,16 @@ const rowOf = (title: string) =>
 	)!;
 
 const removeItem = () => menuItem(/^Supprimer/);
+const dialog = () => page.getByRole('dialog');
+const removeLeftover = () =>
+	main().getByRole('button', { name: 'Supprimer… ancien-import' });
+
+function answerPreview(overrides: object) {
+	vi.mocked(fetchRemovalPreview).mockResolvedValue({
+		status: 200,
+		body: { ok: true, result: buildPreview(overrides) },
+	});
+}
 
 beforeEach(() => {
 	resetApi();
@@ -152,14 +163,32 @@ describe('the page of a project', () => {
 		await expect.element(main().getByText(/^Dernière livraison/)).toBeVisible();
 	});
 
-	it('should offer only to copy the path of an unregistered worktree', async () => {
+	it('should offer to copy the path of an unregistered worktree and to remove it', async () => {
 		await mountApp(WIDE);
 		await openProject(PROJECT_ENTRY);
 
 		await menuButtonOf('essai-tri').click();
 
 		await expect.element(menuItem('Copier le chemin')).toBeVisible();
-		await expect.element(removeItem()).not.toBeInTheDocument();
+		await expect.element(removeItem()).toBeVisible();
+	});
+
+	it('should remove an unregistered worktree under its identifier', async () => {
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+
+		await menuButtonOf('essai-tri').click();
+		await removeItem().click();
+		await dialog().getByRole('button', { name: 'Supprimer essai-tri' }).click();
+
+		expect(fetchRemovalPreview).toHaveBeenCalledWith(
+			'checkout.88e7712a8c225b08',
+			expect.any(AbortSignal)
+		);
+		expect(postRemoval).toHaveBeenCalledWith(
+			'checkout.88e7712a8c225b08',
+			'9f2c4a1b7e3d0c55'
+		);
 	});
 
 	it('should offer a repair and no removal behind a broken link', async () => {
@@ -176,12 +205,62 @@ describe('the page of a project', () => {
 		).toEqual(['Copier la commande pour export-csv']);
 	});
 
-	it('should offer nothing on a leftover', async () => {
+	it('should remove an empty leftover once its preview is read', async () => {
+		answerPreview({ branch: null, instance: null, empty_folders: 3 });
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+
+		await removeLeftover().click();
+		await expect
+			.element(dialog().getByText('3 dossiers vides supprimés'))
+			.toBeVisible();
+		await dialog()
+			.getByRole('button', { name: 'Supprimer ancien-import' })
+			.click();
+
+		expect(postRemoval).toHaveBeenCalledWith(
+			'checkout.1938174448b2e447',
+			'9f2c4a1b7e3d0c55'
+		);
+	});
+
+	it('should give the command that takes back a leftover of another user', async () => {
+		answerPreview({
+			path: "/home/me/it's here",
+			removable: false,
+			blockers: [{ code: 'foreign_owner', path: "/home/me/it's here/db" }],
+		});
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+
+		await removeLeftover().click();
+
+		await expect
+			.element(
+				dialog().getByText(`sudo chown -R "$USER" '/home/me/it'\\''s here'`, {
+					exact: true,
+				})
+			)
+			.toBeVisible();
+		await expect
+			.element(
+				dialog().getByRole('button', { name: 'Supprimer ancien-import' })
+			)
+			.not.toBeInTheDocument();
+	});
+
+	it('should only give the command of a leftover that holds files', async () => {
 		await mountApp(WIDE);
 
 		await openProject(PROJECT_ENTRY);
 
-		expect(rowOf('ancien-import').querySelector('button')).toBeNull();
+		const row = rowOf('a traiter');
+		expect(row.textContent).toContain(
+			'ds worktree rm --id 1e34bf3fb2aef60c --force'
+		);
+		expect(
+			Array.from(row.querySelectorAll('button'), (button) => button.textContent)
+		).toEqual(['Copier la commande pour a traiter']);
 	});
 
 	it('should give the command that configures a project', async () => {

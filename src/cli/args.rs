@@ -528,7 +528,7 @@ pub enum InternalAction {
     UiAction {
         /// The label of the action, such as `start` or `stop-all`
         action: String,
-        /// The name of the instance
+        /// The name of the instance, or `checkout.<identifier>`
         instance: String,
         /// The digest a removal was confirmed with
         digest: Option<String>,

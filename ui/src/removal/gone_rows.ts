@@ -25,7 +25,7 @@ function databaseNames({ shared_databases: databases }: Preview): string[] {
 	);
 }
 
-function remainRows(preview: Preview, remains: Remains): CheckRow[] {
+export function remainRows(preview: Preview, remains: Remains): CheckRow[] {
 	const app = remains.app ? [i18n._(APP_STATES[remains.app])] : [];
 	const rows = [
 		...fateRow(t`Containers`, remains.containers),

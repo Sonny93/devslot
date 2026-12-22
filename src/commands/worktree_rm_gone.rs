@@ -315,6 +315,7 @@ impl GoneRemoval<'_> {
             deletes_ignored_files: false,
             shared_databases: databases,
             remains,
+            empty_folders: None,
             kept: None,
         }
     }

@@ -1,24 +1,79 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 
 import { verbatim } from '#i18n/verbatim.tsx';
-import { projectLabel, projectOf } from '#instances/instances.ts';
-import type { Instance } from '#instances/types.ts';
+import type { RemovalSubject } from '#removal/removal_subject.ts';
 import { Icon } from '#shell/icons.tsx';
 
-type RemovalHeadingProps = { instance: Instance; machine: string };
+function Title({ subject }: Readonly<{ subject: RemovalSubject }>) {
+	const name = verbatim(subject.name);
 
-export function RemovalHeading({
-	instance,
-	machine: hostName,
-}: Readonly<RemovalHeadingProps>) {
+	switch (subject.kind) {
+		case 'worktree':
+			return (
+				<Trans>
+					Remove the worktree{' '}
+					<span data-may-break="instance-title">{name}</span>?
+				</Trans>
+			);
+		case 'leftover':
+			return (
+				<Trans>
+					Remove the leftover{' '}
+					<span data-may-break="instance-title">{name}</span>?
+				</Trans>
+			);
+		case 'instance':
+			return (
+				<Trans>
+					Remove the instance{' '}
+					<span data-may-break="instance-title">{name}</span>?
+				</Trans>
+			);
+	}
+}
+
+type RemovalHeadingProps = { subject: RemovalSubject; machine: string };
+
+/** A leftover has no branch git knows: its path says which folder it is. */
+function Details({ subject, machine: hostName }: RemovalHeadingProps) {
 	const { t } = useLingui();
-	const name = verbatim(instance.name);
-	const branch = verbatim(instance.branch ?? t`detached`);
+	const branch = verbatim(subject.branch ?? t`detached`);
 	const machine = verbatim(hostName);
 	const project = (
-		<span className="removal-project">{projectLabel(projectOf(instance))}</span>
+		<span className="removal-project">{subject.projectName}</span>
 	);
 
+	if (subject.kind === 'leftover') {
+		return (
+			<>
+				<p className="muted-small">
+					<Trans>
+						Project {project} on {machine}
+					</Trans>
+				</p>
+				<p className="muted-small mono" data-may-break="path">
+					{subject.path}
+				</p>
+			</>
+		);
+	}
+	return (
+		<p className="muted-small">
+			<Trans>
+				Branch{' '}
+				<span className="mono" data-may-break="branch">
+					{branch}
+				</span>
+				, project {project} on {machine}
+			</Trans>
+		</p>
+	);
+}
+
+export function RemovalHeading({
+	subject,
+	machine,
+}: Readonly<RemovalHeadingProps>) {
 	return (
 		<div className="removal-heading">
 			<span className="removal-mark">
@@ -26,27 +81,9 @@ export function RemovalHeading({
 			</span>
 			<div className="removal-title">
 				<h2>
-					{instance.worktree === true ? (
-						<Trans>
-							Remove the worktree{' '}
-							<span data-may-break="instance-title">{name}</span>?
-						</Trans>
-					) : (
-						<Trans>
-							Remove the instance{' '}
-							<span data-may-break="instance-title">{name}</span>?
-						</Trans>
-					)}
+					<Title subject={subject} />
 				</h2>
-				<p className="muted-small">
-					<Trans>
-						Branch{' '}
-						<span className="mono" data-may-break="branch">
-							{branch}
-						</span>
-						, project {project} on {machine}
-					</Trans>
-				</p>
+				<Details subject={subject} machine={machine} />
 			</div>
 		</div>
 	);

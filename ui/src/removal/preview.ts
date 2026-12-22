@@ -17,7 +17,9 @@ export type Remains = {
 export type Preview = {
 	path?: string;
 	folder?: 'present' | 'missing';
+	instance?: string | null;
 	remains?: Remains;
+	empty_folders?: number;
 	shared_databases?: { server: string; database: string }[];
 	branch?: { name?: string; will_be_deleted?: boolean } | null;
 	removable: boolean;

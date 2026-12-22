@@ -1,10 +1,14 @@
 //! The routes of the server and the fixed `ds` command behind each one. The
-//! only parts of a request that reach a command line are an instance name and
-//! a removal digest, both validated here on the raw path segment.
+//! only parts of a request that reach a command line are an instance name or a
+//! folder identifier, and a removal digest, all validated here on the raw path
+//! segment.
 
 const MAX_NAME_LENGTH: usize = 255;
 const DIGEST_LENGTH: usize = 16;
 const LOG_LINES: &str = "200";
+/// Marks the key of a folder asked by its identifier: an instance name holds
+/// no dot, so the two never meet.
+const CHECKOUT_PREFIX: &str = "checkout.";
 
 /// A page or file the server holds, by its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +48,10 @@ pub enum ActionKind {
     },
 }
 
-/// An action on a named instance.
+/// An action on an instance or a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionRequest {
-    /// The instance, validated.
+    /// The instance name, or `checkout.<identifier>`, validated.
     pub instance: String,
     /// What to do to it.
     pub kind: ActionKind,
@@ -60,7 +64,7 @@ pub enum Route {
     Asset(Asset),
     /// The listing of the machine.
     State,
-    /// A read of one instance.
+    /// A read of one instance or folder, by its key.
     Read(ReadKind, String),
     /// A change to one instance.
     Act(ActionRequest),
@@ -105,9 +109,15 @@ impl ActionKind {
         }
     }
 
+    /// Whether the action exists for `key`: a folder without instance is only
+    /// ever removed.
+    pub fn applies_to(&self, key: &str) -> bool {
+        is_valid_name(key) || (is_checkout_key(key) && matches!(self, Self::Remove { .. }))
+    }
+
     /// The arguments of the `ds` command, after the program name.
-    pub fn command(&self, instance: &str) -> Vec<String> {
-        let target = instance_argument(instance);
+    pub fn command(&self, key: &str) -> Vec<String> {
+        let target = target_argument(key);
         match self {
             Self::Start => vec!["up".to_owned(), target],
             Self::Restart => vec!["restart".to_owned(), target],
@@ -132,8 +142,8 @@ impl ActionKind {
 
 impl ReadKind {
     /// The arguments of the `ds` command, after the program name.
-    pub fn command(self, instance: &str) -> Vec<String> {
-        let target = instance_argument(instance);
+    pub fn command(self, key: &str) -> Vec<String> {
+        let target = target_argument(key);
         match self {
             Self::Logs => vec![
                 "logs".to_owned(),
@@ -157,8 +167,26 @@ pub fn state_command() -> Vec<String> {
     vec!["ls".to_owned(), "--json".to_owned()]
 }
 
-fn instance_argument(instance: &str) -> String {
-    format!("--instance={instance}")
+fn target_argument(key: &str) -> String {
+    match key.strip_prefix(CHECKOUT_PREFIX) {
+        Some(id) => format!("--id={id}"),
+        None => format!("--instance={key}"),
+    }
+}
+
+fn is_checkout_key(key: &str) -> bool {
+    key.strip_prefix(CHECKOUT_PREFIX)
+        .is_some_and(is_valid_checkout_id)
+}
+
+/// Whether `key` is an instance name, or names a folder by its identifier.
+pub fn is_valid_key(key: &str) -> bool {
+    is_valid_name(key) || is_checkout_key(key)
+}
+
+/// Whether `text` is the identifier of a folder: 16 lowercase hex digits.
+fn is_valid_checkout_id(text: &str) -> bool {
+    is_valid_digest(text)
 }
 
 /// Whether `name` is `[a-z0-9][a-z0-9_-]{0,254}`.
@@ -200,6 +228,7 @@ pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
         ["assets", "app.js"] => allow_get(is_post, Route::Asset(Asset::Script)),
         ["api", "state"] => allow_get(is_post, Route::State),
         ["api", "instances", name, rest @ ..] => instance_route(is_post, name, rest),
+        ["api", "checkouts", id, rest @ ..] => checkout_route(is_post, id, rest),
         _ => Err(RouteError::NotFound),
     }
 }
@@ -211,11 +240,29 @@ fn allow_get(is_post: bool, route: Route) -> Result<Route, RouteError> {
     Ok(route)
 }
 
+/// A folder without instance has its removal and nothing else.
+fn checkout_route(is_post: bool, id: &str, rest: &[&str]) -> Result<Route, RouteError> {
+    if !is_valid_checkout_id(id) {
+        return Err(RouteError::InvalidName);
+    }
+    match rest {
+        ["removal" | "remove", ..] => {
+            instance_route_of(is_post, &format!("{CHECKOUT_PREFIX}{id}"), rest)
+        }
+        _ => Err(RouteError::NotFound),
+    }
+}
+
 fn instance_route(is_post: bool, name: &str, rest: &[&str]) -> Result<Route, RouteError> {
     if !is_valid_name(name) {
         return Err(RouteError::InvalidName);
     }
-    let instance = name.to_owned();
+    instance_route_of(is_post, name, rest)
+}
+
+/// The route below `key`, which is valid.
+fn instance_route_of(is_post: bool, key: &str, rest: &[&str]) -> Result<Route, RouteError> {
+    let instance = key.to_owned();
     let action = |kind| {
         if is_post {
             Ok(Route::Act(ActionRequest {
@@ -317,6 +364,47 @@ mod tests {
     }
 
     #[test]
+    fn should_address_a_folder_by_its_identifier_apart_from_instance_names() {
+        let preview = command_of("GET", "/api/checkouts/0123456789abcdef/removal");
+        let removal = command_of("POST", &format!("/api/checkouts/{DIGEST}/remove/{DIGEST}"));
+        let instance = command_of("GET", "/api/instances/0123456789abcdef/removal");
+
+        assert_eq!(
+            preview,
+            strings(&[
+                "worktree",
+                "rm",
+                "--id=0123456789abcdef",
+                "--dry-run",
+                "--json"
+            ])
+        );
+        assert_eq!(removal[2], "--id=0123456789abcdef");
+        assert_eq!(instance[2], "--instance=0123456789abcdef");
+    }
+
+    #[test]
+    fn should_offer_nothing_but_the_removal_of_a_folder() {
+        for target in [
+            "/api/checkouts/0123456789abcdef/start",
+            "/api/checkouts/0123456789abcdef/logs",
+            "/api/checkouts/0123456789abcdef",
+        ] {
+            assert_eq!(route("POST", target), Err(RouteError::NotFound), "{target}");
+        }
+        for id in [
+            "app-1",
+            "0123456789ABCDEF",
+            "--force",
+            "checkout.0123456789abcdef",
+        ] {
+            let target = format!("/api/checkouts/{id}/removal");
+            assert_eq!(route("GET", &target), Err(RouteError::InvalidName), "{id}");
+        }
+        assert!(!ActionKind::Start.applies_to("checkout.0123456789abcdef"));
+    }
+
+    #[test]
     fn should_never_pass_force_to_a_command() {
         let kinds = [
             ActionKind::Start,
@@ -329,11 +417,13 @@ mod tests {
         ];
 
         for kind in kinds {
-            let command = kind.command("a");
-            assert!(
-                !command.iter().any(|argument| argument.contains("force")),
-                "{command:?}"
-            );
+            for key in ["a", "checkout.0123456789abcdef"] {
+                let command = kind.command(key);
+                assert!(
+                    !command.iter().any(|argument| argument.contains("force")),
+                    "{command:?}"
+                );
+            }
         }
     }
 

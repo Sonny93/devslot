@@ -11,6 +11,7 @@ import { usePage } from '#page/page_context.ts';
 import { BrokenLinkNote } from '#projects/broken_link_note.tsx';
 import { checkoutOfInstance } from '#projects/inventory.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
+import { subjectOfInstance } from '#removal/removal_subject.ts';
 import { Icon } from '#shell/icons.tsx';
 
 function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
@@ -20,7 +21,7 @@ function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
 	const open = () => {
 		if (blockedBy !== null) return;
 		openRemovalWindow({
-			instance,
+			subject: subjectOfInstance(instance),
 			machine: snapshot.machine,
 			openerSelector: '[data-remove-button]',
 		});

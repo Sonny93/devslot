@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest';
 
 import { buildInstance } from '#instances/instance_factory.ts';
 import { RemovalHeading } from '#removal/removal_heading.tsx';
+import { subjectOfInstance } from '#removal/removal_subject.ts';
 
 function renderHeading(branch: string): string {
 	const heading = createElement(RemovalHeading, {
-		instance: buildInstance({ branch }),
+		subject: subjectOfInstance(buildInstance({ branch })),
 		machine: 'bmax',
 	});
 	return renderToStaticMarkup(createElement(I18nProvider, { i18n }, heading));

@@ -1,17 +1,17 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 
-import type { Instance } from '#instances/types.ts';
 import { CheckList } from '#removal/check_list.tsx';
 import { PreviewContent } from '#removal/preview_content.tsx';
 import { RefusalBox } from '#removal/refusal_box.tsx';
 import { RemovalOutput } from '#removal/removal_output.tsx';
 import type { RemovalStage } from '#removal/removal_stage.ts';
+import type { RemovalSubject } from '#removal/removal_subject.ts';
 import { blockerSentence } from '#removal/sentences.ts';
 
-type RemovalBodyProps = { stage: RemovalStage; instance: Instance };
+type RemovalBodyProps = { stage: RemovalStage; subject: RemovalSubject };
 
-export function RemovalBody({ stage, instance }: Readonly<RemovalBodyProps>) {
+export function RemovalBody({ stage, subject }: Readonly<RemovalBodyProps>) {
 	switch (stage.id) {
 		case 'loading':
 			return (
@@ -27,7 +27,7 @@ export function RemovalBody({ stage, instance }: Readonly<RemovalBodyProps>) {
 				<PreviewContent
 					preview={stage.preview}
 					notice={stage.notice}
-					instance={instance}
+					subject={subject}
 				/>
 			);
 		case 'refused': {
@@ -40,7 +40,11 @@ export function RemovalBody({ stage, instance }: Readonly<RemovalBodyProps>) {
 				<>
 					<p className="tone-bad">{stage.message}</p>
 					<CheckList rows={rows} />
-					<RefusalBox path={stage.path} />
+					<RefusalBox
+						path={stage.path}
+						subject={subject}
+						blockers={stage.blockers}
+					/>
 				</>
 			);
 		}

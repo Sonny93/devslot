@@ -8,6 +8,7 @@ import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
 import { checkoutOfInstance } from '#projects/inventory.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
+import { subjectOfInstance } from '#removal/removal_subject.ts';
 import { Icon } from '#shell/icons.tsx';
 
 /** The entries of an instance, the same in its ⋯ menu and its context menu. */
@@ -28,7 +29,7 @@ export function InstanceMenuItems({
 		if (id === 'copy_path') return copyPath(instance.path);
 		if (id === 'remove') {
 			return openRemovalWindow({
-				instance,
+				subject: subjectOfInstance(instance),
 				machine: snapshot.machine,
 				openerSelector: `[data-menu-of="${CSS.escape(instance.name)}"]`,
 			});

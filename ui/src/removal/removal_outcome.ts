@@ -13,6 +13,9 @@ export type RemovalOutcome = Outcome & {
 		| { kind: 'refused'; blockers: Blocker[] };
 };
 
+/** A leftover is a folder git does not know: it has no branch to report. */
+export type RemovedFolder = { hasBranch: boolean };
+
 type RemovalResult = {
 	outcome?: unknown;
 	code?: unknown;
@@ -40,13 +43,25 @@ function errorMessage(name: string, error: unknown): string | null {
 	return errorTextOf(error, name);
 }
 
-function removedOutcome(name: string, result: RemovalResult): RemovalOutcome {
-	const branch =
-		result.branch === 'deleted' ? t`branch deleted` : t`branch kept`;
+function removedMessage(
+	name: string,
+	{ branch }: RemovalResult,
+	{ hasBranch }: Readonly<RemovedFolder>
+): string {
+	if (!hasBranch) return t`${name} removed`;
+	const fate = branch === 'deleted' ? t`branch deleted` : t`branch kept`;
+	return t`${name} removed, ${fate}`;
+}
+
+function removedOutcome(
+	name: string,
+	result: RemovalResult,
+	folder: Readonly<RemovedFolder>
+): RemovalOutcome {
 	const warnings = Array.isArray(result.warnings) ? result.warnings : [];
 	return {
 		kind: 'success',
-		message: t`${name} removed, ${branch}`,
+		message: removedMessage(name, result, folder),
 		output: warnings
 			.filter((warning) => typeof warning === 'string')
 			.join('\n'),
@@ -119,7 +134,8 @@ function failedOutcome(
  */
 export function removalOutcomeOf(
 	name: string,
-	answer: Readonly<Answer>
+	answer: Readonly<Answer>,
+	folder: Readonly<RemovedFolder> = { hasBranch: true }
 ): RemovalOutcome {
 	const { status, body } = answer;
 	if (body === null || typeof body !== 'object') return lostOutcome(name);
@@ -127,7 +143,7 @@ export function removalOutcomeOf(
 	const { ok, error, result } = content;
 	const isRemoved = status === 200 && ok === true;
 	if (isRemoved && result?.outcome === 'removed') {
-		return removedOutcome(name, result);
+		return removedOutcome(name, result, folder);
 	}
 	if (status === 409 && error === 'instance_busy') return busyOutcome(name);
 	if (result?.outcome === 'refused') {

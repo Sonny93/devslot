@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { removalOutcomeOf } from '#removal/removal_outcome.ts';
 
 describe('removalOutcomeOf', () => {
+	it('should speak of no branch once a leftover is gone', () => {
+		const result = { outcome: 'removed', branch: 'kept' };
+
+		const outcome = removalOutcomeOf(
+			'a',
+			{ status: 200, body: { ok: true, result } },
+			{ hasBranch: false }
+		);
+
+		expect(outcome.message).toBe('a supprimé');
+	});
+
 	it('should say that the worktree is gone and what became of its branch', () => {
 		const result = { outcome: 'removed', branch: 'kept', warnings: ['x'] };
 

@@ -2,41 +2,50 @@ import { i18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
 import { Modal } from '@minimalstuff/ui';
 
-import type { Instance } from '#instances/types.ts';
+import type { RemovalSubject } from '#removal/removal_subject.ts';
 import { RemovalWindow } from '#removal/removal_window.tsx';
 
 type RemovalRequest = {
-	instance: Instance;
+	subject: RemovalSubject;
 	machine: string;
 	/** Selects the control the focus goes back to, when it is still there. */
 	openerSelector: string;
 };
 
+function titleOf({ kind, name }: Readonly<RemovalSubject>): string {
+	switch (kind) {
+		case 'worktree':
+			return t`Remove the worktree ${name}?`;
+		case 'leftover':
+			return t`Remove the leftover ${name}?`;
+		case 'instance':
+			return t`Remove the instance ${name}?`;
+	}
+}
+
 export function openRemovalWindow({
-	instance,
+	subject,
 	machine,
 	openerSelector,
 }: Readonly<RemovalRequest>): void {
 	const returnFocusRef = {
 		get current() {
-			return document.querySelector<HTMLElement>(openerSelector);
+			return (
+				document.querySelector<HTMLElement>(openerSelector) ??
+				document.querySelector<HTMLElement>('main')
+			);
 		},
 	};
-	const { name, worktree } = instance;
-	const titleOf = () =>
-		worktree === true
-			? t`Remove the worktree ${name}?`
-			: t`Remove the instance ${name}?`;
 	const opened = Modal.call({
-		'aria-label': titleOf(),
+		'aria-label': titleOf(subject),
 		size: 'md',
 		returnFocusRef,
 		children: (close) => (
-			<RemovalWindow instance={instance} machine={machine} close={close} />
+			<RemovalWindow subject={subject} machine={machine} close={close} />
 		),
 	});
 	const stopRenaming = i18n.on('change', () => {
-		Modal.update(opened, { 'aria-label': titleOf() });
+		Modal.update(opened, { 'aria-label': titleOf(subject) });
 	});
 	void opened.finally(stopRenaming);
 }

@@ -100,4 +100,10 @@ describe('nothingToLoseText', () => {
 		expect(nothingToLoseText(buildPreview())).toContain('fichiers ignorés');
 		expect(nothingToLoseText(preview)).toBe("Rien à perdre d'après devslot.");
 	});
+
+	it('should speak of no instance data for a folder without instance', () => {
+		const unregistered = buildPreview({ instance: null });
+
+		expect(nothingToLoseText(unregistered)).not.toContain('instance');
+	});
 });

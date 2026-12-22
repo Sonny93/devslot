@@ -244,6 +244,12 @@ impl LeftoverRemoval {
             deletes_ignored_files: examination.files() > 0,
             shared_databases,
             remains,
+            empty_folders: examination
+                .contents
+                .as_ref()
+                .ok()
+                .filter(|contents| contents.files == 0)
+                .map(|contents| contents.directories.len()),
             kept: None,
         }
     }

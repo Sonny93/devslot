@@ -233,6 +233,7 @@ fn should_remove_nothing_for_an_identifier_or_a_preview_that_no_longer_holds() {
     let fresh = sandbox.remove(&id, &["--yes", "--json"]);
 
     assert_eq!(preview["removable"], true);
+    assert!(preview["empty_folders"].as_u64().unwrap() >= 1);
     assert_eq!(unknown.status, 4, "{}", unknown.stderr);
     assert_eq!(name.status, 2, "{}", name.stderr);
     assert_eq!(stale.status, 1, "{}", stale.stderr);

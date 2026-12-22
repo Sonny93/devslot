@@ -10,6 +10,8 @@ export type Checkout = {
 	instance: string | null;
 	/** For a broken link: whether a repair may be proposed. */
 	is_repairable?: boolean;
+	/** For a leftover: whether it holds no file, only folders. */
+	is_empty?: boolean;
 	/** The worktree whose record a repair would take. */
 	record_owner?: string;
 };

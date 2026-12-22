@@ -17,6 +17,10 @@ export type Blocker = {
 	title?: string | null;
 	pid?: number;
 	comm?: string;
+	/** For a leftover: the entry that stands in the way. */
+	path?: string;
+	/** For a leftover: an instance registered below it. */
+	name?: string;
 };
 
 export type ReportedProcess = { pid?: number; comm?: string };
@@ -58,6 +62,19 @@ const BLOCKER_TEXTS: Record<string, (blocker: Blocker) => string> = {
 	busy: () => t`Another creation or removal of this worktree is running.`,
 	git_failed: () => t`git could not examine the worktree.`,
 	app_not_stopped: () => t`The app of the instance could not be stopped.`,
+	holds_files: ({ count = 0 }) =>
+		plural(count, {
+			one: 'It holds # file git cannot check.',
+			other: 'It holds # files git cannot check.',
+		}),
+	nested_repository: ({ path = unknownText() }) =>
+		t`A git repository is inside: ${path}.`,
+	mount_point: ({ path = unknownText() }) =>
+		t`Something is mounted on ${path}.`,
+	foreign_owner: ({ path = unknownText() }) =>
+		t`${path} belongs to another user: devslot cannot delete it.`,
+	holds_instance: ({ name = unknownText() }) =>
+		t`The instance ${name} is registered inside it.`,
 };
 
 const KEPT_TEXTS: Record<string, MessageDescriptor> = {
@@ -102,4 +119,22 @@ export function shellWord(text: string): string {
 /** The same preview in a terminal, never the forcing option. */
 export function terminalCommandOf(path: string): string {
 	return `ds worktree rm ${shellWord(path)}`;
+}
+
+/** The preview of a folder asked by its identifier, which deletes nothing. */
+export function previewCommandOf(id: string): string {
+	return `ds worktree rm --id ${shellWord(id)} --dry-run`;
+}
+
+/**
+ * For a leftover with files only: the terminal lists them and asks before it
+ * deletes them.
+ */
+export function forcedRemovalCommandOf(id: string): string {
+	return `ds worktree rm --id ${shellWord(id)} --force`;
+}
+
+/** Gives a folder a container wrote as root back to the user. */
+export function takeBackCommandOf(path: string): string {
+	return `sudo chown -R "$USER" ${shellWord(path)}`;
 }

@@ -11,7 +11,7 @@ use super::action_files::{
     running_path, write_json,
 };
 use super::command::{RunFailure, run};
-use super::routes::{ActionKind, is_valid_name};
+use super::routes::ActionKind;
 use crate::cli::exit_code;
 use crate::error::ToolError;
 use crate::kept_worktrees::utc_timestamp;
@@ -28,7 +28,8 @@ const USAGE_MESSAGE: &str = "ds: error: this command is run by the web interface
 /// Runs the action named by `label` on `instance`. Exits 0 once the result is
 /// written, whatever the command did.
 pub fn run_ui_action(label: &str, instance: &str, digest: Option<&str>) -> Result<u8, ToolError> {
-    let Some(kind) = ActionKind::parse(label, digest).filter(|_| is_valid_name(instance)) else {
+    let Some(kind) = ActionKind::parse(label, digest).filter(|kind| kind.applies_to(instance))
+    else {
         eprintln!("{USAGE_MESSAGE}");
         return Ok(exit_code::USAGE);
     };
