@@ -359,6 +359,38 @@ fn should_keep_a_remote_branch_that_only_lags_behind_when_the_local_base_is_stal
 }
 
 #[test]
+fn should_keep_a_remote_branch_that_only_lags_behind_when_the_local_base_has_diverged() {
+    let (sandbox, worktree) = sandbox_on_lot();
+    let remote = connect(&sandbox);
+    let (_folder, lot) = check_out_lot(&sandbox);
+    commit_file(&lot, "unpushed.txt", "0\n");
+    git_run(&worktree, &["rebase", "-q", LOT]);
+    let colleague = tempfile::tempdir().unwrap();
+    let url = remote.path().display().to_string();
+    git_run(colleague.path(), &["clone", "-q", "-b", LOT, &url, "."]);
+    commit_file(colleague.path(), "lagging.txt", "1\n");
+    git_run(
+        colleague.path(),
+        &["push", "-q", "origin", "HEAD:refs/heads/feature"],
+    );
+    commit_file(colleague.path(), "newer.txt", "2\n");
+    let upstream = format!("HEAD:refs/heads/{LOT}");
+    git_run(colleague.path(), &["push", "-q", "origin", &upstream]);
+    let lagging = git_output(remote.path(), &["rev-parse", "feature"]);
+    git_run(&sandbox.main_path(), &["fetch", "-q", "origin"]);
+    let tracking = format!("origin/{LOT}");
+    git_run(&worktree, &["merge", "-q", "--no-edit", &tracking]);
+
+    let run = sandbox.land_in(&worktree, &[]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        git_output(remote.path(), &["rev-parse", "feature"]),
+        lagging
+    );
+}
+
+#[test]
 fn should_publish_the_landing_when_git_dies_after_moving_the_base() {
     let (sandbox, worktree) = sandbox_on_lot();
     let remote = connect(&sandbox);

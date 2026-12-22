@@ -202,6 +202,7 @@ fn print_report(report: &LandReport) -> Result<u8, ToolError> {
         branch: &report.worktree.branch,
         target: &report.target,
         previous_base: &report.previous_base,
+        remote_base: None,
     };
     let mut standard_error = std::io::stderr();
     let _ = write!(
@@ -242,9 +243,13 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     let is_in_main = checkout.as_ref().is_some_and(|checkout| checkout.is_main);
     let plan = prepare_push_plan(&worktree, &target, is_in_main)?;
     let remembered = recall(&worktree.main_root, (&worktree.branch, &target))?;
+    let first_landed = remembered
+        .as_ref()
+        .map_or(&landed_commit, |remembered| &remembered.commit);
+    let remote_base = fetched_base(&worktree, &target, (&plan, first_landed))?;
     let base = match &remembered {
         Some(remembered) => remembered.base.clone(),
-        None => base_before_landing(&worktree, &target, &plan)?,
+        None => commit_id(&worktree.root, &target_reference)?,
     };
     let pending = PendingLanding {
         base,
@@ -267,6 +272,7 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         branch: &worktree.branch,
         target: &target,
         previous_base: &previous_base,
+        remote_base: remote_base.as_deref(),
     };
     let publication = publish(&plan, &request, deadline);
     if publication.is_remote_branch_settled() {
@@ -281,27 +287,24 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     })
 }
 
-/// How far the base was before this landing: the local target, or its
-/// remote-tracking branch when that one is further. A local base left behind
-/// would otherwise make a branch that holds nothing of this worktree look
-/// like it does, and it would be deleted on the remote.
-fn base_before_landing(
+/// The remote-tracking branch of the target as it is before the push: what
+/// it holds is not work of this worktree, however far behind the local base
+/// is. `None` once it holds `landed_commit`: the base was pushed already.
+fn fetched_base(
     worktree: &LinkedWorktree,
     target: &str,
-    plan: &PushPlan,
-) -> Result<String, LandFailure> {
-    let local = commit_id(&worktree.root, &format!("refs/heads/{target}"))?;
+    (plan, landed_commit): (&PushPlan, &str),
+) -> Result<Option<String>, LandFailure> {
     let PushPlan::Push { remote, .. } = plan else {
-        return Ok(local);
+        return Ok(None);
     };
     let tracking = format!("refs/remotes/{remote}/{target}");
-    if !reference_exists(&worktree.root, &tracking, None)? {
-        return Ok(local);
+    if !reference_exists(&worktree.root, &tracking, None)?
+        || is_ancestor(&worktree.root, landed_commit, &tracking)?
+    {
+        return Ok(None);
     }
-    if !is_ancestor(&worktree.root, &local, &tracking)? {
-        return Ok(local);
-    }
-    Ok(commit_id(&worktree.root, &tracking)?)
+    Ok(Some(commit_id(&worktree.root, &tracking)?))
 }
 
 /// Losing this memory only leaves a branch on the remote: never a reason to

@@ -8,9 +8,8 @@ use std::path::Path;
 use crate::checkout::CheckoutError;
 use crate::git_worktree::{is_ancestor, read_config, unset_config, write_config};
 
-const BASE_NAME: &str = "devslotLandBase";
-const COMMIT_NAME: &str = "devslotLandCommit";
-const TARGET_NAME: &str = "devslotLandTarget";
+/// One key for the three values: writing it is then atomic.
+const LANDING_NAME: &str = "devslotLanding";
 const COMMIT_ID_LENGTHS: [usize; 2] = [40, 64];
 
 /// A landing whose remote branch is not settled yet.
@@ -35,14 +34,19 @@ pub fn recall(
     main_root: &Path,
     (branch, target): (&str, &str),
 ) -> Result<Option<PendingLanding>, CheckoutError> {
-    let base = read_config(main_root, &key(branch, BASE_NAME))?;
-    let commit = read_config(main_root, &key(branch, COMMIT_NAME))?;
-    if read_config(main_root, &key(branch, TARGET_NAME))?.as_deref() != Some(target) {
-        return Ok(None);
-    }
-    let (Some(base), Some(commit)) = (base, commit) else {
+    let Some(value) = read_config(main_root, &key(branch, LANDING_NAME))? else {
         return Ok(None);
     };
+    let mut fields = value.split(' ');
+    let (Some(base), Some(commit), Some(landed_onto)) =
+        (fields.next(), fields.next(), fields.next())
+    else {
+        return Ok(None);
+    };
+    if landed_onto != target {
+        return Ok(None);
+    }
+    let (base, commit) = (base.to_owned(), commit.to_owned());
     if !is_commit_id(&base) || !is_commit_id(&commit) {
         return Ok(None);
     }
@@ -70,19 +74,8 @@ pub fn remember(
     landing: Option<&PendingLanding>,
 ) -> Result<(), CheckoutError> {
     let Some(landing) = landing else {
-        unset_config(main_root, &key(branch, BASE_NAME))?;
-        unset_config(main_root, &key(branch, COMMIT_NAME))?;
-        return unset_config(main_root, &key(branch, TARGET_NAME));
+        return unset_config(main_root, &key(branch, LANDING_NAME));
     };
-    write_config(
-        main_root,
-        (&key(branch, TARGET_NAME), &landing.target),
-        None,
-    )?;
-    write_config(main_root, (&key(branch, BASE_NAME), &landing.base), None)?;
-    write_config(
-        main_root,
-        (&key(branch, COMMIT_NAME), &landing.commit),
-        None,
-    )
+    let value = format!("{} {} {}", landing.base, landing.commit, landing.target);
+    write_config(main_root, (&key(branch, LANDING_NAME), &value), None)
 }

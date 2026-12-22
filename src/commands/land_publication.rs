@@ -73,6 +73,9 @@ pub struct PublishRequest<'a> {
     pub target: &'a str,
     /// The commit the base was at before the fast-forward.
     pub previous_base: &'a str,
+    /// The commit the remote base was last seen at, when it holds nothing of
+    /// the landing.
+    pub remote_base: Option<&'a str>,
 }
 
 /// How the base or the branch ended up on the remote.
@@ -504,9 +507,14 @@ fn reason_to_keep(
         Ok(false) => {}
         Ok(true) | Err(_) => return Some(KeptReason::InUse),
     }
-    match is_ancestor(request.worktree_root, remote_commit, request.previous_base) {
-        Ok(false) => {}
-        Ok(true) | Err(_) => return Some(KeptReason::NotMerged),
+    for known_base in [Some(request.previous_base), request.remote_base]
+        .into_iter()
+        .flatten()
+    {
+        match is_ancestor(request.worktree_root, remote_commit, known_base) {
+            Ok(false) => {}
+            Ok(true) | Err(_) => return Some(KeptReason::NotMerged),
+        }
     }
     match is_ancestor(request.worktree_root, remote_commit, base_commit) {
         Ok(true) => return None,

@@ -1090,15 +1090,15 @@ fn refused_landing() -> (Sandbox, Remote, PathBuf) {
     (sandbox, remote, worktree)
 }
 
-fn remembered_base(sandbox: &Sandbox) -> String {
-    let key = format!("branch.{FEATURE}.devslotLandBase");
+fn remembered_landing(sandbox: &Sandbox) -> String {
+    let key = format!("branch.{FEATURE}.devslotLanding");
     git_output(&sandbox.main_path(), &["config", "--get", &key])
 }
 
 #[test]
 fn should_delete_the_remote_branch_when_the_land_is_run_again_after_exit_3() {
     let (sandbox, remote, worktree) = refused_landing();
-    assert_ne!(remembered_base(&sandbox), "");
+    assert_ne!(remembered_landing(&sandbox), "");
 
     let run = sandbox.land_with_remote(&worktree);
 
@@ -1108,7 +1108,7 @@ fn should_delete_the_remote_branch_when_the_land_is_run_again_after_exit_3() {
         "land: base=pushed branch=not-needed remote-branch=deleted"
     );
     assert_eq!(remote.branch_commit(FEATURE), "");
-    assert_eq!(remembered_base(&sandbox), "");
+    assert_eq!(remembered_landing(&sandbox), "");
 }
 
 #[test]
@@ -1245,6 +1245,36 @@ fn should_keep_the_remote_branch_when_the_land_is_run_again_onto_another_target(
     git_run(&main_path, &["merge", "-q", "--ff-only", "lot/x"]);
 
     let run = sandbox.land_in(&worktree, &["--onto", &main_branch]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(remote.branch_commit(FEATURE), lagging);
+}
+
+#[test]
+fn should_keep_a_lagging_remote_branch_when_the_land_is_run_again_after_a_merge() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let main_path = sandbox.main_path();
+    let main_branch = sandbox.main_branch();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let colleague = tempfile::tempdir().unwrap();
+    let url = remote.path().display().to_string();
+    git_run(
+        colleague.path(),
+        &["clone", "-q", "-b", &main_branch, &url, "."],
+    );
+    commit_file(colleague.path(), "lagging.txt", "1\n");
+    push_branch_to(colleague.path(), "origin", FEATURE);
+    commit_file(colleague.path(), "newer.txt", "2\n");
+    push_branch_to(colleague.path(), "origin", &main_branch);
+    let lagging = remote.branch_commit(FEATURE);
+    assert_eq!(sandbox.land_with_remote(&worktree).status, 3);
+    git_run(&main_path, &["fetch", "-q", "origin"]);
+    let tracking = format!("origin/{main_branch}");
+    git_run(&worktree, &["merge", "-q", "--no-edit", &tracking]);
+
+    let run = sandbox.land_with_remote(&worktree);
 
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert_eq!(remote.branch_commit(FEATURE), lagging);
