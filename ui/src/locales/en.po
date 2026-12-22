@@ -46,13 +46,6 @@ msgstr "{0, plural, one {# port} other {# ports}}"
 msgid "{0, plural, one {# shared server} other {# shared servers}}"
 msgstr "{0, plural, one {# shared server} other {# shared servers}}"
 
-#. placeholder {0}: instances.length
-#. placeholder {0}: scoped.length
-#: ui/src/shell/sidebar.tsx
-#: ui/src/shell/summary.ts
-msgid "{0, plural, one {# worktree} other {# worktrees}}"
-msgstr "{0, plural, one {# worktree} other {# worktrees}}"
-
 #: ui/src/instances/ticket_link.tsx
 msgid "{action} the ticket of {name} on {domain}"
 msgstr "{action} the ticket of {name} on {domain}"
@@ -60,6 +53,14 @@ msgstr "{action} the ticket of {name} on {domain}"
 #: ui/src/instances/instance_texts.ts
 msgid "{cause} at {clock}."
 msgstr "{cause} at {clock}."
+
+#: ui/src/projects/kind_texts.ts
+msgid "{count, plural, one {# broken link} other {# broken links}}"
+msgstr "{count, plural, one {# broken link} other {# broken links}}"
+
+#: ui/src/projects/kind_texts.ts
+msgid "{count, plural, one {# clone} other {# clones}}"
+msgstr "{count, plural, one {# clone} other {# clones}}"
 
 #: ui/src/removal/sentences.ts
 msgid "{count, plural, one {# commit found nowhere else: it would be lost.} other {# commits found nowhere else: they would be lost.}}"
@@ -69,9 +70,25 @@ msgstr "{count, plural, one {# commit found nowhere else: it would be lost.} oth
 msgid "{count, plural, one {# instance shown} other {# instances shown}}"
 msgstr "{count, plural, one {# instance shown} other {# instances shown}}"
 
+#: ui/src/projects/kind_texts.ts
+msgid "{count, plural, one {# leftover} other {# leftovers}}"
+msgstr "{count, plural, one {# leftover} other {# leftovers}}"
+
+#: ui/src/projects/more_folders.tsx
+msgid "{count, plural, one {# other folder} other {# other folders}}"
+msgstr "{count, plural, one {# other folder} other {# other folders}}"
+
+#: ui/src/projects/other_repositories.tsx
+msgid "{count, plural, one {# other repository} other {# other repositories}}"
+msgstr "{count, plural, one {# other repository} other {# other repositories}}"
+
 #: ui/src/removal/sentences.ts
 msgid "{count, plural, one {# uncommitted change.} other {# uncommitted changes.}}"
 msgstr "{count, plural, one {# uncommitted change.} other {# uncommitted changes.}}"
+
+#: ui/src/projects/kind_texts.ts
+msgid "{count, plural, one {# unregistered worktree} other {# unregistered worktrees}}"
+msgstr "{count, plural, one {# unregistered worktree} other {# unregistered worktrees}}"
 
 #: ui/src/instances/instance_texts.ts
 msgid "{count, plural, one {session {titles}} other {sessions {titles}}}"
@@ -146,7 +163,7 @@ msgstr "{name} stopped, services included"
 msgid "{running, plural, one {# app running} other {# apps running}}"
 msgstr "{running, plural, one {# app running} other {# apps running}}"
 
-#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/counters.tsx
 msgid "{running} running"
 msgstr "{running} running"
 
@@ -162,13 +179,19 @@ msgstr "{server} shared, database {database}"
 msgid "{serverCount} for {servedCount}"
 msgstr "{serverCount} for {servedCount}"
 
-#: ui/src/instances/list/instance_list.tsx
+#: ui/src/projects/project_group.tsx
+#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/summary.ts
 msgid "{total, plural, one {# worktree} other {# worktrees}}"
 msgstr "{total, plural, one {# worktree} other {# worktrees}}"
 
-#: ui/src/shell/sidebar.tsx
+#: ui/src/shell/counters.tsx
 msgid "{total, plural, one {worktree} other {worktrees}}"
 msgstr "{total, plural, one {worktree} other {worktrees}}"
+
+#: ui/src/projects/more_folders.tsx
+msgid "<0>{total}:</0> {details}"
+msgstr "<0>{total}:</0> {details}"
 
 #: ui/src/shell/sidebar.tsx
 msgid "<0>ds ui</0> listens on <1>127.0.0.1:{port}</1>, never on the network."
@@ -191,6 +214,7 @@ msgid "a session was using it"
 msgstr "a session was using it"
 
 #: ui/src/instances/list/instance_row.tsx
+#: ui/src/projects/checkout_row.tsx
 msgid "Actions of {name}"
 msgstr "Actions of {name}"
 
@@ -264,6 +288,10 @@ msgstr "App of {name} stopped"
 msgid "at {clock}"
 msgstr "at {clock}"
 
+#: ui/src/projects/landing.ts
+msgid "authentication"
+msgstr "authentication"
+
 #: ui/src/removal/check_rows.ts
 #: ui/src/removal/gone_rows.ts
 #: ui/src/removal/removal_body.tsx
@@ -287,6 +315,10 @@ msgstr "branch deleted"
 msgid "branch kept"
 msgstr "branch kept"
 
+#: ui/src/projects/kind_texts.ts
+msgid "broken link"
+msgstr "broken link"
+
 #: ui/src/shell/language_select.tsx
 msgid "Browser language"
 msgstr "Browser language"
@@ -295,6 +327,10 @@ msgstr "Browser language"
 msgid "Cancel"
 msgstr "Cancel"
 
+#: ui/src/projects/kind_texts.ts
+msgid "clone"
+msgstr "clone"
+
 #: ui/src/removal/removal_buttons.tsx
 msgid "Close"
 msgstr "Close"
@@ -302,6 +338,10 @@ msgstr "Close"
 #: ui/src/shell/instance_panel.tsx
 msgid "Close the panel"
 msgstr "Close the panel"
+
+#: ui/src/projects/landing.ts
+msgid "commits outside the base"
+msgstr "commits outside the base"
 
 #: ui/src/services/shared_servers.ts
 msgid "common"
@@ -324,6 +364,7 @@ msgid "Copy"
 msgstr "Copy"
 
 #: ui/src/actions/menu_entries.ts
+#: ui/src/projects/checkout_row.tsx
 msgid "Copy the path"
 msgstr "Copy the path"
 
@@ -365,6 +406,10 @@ msgstr "devslot first shows what would be lost. The interface never forces."
 msgid "devslot had not been able to check everything"
 msgstr "devslot had not been able to check everything"
 
+#: ui/src/projects/not_configured_card.tsx
+msgid "devslot is not configured here yet. In a terminal:"
+msgstr "devslot is not configured here yet. In a terminal:"
+
 #: ui/src/removal/removal_outcome.ts
 msgid "devslot refused to remove {name}: nothing was removed"
 msgstr "devslot refused to remove {name}: nothing was removed"
@@ -394,6 +439,10 @@ msgstr "Docker or systemd did not answer: what is left is unknown."
 #: ui/src/services/services_page.tsx
 msgid "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
 msgstr "ds creates a shared server when an instance first needs it and removes it when none uses it any more. Stopping an app never touches it."
+
+#: ui/src/projects/not_configured_card.tsx
+msgid "ds init suggests the configuration, ds doctor says what is missing."
+msgstr "ds init suggests the configuration, ds doctor says what is missing."
 
 #: ui/src/state/reading.ts
 msgid "ds ls failed."
@@ -523,6 +572,10 @@ msgstr "Language"
 msgid "Last action"
 msgstr "Last action"
 
+#: ui/src/projects/landing_line.tsx
+msgid "Last landing: <0>{branch}</0> to <1>{target}</1>,"
+msgstr "Last landing: <0>{branch}</0> to <1>{target}</1>,"
+
 #: ui/src/state/reading.ts
 msgid "Last successful read at {lastReadClock}."
 msgstr "Last successful read at {lastReadClock}."
@@ -531,9 +584,17 @@ msgstr "Last successful read at {lastReadClock}."
 msgid "Left running"
 msgstr "Left running"
 
+#: ui/src/projects/kind_texts.ts
+msgid "leftover"
+msgstr "leftover"
+
 #: ui/src/format.ts
 msgid "less than a minute"
 msgstr "less than a minute"
+
+#: ui/src/projects/checkout_row.tsx
+msgid "Listed only: devslot does not manage clones."
+msgstr "Listed only: devslot does not manage clones."
 
 #: ui/src/instances/panel/journal_lines.tsx
 msgid "Log of {name}"
@@ -566,6 +627,10 @@ msgstr "Main checkout of {project}: it cannot be removed from here."
 #: ui/src/instances/panel/machine_facts.tsx
 msgid "Memory"
 msgstr "Memory"
+
+#: ui/src/projects/landing.ts
+msgid "network"
+msgstr "network"
 
 #: ui/src/shell/header.tsx
 msgid "No answer since {since}"
@@ -615,9 +680,13 @@ msgstr "No output."
 msgid "No process inside"
 msgstr "No process inside"
 
-#: ui/src/shell/sidebar.tsx
+#: ui/src/projects/project_entries.tsx
 msgid "No project matches."
 msgstr "No project matches."
+
+#: ui/src/projects/landing.ts
+msgid "no remote"
+msgstr "no remote"
 
 #: ui/src/services/own_services_card.tsx
 msgid "No service of its own read."
@@ -635,6 +704,10 @@ msgstr "No shared server for now."
 msgid "No uncommitted change"
 msgstr "No uncommitted change"
 
+#: ui/src/projects/project_list.tsx
+msgid "No worktree for this project."
+msgstr "No worktree for this project."
+
 #: ui/src/instances/displayed.ts
 msgid "No worktree matches."
 msgstr "No worktree matches."
@@ -649,6 +722,14 @@ msgstr "none"
 msgctxt "masculine"
 msgid "none"
 msgstr "none"
+
+#: ui/src/projects/landing.ts
+msgid "not named like the worktree"
+msgstr "not named like the worktree"
+
+#: ui/src/projects/landing.ts
+msgid "not pushed"
+msgstr "not pushed"
 
 #: ui/src/removal/gone_rows.ts
 msgid "Nothing is left but the entry in the list."
@@ -666,6 +747,10 @@ msgstr "Nothing to lose, as far as devslot knows."
 #: ui/src/removal/gone_rows.ts
 msgid "OK"
 msgstr "OK"
+
+#: ui/src/projects/landing_line.tsx
+msgid "on {date}"
+msgstr "on {date}"
 
 #: ui/src/instances/panel/panel_content.tsx
 msgid "On <0>{machine}</0>"
@@ -704,6 +789,7 @@ msgid "Open sessions are not stopped: {titles}."
 msgstr "Open sessions are not stopped: {titles}."
 
 #: ui/src/actions/instance_menu.tsx
+#: ui/src/projects/checkout_row.tsx
 msgid "Other actions for {name}"
 msgstr "Other actions for {name}"
 
@@ -723,6 +809,10 @@ msgstr "other reason ({code})."
 msgid "out of memory"
 msgstr "out of memory"
 
+#: ui/src/projects/landing.ts
+msgid "out of time"
+msgstr "out of time"
+
 #: ui/src/removal/removal_output.tsx
 msgid "Output of the command"
 msgstr "Output of the command"
@@ -738,6 +828,10 @@ msgstr "Outside devslot"
 #: ui/src/shell/summary.ts
 msgid "overview"
 msgstr "overview"
+
+#: ui/src/projects/project_entries.tsx
+msgid "Partial list: too many folders to walk, some repositories may be missing."
+msgstr "Partial list: too many folders to walk, some repositories may be missing."
 
 #: ui/src/instances/panel/machine_facts.tsx
 msgid "Path"
@@ -785,6 +879,14 @@ msgstr "Project, worktree, branch: search"
 msgid "Projects"
 msgstr "Projects"
 
+#: ui/src/projects/landing.ts
+msgid "pushed"
+msgstr "pushed"
+
+#: ui/src/projects/landing.ts
+msgid "pushing is off"
+msgstr "pushing is off"
+
 #: ui/src/instances/panel/journal_section.tsx
 msgid "Read again"
 msgstr "Read again"
@@ -817,9 +919,26 @@ msgstr "Reading the preview… It can take more than a minute if git is slow."
 msgid "Reading…"
 msgstr "Reading…"
 
+#: ui/src/projects/project_state.tsx
+msgctxt "project"
+msgid "ready"
+msgstr "ready"
+
 #: ui/src/shell/header.tsx
 msgid "Refresh"
 msgstr "Refresh"
+
+#: ui/src/projects/landing.ts
+msgid "refused by the remote"
+msgstr "refused by the remote"
+
+#: ui/src/projects/landing.ts
+msgid "remote branch deleted"
+msgstr "remote branch deleted"
+
+#: ui/src/projects/landing.ts
+msgid "remote branch kept"
+msgstr "remote branch kept"
 
 #: ui/src/removal/confirm_button.tsx
 msgid "Remove"
@@ -946,6 +1065,10 @@ msgstr "Session"
 msgid "Sessions"
 msgstr "Sessions"
 
+#: ui/src/projects/landing.ts
+msgid "several remotes"
+msgstr "several remotes"
+
 #: ui/src/actions/availability.ts
 #: ui/src/actions/definitions.ts
 msgid "Start"
@@ -1046,6 +1169,10 @@ msgstr "The app of {name} did not start"
 msgid "The app of the instance could not be stopped."
 msgstr "The app of the instance could not be stopped."
 
+#: ui/src/projects/command_box.tsx
+msgid "the command for {name}"
+msgstr "the command for {name}"
+
 #: ui/src/state/reading.ts
 msgid "The devslot interface no longer answers."
 msgstr "The devslot interface no longer answers."
@@ -1078,6 +1205,14 @@ msgstr "the path"
 msgid "The preview could not be read: devslot cannot tell what would be lost"
 msgstr "The preview could not be read: devslot cannot tell what would be lost"
 
+#: ui/src/projects/landing.ts
+msgid "the remote base has moved on"
+msgstr "the remote base has moved on"
+
+#: ui/src/projects/landing.ts
+msgid "the remote branch moved"
+msgstr "the remote branch moved"
+
 #: ui/src/removal/removal_stage.ts
 msgid "the removal is possible"
 msgstr "the removal is possible"
@@ -1085,6 +1220,10 @@ msgstr "the removal is possible"
 #: ui/src/removal/removal_outcome.ts
 msgid "The removal may still be running. Reading again"
 msgstr "The removal may still be running. Reading again"
+
+#: ui/src/projects/broken_link_note.tsx
+msgid "The repository of this worktree cannot be found: moved, deleted, or its disk is missing. It may hold work in progress. If it was moved, run this from its new location:"
+msgstr "The repository of this worktree cannot be found: moved, deleted, or its disk is missing. It may hold work in progress. If it was moved, run this from its new location:"
 
 #: ui/src/removal/removal_stage.ts
 msgid "The result is unknown: the removal may still be running. Close this window and look at the list once it is read again."
@@ -1134,6 +1273,10 @@ msgstr "Ticket"
 msgid "timed out"
 msgstr "timed out"
 
+#: ui/src/projects/project_state.tsx
+msgid "to configure"
+msgstr "to configure"
+
 #: ui/src/shell/sidebar.tsx
 msgid "To stop it: <0>ds ui stop</0>"
 msgstr "To stop it: <0>ds ui stop</0>"
@@ -1141,6 +1284,10 @@ msgstr "To stop it: <0>ds ui stop</0>"
 #: ui/src/shell/not_answering_banner.tsx
 msgid "Try again"
 msgstr "Try again"
+
+#: ui/src/shell/page_heading.tsx
+msgid "Two repositories are named {name}. This one:"
+msgstr "Two repositories are named {name}. This one:"
 
 #: ui/src/format.ts
 msgid "unknown"
@@ -1178,9 +1325,17 @@ msgstr "Unknown state"
 msgid "Unknown state (systemd did not answer)"
 msgstr "Unknown state (systemd did not answer)"
 
+#: ui/src/projects/kind_texts.ts
+msgid "unregistered"
+msgstr "unregistered"
+
 #: ui/src/shell/header.tsx
 msgid "Up to date, read at {readAt}"
 msgstr "Up to date, read at {readAt}"
+
+#: ui/src/projects/landing.ts
+msgid "used by another branch"
+msgstr "used by another branch"
 
 #: ui/src/actions/toast_outcome.ts
 msgid "View details"

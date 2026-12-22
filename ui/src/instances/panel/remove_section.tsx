@@ -8,6 +8,8 @@ import {
 } from '#instances/instances.ts';
 import type { Instance } from '#instances/types.ts';
 import { usePage } from '#page/page_context.ts';
+import { BrokenLinkNote } from '#projects/broken_link_note.tsx';
+import { checkoutOfInstance } from '#projects/inventory.ts';
 import { openRemovalWindow } from '#removal/open_removal_window.tsx';
 import { Icon } from '#shell/icons.tsx';
 
@@ -52,8 +54,13 @@ function RemoveButton({ instance }: Readonly<{ instance: Instance }>) {
 
 export function RemoveSection({ instance }: Readonly<{ instance: Instance }>) {
 	const { t } = useLingui();
+	const { snapshot } = usePage();
+	const checkout = checkoutOfInstance(snapshot.listing, instance.name);
 	const project = projectLabel(projectOf(instance));
 	const isRemovable = instance.worktree === true || isFolderMissing(instance);
+	if (checkout?.kind === 'broken_link' && !isFolderMissing(instance)) {
+		return <BrokenLinkNote path={instance.path} name={instance.name} />;
+	}
 	if (!isRemovable && instance.worktree === null) {
 		return null;
 	}

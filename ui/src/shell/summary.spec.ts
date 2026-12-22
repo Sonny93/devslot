@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { instancesOf } from '#instances/instances.ts';
 import type { Instance, Listing } from '#instances/types.ts';
-import {
-	headingOf,
-	projectEntries,
-	runningServerCount,
-} from '#shell/summary.ts';
+import { headingOf, runningServerCount } from '#shell/summary.ts';
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -41,13 +36,6 @@ const LISTING: Listing = {
 };
 
 describe('summary', () => {
-	it('should list the projects by name with their totals and running apps', () => {
-		expect(projectEntries(LISTING.instances ?? [])).toEqual([
-			{ name: 'api', total: 2, running: 1 },
-			{ name: 'web', total: 1, running: 0 },
-		]);
-	});
-
 	it('should count the running shared servers', () => {
 		expect(runningServerCount(LISTING)).toBe(1);
 	});
@@ -78,13 +66,5 @@ describe('summary', () => {
 		expect(headingOf(undefined, 'instances', null).summary).toBe(
 			'Pas encore de lecture.'
 		);
-	});
-});
-
-describe('projectEntries', () => {
-	it('should keep the projects holding an instance the search matches', () => {
-		const entries = projectEntries(instancesOf(LISTING), 'api-stopped');
-
-		expect(entries).toEqual([{ name: 'api', total: 2, running: 1 }]);
 	});
 });

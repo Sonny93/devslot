@@ -1,5 +1,7 @@
 /** The parts of `ds ls --json` and of `GET /api/state` the interface reads. */
 
+import type { Project } from '#projects/types.ts';
+
 type Port = {
 	var: string;
 	port: number;
@@ -75,6 +77,10 @@ export type Listing = {
 	shared?: SharedServer[];
 	kept_worktrees?: KeptWorktree[];
 	instances?: Instance[];
+	/** With the capability `projects`. */
+	projects?: Project[];
+	/** Some folders were left unread. */
+	projects_partial?: boolean;
 };
 
 export type Snapshot = {

@@ -1,13 +1,16 @@
 import { plural, t } from '@lingui/core/macro';
 
 import { formatMemory } from '#format.ts';
-import {
-	groupByProject,
-	instancesOf,
-	matchesSearch,
-	projectLabel,
-} from '#instances/instances.ts';
+import { instancesOf, projectLabel } from '#instances/instances.ts';
 import type { Instance, Listing } from '#instances/types.ts';
+import {
+	hasInstance,
+	instancesOfProject,
+	projectsOf,
+	worktreeCountOf,
+} from '#projects/inventory.ts';
+import { kindCountsText } from '#projects/kind_texts.ts';
+import type { Project } from '#projects/types.ts';
 import type { PageName } from '#route/fragment.ts';
 
 export type Heading = {
@@ -19,19 +22,6 @@ export type Heading = {
 export function runningAppCount(instances: readonly Instance[]): number {
 	return instances.filter((instance) => instance.app?.state === 'running')
 		.length;
-}
-
-/** A project stays listed while the search matches one of its instances. */
-export function projectEntries(instances: readonly Instance[], query = '') {
-	return groupByProject(instances)
-		.filter((group) =>
-			group.instances.some((instance) => matchesSearch(instance, query))
-		)
-		.map((group) => ({
-			name: group.name,
-			total: group.instances.length,
-			running: runningAppCount(group.instances),
-		}));
 }
 
 export function runningServerCount(listing: Listing | undefined): number {
@@ -67,25 +57,47 @@ function servicesHeading(listing: Listing): Heading {
 	};
 }
 
-function instancesHeading(listing: Listing, project: string | null): Heading {
-	const all = instancesOf(listing);
-	const scoped =
-		project === null
-			? all
-			: (groupByProject(all).find((group) => group.name === project)
-					?.instances ?? []);
-	const running = scoped.filter(
+/** Of a project without instance: its worktrees, or what it holds instead. */
+function foldersSummary(project: Project): string {
+	const total = worktreeCountOf([project]);
+	if (total > 0) {
+		return `${plural(total, { one: '# worktree', other: '# worktrees' })}.`;
+	}
+	const counts = kindCountsText(project.checkouts);
+	return counts && `${counts}.`;
+}
+
+function appsSummary(listing: Listing, project: Project | undefined): string {
+	const instances = project
+		? instancesOfProject(listing, project)
+		: instancesOf(listing);
+	const running = instances.filter(
 		(instance) => instance.app?.state === 'running'
 	);
+	const total = worktreeCountOf(project ? [project] : projectsOf(listing));
 	const summary = [
-		plural(scoped.length, { one: '# worktree', other: '# worktrees' }),
+		plural(total, { one: '# worktree', other: '# worktrees' }),
 		plural(running.length, { one: '# app running', other: '# apps running' }),
 		sumOfMemory(running.map((instance) => instance.app?.memory_bytes)),
 	].join(', ');
+	return `${summary}.`;
+}
+
+function instancesHeading(listing: Listing, path: string | null): Heading {
+	const project = projectsOf(listing).find((each) => each.path === path);
+	if (project === undefined) {
+		return {
+			title: t`All projects`,
+			crumb: t`overview`,
+			summary: appsSummary(listing, undefined),
+		};
+	}
 	return {
-		title: project === null ? t`All projects` : projectLabel(project),
-		crumb: project === null ? t`overview` : t`project`,
-		summary: `${summary}.`,
+		title: projectLabel(project.name),
+		crumb: t`project`,
+		summary: hasInstance(project)
+			? appsSummary(listing, project)
+			: foldersSummary(project),
 	};
 }
 
@@ -93,12 +105,12 @@ function instancesHeading(listing: Listing, project: string | null): Heading {
 export function headingOf(
 	listing: Listing | undefined,
 	page: PageName,
-	project: string | null
+	projectPath: string | null
 ): Heading {
 	const heading =
 		page === 'services'
 			? servicesHeading(listing ?? {})
-			: instancesHeading(listing ?? {}, project);
+			: instancesHeading(listing ?? {}, projectPath);
 	return listing === undefined
 		? { ...heading, summary: t`Nothing read yet.` }
 		: heading;

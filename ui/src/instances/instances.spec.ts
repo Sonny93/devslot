@@ -96,7 +96,7 @@ describe('filters and search', () => {
 		expect(matchesSearch(instance, query)).toBe(isFound);
 	});
 
-	it('should combine the project, the filter and the search', () => {
+	it('should combine the filter and the search', () => {
 		const instances = [
 			worktree(),
 			worktree({ name: 'other', project: 'tool' }),
@@ -104,8 +104,8 @@ describe('filters and search', () => {
 		const selection = {
 			filterId: 'inactive',
 			sessionFilterId: 'all',
-			query: '',
-			project: 'tool',
+			query: 'oth',
+			project: null,
 		} as const;
 		const names = visibleInstances(instances, selection, READ_AT).map(
 			(instance) => instance.name

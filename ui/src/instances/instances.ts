@@ -43,6 +43,7 @@ export type Selection = {
 	filterId: FilterId;
 	sessionFilterId: SessionFilterId;
 	query: string;
+	/** The path of the project whose page is shown, `null` for all. */
 	project: string | null;
 };
 
@@ -159,12 +160,11 @@ export function matchesSearch(instance: Instance, query: string): boolean {
 
 export function visibleInstances(
 	instances: readonly Instance[],
-	{ filterId, sessionFilterId, query, project }: Readonly<Selection>,
+	{ filterId, sessionFilterId, query }: Readonly<Selection>,
 	readAtText: string
 ): Instance[] {
 	return instances.filter(
 		(instance) =>
-			(project === null || projectOf(instance) === project) &&
 			matchesFilter(instance, filterId, readAtText) &&
 			matchesSessionFilter(instance, sessionFilterId) &&
 			matchesSearch(instance, query)

@@ -4,9 +4,9 @@ import {
 	type Selection,
 	instancesOf,
 	isInTransition,
-	visibleInstances,
 } from '#instances/instances.ts';
 import type { Instance, Snapshot } from '#instances/types.ts';
+import { groupsOf } from '#projects/groups.ts';
 
 export function shownInstances(
 	snapshot: Snapshot | null,
@@ -14,11 +14,7 @@ export function shownInstances(
 ): Instance[] {
 	return snapshot === null
 		? []
-		: visibleInstances(
-				instancesOf(snapshot.listing),
-				selection,
-				snapshot.read_at
-			);
+		: groupsOf(snapshot, selection).flatMap((group) => group.instances);
 }
 
 /**

@@ -8,3 +8,4 @@ import '#theme/list.css';
 import '#theme/panel.css';
 import '#theme/removal.css';
 import '#theme/services.css';
+import '#theme/projects.css';

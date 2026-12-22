@@ -18,6 +18,7 @@ import { MainColumn } from '#page/main_column.tsx';
 import { PageContext } from '#page/page_context.ts';
 import { useAnnouncer } from '#page/use_announcer.ts';
 import { usePageValue } from '#page/use_page_value.ts';
+import { projectsOf } from '#projects/inventory.ts';
 import { pageFromHash, selectionFromHash } from '#route/fragment.ts';
 import { useLocationHash } from '#route/use_location_hash.ts';
 import { Header } from '#shell/header.tsx';
@@ -54,10 +55,10 @@ export function App() {
 	useDismissToastsOnEscape();
 	useScrollKeys(mainRef);
 	const { message, announce } = useAnnouncer();
-	const selection = { filterId, sessionFilterId, query, project };
 	const selectedName = selectionFromHash(hash);
 	const page = pageFromHash(hash);
-	const listSelection = page === 'services' ? null : selection;
+	const filters = { filterId, sessionFilterId, query };
+	const listSelection = page === 'services' ? null : { ...filters, project };
 	const { reading, readAgain } = useStateQuery((read) =>
 		showsTransition(read, listSelection, selectedName)
 	);
@@ -65,6 +66,14 @@ export function App() {
 	const snapshot = reading?.snapshot ?? null;
 	const listing = snapshot?.listing;
 	const machine = snapshot?.machine;
+	/* A project that left the listing leaves its page too. */
+	const isProjectListed = projectsOf(listing).some(
+		(each) => each.path === project
+	);
+	const selection = {
+		...filters,
+		project: isProjectListed ? project : null,
+	};
 	const pageValue = usePageValue({
 		snapshot,
 		isOffline: Boolean(reading?.failure),
@@ -93,9 +102,13 @@ export function App() {
 	const goTo = (nextHash: string) => {
 		window.location.hash = nextHash;
 	};
-	const selectProject = (name: string | null) => {
-		setProject(name);
+	const selectProject = (path: string | null) => {
+		setProject(path);
 		goTo('');
+	};
+	const openProject = (path: string) => {
+		selectProject(path);
+		mainRef.current?.focus({ preventScroll: true });
 	};
 
 	return (
@@ -113,7 +126,7 @@ export function App() {
 						<ProjectSidebar
 							listing={listing}
 							page={page}
-							project={project}
+							project={selection.project}
 							query={query}
 							onSelectProject={selectProject}
 						/>
@@ -124,6 +137,7 @@ export function App() {
 							selection={selection}
 							onFilterChange={setFilterId}
 							onSessionFilterChange={setSessionFilterId}
+							onOpenProject={openProject}
 							onRetry={readAgain}
 							announce={announce}
 						/>

@@ -1,0 +1,254 @@
+/** The repositories of the machine, their folders and the last landing. */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+
+import { fetchState } from '#api.ts';
+import {
+	animationsEnd,
+	find,
+	menuButtonOf,
+	menuItem,
+	mountApp,
+	resetApi,
+	unmountApp,
+} from '#ui/visual/app_harness.ts';
+import { layoutDefects } from '#ui/visual/layout_checks.ts';
+import fixture from './fixtures/inventory.json' with { type: 'json' };
+
+vi.mock('#api.ts', async () => {
+	const { apiMock } = await import('#ui/visual/api_mock.ts');
+	return apiMock();
+});
+
+const WIDE = 1440;
+const NARROW = 375;
+const PROJECT_ENTRY = /^my-links /;
+
+function answer(listing: object = fixture.listing) {
+	vi.mocked(fetchState).mockResolvedValue({
+		status: 200,
+		body: { ok: true, result: { ui_version: 1, ...fixture, listing } },
+	});
+}
+
+const sidebar = () => page.elementLocator(find('[data-ms-slot="sidebar"]'));
+const main = () => page.getByRole('main');
+
+async function openProject(name: RegExp) {
+	await sidebar().getByRole('button', { name }).click();
+}
+
+const rowOf = (title: string) =>
+	Array.from(document.querySelectorAll<HTMLElement>('.row-static')).find(
+		(row) => row.querySelector('.row-title')?.textContent === title
+	)!;
+
+const removeItem = () => menuItem(/^Supprimer/);
+
+beforeEach(() => {
+	resetApi();
+	answer();
+});
+
+afterEach(() => {
+	unmountApp();
+});
+
+describe('the project column', () => {
+	it('should give the state and the worktrees of each project', async () => {
+		await mountApp(WIDE);
+
+		const textOf = (name: RegExp) => () =>
+			sidebar().getByRole('button', { name }).element().textContent;
+		await expect.poll(textOf(PROJECT_ENTRY)).toMatch(/prêt.*5 worktrees/);
+		await expect.poll(textOf(/^infra /)).toContain('à configurer');
+	});
+
+	it('should name the other repositories once asked', async () => {
+		await mountApp(WIDE);
+		const disclosure = sidebar().getByRole('button', {
+			name: /autres dépôts$/,
+		});
+		await expect.element(disclosure).toHaveAttribute('aria-expanded', 'false');
+
+		await disclosure.click();
+
+		await expect.element(sidebar().getByText('dotfiles')).toBeVisible();
+	});
+
+	it('should say when the walk left folders unread', async () => {
+		answer({ ...fixture.listing, projects_partial: true });
+
+		await mountApp(WIDE);
+
+		await expect.element(sidebar().getByText(/^Liste partielle/)).toBeVisible();
+	});
+});
+
+describe('the page of all projects', () => {
+	it('should count the folders without instance and open their project', async () => {
+		await mountApp(WIDE);
+
+		await main()
+			.getByRole('button', { name: /5 autres dossiers/ })
+			.click();
+
+		await expect
+			.element(page.getByRole('heading', { level: 1 }))
+			.toHaveTextContent('my-links');
+		await expect.element(main()).toHaveFocus();
+	});
+});
+
+describe('the page of a project', () => {
+	it('should list its folders without instance, worktrees first', async () => {
+		await mountApp(WIDE);
+
+		await openProject(PROJECT_ENTRY);
+
+		const titles = Array.from(
+			document.querySelectorAll('.row-static .row-title'),
+			(title) => title.textContent
+		);
+		expect(titles).toEqual([
+			'essai-tri',
+			'.lots/lot-04/my-links',
+			'ancien-import',
+			'a traiter',
+			'export-csv',
+		]);
+	});
+
+	it('should give the last landing', async () => {
+		await mountApp(WIDE);
+
+		await openProject(PROJECT_ENTRY);
+
+		await expect.element(main().getByText(/^Dernière livraison/)).toBeVisible();
+	});
+
+	it('should offer only to copy the path of an unregistered worktree', async () => {
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+
+		await menuButtonOf('essai-tri').click();
+
+		await expect.element(menuItem('Copier le chemin')).toBeVisible();
+		await expect.element(removeItem()).not.toBeInTheDocument();
+	});
+
+	it('should offer a repair and no removal behind a broken link', async () => {
+		await mountApp(WIDE);
+
+		await openProject(PROJECT_ENTRY);
+
+		const row = rowOf('export-csv');
+		expect(row.textContent).toContain(
+			'git worktree repair /home/sonny/dev/.worktrees/my-links/export-csv'
+		);
+		expect(
+			Array.from(row.querySelectorAll('button'), (button) => button.textContent)
+		).toEqual(['Copier la commande pour export-csv']);
+	});
+
+	it('should offer nothing on a leftover', async () => {
+		await mountApp(WIDE);
+
+		await openProject(PROJECT_ENTRY);
+
+		expect(rowOf('ancien-import').querySelector('button')).toBeNull();
+	});
+
+	it('should give the command that configures a project', async () => {
+		await mountApp(WIDE);
+
+		await openProject(/^infra /);
+
+		await expect
+			.element(main().getByText('cd /home/sonny/dev/infra && ds init'))
+			.toBeVisible();
+	});
+
+	it('should tell two repositories of the same name apart', async () => {
+		await mountApp(WIDE);
+
+		await openProject(/^api perso/);
+
+		await expect
+			.element(main().getByText(/Deux dépôts s’appellent api/))
+			.toBeVisible();
+	});
+});
+
+describe('an instance behind a broken link', () => {
+	const INSTANCE = 'my-links-old-ui-77e0';
+
+	function answerABrokenInstance() {
+		const projects = fixture.listing.projects.map((project) => ({
+			...project,
+			checkouts: project.checkouts.map((checkout) =>
+				checkout.instance === INSTANCE
+					? { ...checkout, kind: 'broken_link' }
+					: checkout
+			),
+		}));
+		answer({ ...fixture.listing, projects });
+	}
+
+	it('should offer no removal in its menu', async () => {
+		answerABrokenInstance();
+		await mountApp(WIDE);
+
+		await menuButtonOf(INSTANCE).click();
+
+		await expect.element(menuItem('Copier le chemin')).toBeVisible();
+		await expect.element(removeItem()).not.toBeInTheDocument();
+	});
+
+	it('should give the repair command in place of the removal in its panel', async () => {
+		answerABrokenInstance();
+
+		await mountApp(WIDE, `#instance=${INSTANCE}`);
+
+		const panel = page.elementLocator(find('aside'));
+		await expect
+			.element(panel.getByText(/^git worktree repair /))
+			.toBeVisible();
+		await expect
+			.element(panel.getByRole('button', { name: /^Supprimer/ }))
+			.not.toBeInTheDocument();
+	});
+});
+
+/** The project column is a drawer on a narrow screen. */
+async function openProjectFrom(width: number, name: RegExp) {
+	if (width > NARROW) {
+		await openProject(name);
+		return;
+	}
+	await page.getByRole('button', { name: 'Afficher la navigation' }).click();
+	await page.getByRole('dialog').getByRole('button', { name }).click();
+	await vi.waitUntil(() => !document.querySelector('[role="dialog"]'));
+	await animationsEnd();
+}
+
+describe.each([NARROW, 900, WIDE])('at %d pixels', (width) => {
+	it('should lay out all the projects without defect', async () => {
+		await mountApp(width);
+
+		expect(layoutDefects(document.body)).toEqual([]);
+	});
+
+	it.each([
+		['a project', PROJECT_ENTRY],
+		['a project to configure', /^infra /],
+		['a namesake', /^api perso/],
+	])('should lay out the page of %s without defect', async (_page, name) => {
+		await mountApp(width);
+
+		await openProjectFrom(width, name);
+
+		expect(layoutDefects(document.body)).toEqual([]);
+	});
+});

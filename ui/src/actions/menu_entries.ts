@@ -80,11 +80,13 @@ function removeEntry(instance: Instance, isFree: boolean): MenuEntry {
 
 /**
  * The entries of the menu of a row, in order. `isFree` is false while an action
- * runs on the instance or the interface does not answer.
+ * runs on the instance or the interface does not answer. No removal is offered
+ * behind a broken link: its folder may hold work git cannot check.
  */
 export function menuEntriesOf(
 	instance: Instance,
-	isFree: boolean
+	isFree: boolean,
+	isBrokenLink = false
 ): MenuEntry[] {
 	if (isFolderMissing(instance)) {
 		return [removeEntry(instance, isFree)];
@@ -103,7 +105,7 @@ export function menuEntriesOf(
 		entries.push(plainEntry('journal', t`View the log`));
 	}
 	entries.push(plainEntry('copy_path', t`Copy the path`));
-	if (instance.worktree === true) {
+	if (instance.worktree === true && !isBrokenLink) {
 		entries.push(removeEntry(instance, isFree));
 	}
 	return entries;

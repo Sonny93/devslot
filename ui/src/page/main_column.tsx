@@ -1,10 +1,12 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
-import { emptyListText, shownInstances } from '#instances/displayed.ts';
-import { type Selection, instancesOf } from '#instances/instances.ts';
+import { shownInstances } from '#instances/displayed.ts';
+import type { Selection } from '#instances/instances.ts';
 import { FilterBar } from '#instances/list/filter_bar.tsx';
-import { InstanceList } from '#instances/list/instance_list.tsx';
 import { useCountAnnouncement } from '#page/use_count_announcement.ts';
+import { hasInstance, projectsOf } from '#projects/inventory.ts';
+import { LandingLine } from '#projects/landing_line.tsx';
+import { ProjectList } from '#projects/project_list.tsx';
 import type { PageName } from '#route/fragment.ts';
 import { ServicesPage } from '#services/services_page.tsx';
 import { NotAnsweringBanner } from '#shell/not_answering_banner.tsx';
@@ -19,6 +21,7 @@ type MainColumnProps = {
 	selection: Selection;
 	onFilterChange: (filterId: Selection['filterId']) => void;
 	onSessionFilterChange: (id: Selection['sessionFilterId']) => void;
+	onOpenProject: (path: string) => void;
 	onRetry: () => void;
 	announce: (message: string) => void;
 };
@@ -30,13 +33,19 @@ export function MainColumn({
 	selection,
 	onFilterChange,
 	onSessionFilterChange,
+	onOpenProject,
 	onRetry,
 	announce,
 }: Readonly<MainColumnProps>) {
 	const snapshot = reading?.snapshot ?? null;
-	const all = instancesOf(snapshot?.listing);
-	const shown = shownInstances(snapshot, selection);
+	const shown = shownInstances(snapshot, { ...selection, project: null });
 	const isList = page === 'instances';
+	const project = isList
+		? projectsOf(snapshot?.listing).find(
+				(each) => each.path === selection.project
+			)
+		: undefined;
+	const hasFilters = isList && (!project || hasInstance(project));
 	const { filterId, sessionFilterId, query } = selection;
 	const selectionKey = `${filterId}:${sessionFilterId}:${query}`;
 	useCountAnnouncement(shown.length, selectionKey, announce);
@@ -50,8 +59,12 @@ export function MainColumn({
 			<PageHeading
 				machine={snapshot?.machine}
 				heading={headingOf(snapshot?.listing, page, selection.project)}
+				project={project}
 			>
-				{isList && (
+				{project?.last_landing && (
+					<LandingLine landing={project.last_landing} />
+				)}
+				{hasFilters && (
 					<FilterBar
 						filterId={filterId}
 						sessionFilterId={sessionFilterId}
@@ -69,11 +82,10 @@ export function MainColumn({
 				/>
 			)}
 			{isList && snapshot && (
-				<InstanceList
-					all={all}
-					shown={shown}
-					isNamed={selection.project === null}
-					emptyText={emptyListText(all.length, selection)}
+				<ProjectList
+					snapshot={snapshot}
+					selection={selection}
+					onOpenProject={onOpenProject}
 				/>
 			)}
 			{!isList && snapshot && <ServicesPage listing={snapshot.listing} />}
