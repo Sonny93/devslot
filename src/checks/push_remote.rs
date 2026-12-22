@@ -25,8 +25,9 @@ pub fn check_push_remote(main_root: &Path) -> Option<Finding> {
         Level::Warning,
         Check::PushRemoteAmbiguous,
         format!(
-            "several remotes ({}) and none is chosen to push {base}, so ds worktree land would push nothing; ask the user which one, then run git config remote.pushDefault <name>",
-            listed(&names)
+            "several remotes ({}) and none is chosen to push {}, so ds worktree land would push nothing; ask the user which one, then run git config remote.pushDefault <name>",
+            listed(&names),
+            listed(&[base.as_str()])
         ),
     ))
 }

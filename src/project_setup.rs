@@ -10,7 +10,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::compose::selection::{DevComposeSelection, select_dev_compose};
 use crate::project::bounded_read::{BoundedRead, read_bounded};
-use crate::project_config::{CONFIG_FILE, has_port_suffix};
+use crate::project_config::{CONFIG_FILE, check_variable_name, has_port_suffix};
 
 const PACKAGE_MANIFEST: &str = "package.json";
 const APP_SCRIPTS: [&str; 2] = ["dev", "start"];
@@ -59,9 +59,13 @@ pub fn is_setup_missing(root: &Path) -> bool {
     !has_project_config(root) && (has_dev_compose(root) || !app_scripts(root).is_empty())
 }
 
-/// The names among `variables` a web port could be taken from.
+/// The names among `variables` a web port could be taken from. Anything that
+/// is not a usable variable name is dropped: the names come from the
+/// repository and are shown to an agent.
 pub fn port_variables<'a>(variables: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-    variables.filter(|name| has_port_suffix(name)).collect()
+    variables
+        .filter(|name| has_port_suffix(name) && check_variable_name(name).is_ok())
+        .collect()
 }
 
 /// The text of a new `devslot.toml`: the app and its web port, or only a
