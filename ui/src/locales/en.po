@@ -74,6 +74,7 @@ msgstr "{count, plural, one {# instance shown} other {# instances shown}}"
 msgid "{count, plural, one {# leftover} other {# leftovers}}"
 msgstr "{count, plural, one {# leftover} other {# leftovers}}"
 
+#: ui/src/page/use_count_announcement.ts
 #: ui/src/projects/more_folders.tsx
 msgid "{count, plural, one {# other folder} other {# other folders}}"
 msgstr "{count, plural, one {# other folder} other {# other folders}}"
@@ -723,6 +724,10 @@ msgctxt "masculine"
 msgid "none"
 msgstr "none"
 
+#: ui/src/actions/copy_path.ts
+msgid "Not copied: the path holds hidden characters"
+msgstr "Not copied: the path holds hidden characters"
+
 #: ui/src/projects/landing.ts
 msgid "not named like the worktree"
 msgstr "not named like the worktree"
@@ -779,6 +784,10 @@ msgstr "Open"
 #: ui/src/services/open_link.tsx
 msgid "Open {name}"
 msgstr "Open {name}"
+
+#: ui/src/projects/more_folders.tsx
+msgid "open {projectName}"
+msgstr "open {projectName}"
 
 #: ui/src/services/open_link.tsx
 msgid "Open {serviceName} (new tab)"
@@ -1256,6 +1265,10 @@ msgstr "The worktree changed since the preview."
 #: ui/src/removal/sentences.ts
 msgid "The worktree is locked: git worktree unlock first, in a terminal."
 msgstr "The worktree is locked: git worktree unlock first, in a terminal."
+
+#: ui/src/projects/broken_link_note.tsx
+msgid "This folder names the same record as the worktree <0>{owner}</0>. A repair could take that worktree’s registration, so none is offered. It may hold work in progress."
+msgstr "This folder names the same record as the worktree <0>{owner}</0>. A repair could take that worktree’s registration, so none is offered. It may hold work in progress."
 
 #: ui/src/removal/sentences.ts
 msgid "This is the main checkout: it cannot be removed."

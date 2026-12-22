@@ -19,7 +19,7 @@ export function RowNotes({ instance }: Readonly<{ instance: Instance }>) {
 	return (
 		<>
 			{checkout?.kind === 'broken_link' && (
-				<BrokenLinkNote path={instance.path} name={instance.name} />
+				<BrokenLinkNote checkout={checkout} name={instance.name} />
 			)}
 			{notes.map(({ tone, text }) => (
 				<p key={tone} className={`row-note row-note-${tone}`}>

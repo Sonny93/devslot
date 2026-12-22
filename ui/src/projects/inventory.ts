@@ -43,12 +43,30 @@ export function projectsOf(listing: Listing | undefined): Project[] {
 	return [...listed, ...unlistedProjects(instancesOf(listing), listed)];
 }
 
+/** `null`, that is all projects, once the listing no longer holds `path`. */
+export function listedPathOf(
+	listing: Listing | undefined,
+	path: string | null
+): string | null {
+	return projectsOf(listing).some((project) => project.path === path)
+		? path
+		: null;
+}
+
 export function folderNameOf(path: string): string {
 	return path.slice(path.lastIndexOf('/') + 1);
 }
 
 export function parentNameOf(path: string): string {
 	return folderNameOf(path.slice(0, path.lastIndexOf('/')));
+}
+
+/** The name of a project, and what tells it from another of the same name. */
+export function displayNameOf(project: Project): string {
+	const label = projectLabel(project.name);
+	return project.is_ambiguous
+		? `${label} ${parentNameOf(project.path)}`
+		: label;
 }
 
 /** `path` from the folder that holds the repository, when it is under it. */

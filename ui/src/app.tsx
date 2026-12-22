@@ -14,11 +14,12 @@ import {
 	type SessionFilterId,
 	instancesOf,
 } from '#instances/instances.ts';
+import type { Listing } from '#instances/types.ts';
 import { MainColumn } from '#page/main_column.tsx';
 import { PageContext } from '#page/page_context.ts';
 import { useAnnouncer } from '#page/use_announcer.ts';
 import { usePageValue } from '#page/use_page_value.ts';
-import { projectsOf } from '#projects/inventory.ts';
+import { listedPathOf } from '#projects/inventory.ts';
 import { pageFromHash, selectionFromHash } from '#route/fragment.ts';
 import { useLocationHash } from '#route/use_location_hash.ts';
 import { Header } from '#shell/header.tsx';
@@ -58,22 +59,22 @@ export function App() {
 	const selectedName = selectionFromHash(hash);
 	const page = pageFromHash(hash);
 	const filters = { filterId, sessionFilterId, query };
-	const listSelection = page === 'services' ? null : { ...filters, project };
+	const selectionIn = (listing: Listing | undefined) => ({
+		...filters,
+		project: listedPathOf(listing, project),
+	});
 	const { reading, readAgain } = useStateQuery((read) =>
-		showsTransition(read, listSelection, selectedName)
+		showsTransition(
+			read,
+			page === 'services' ? null : selectionIn(read?.listing),
+			selectedName
+		)
 	);
 
 	const snapshot = reading?.snapshot ?? null;
 	const listing = snapshot?.listing;
 	const machine = snapshot?.machine;
-	/* A project that left the listing leaves its page too. */
-	const isProjectListed = projectsOf(listing).some(
-		(each) => each.path === project
-	);
-	const selection = {
-		...filters,
-		project: isProjectListed ? project : null,
-	};
+	const selection = selectionIn(listing);
 	const pageValue = usePageValue({
 		snapshot,
 		isOffline: Boolean(reading?.failure),

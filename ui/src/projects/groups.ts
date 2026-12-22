@@ -109,3 +109,14 @@ export function groupsOf(
 				instances.length + rows.length + others.length > 0
 		);
 }
+
+/** The instances listed, and the folders listed or counted beside them. */
+export function shownCountsOf(groups: readonly Group[]): {
+	instances: number;
+	folders: number;
+} {
+	return {
+		instances: groups.flatMap((group) => group.instances).length,
+		folders: groups.flatMap((group) => [...group.rows, ...group.others]).length,
+	};
+}

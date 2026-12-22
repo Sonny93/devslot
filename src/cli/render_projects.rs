@@ -96,14 +96,27 @@ fn render_checkout(checkout: &ListedCheckout) -> String {
         let _ = write!(output, "  (instance {})", visible(instance));
     }
     output.push('\n');
-    if checkout.kind == CheckoutKind::BrokenLink && !has_hidden_character(&checkout.path) {
-        let _ = writeln!(
-            output,
-            "                 it may hold work; try: git worktree repair {}",
-            shell_quote(&checkout.path)
-        );
+    if checkout.kind == CheckoutKind::BrokenLink {
+        output.push_str(&render_repair(checkout));
     }
     output
+}
+
+/// What may mend a broken link, when running it cannot harm another worktree.
+fn render_repair(checkout: &ListedCheckout) -> String {
+    if let Some(owner) = &checkout.record_owner {
+        return format!(
+            "                 it may hold work; no repair: it could take the record of {}\n",
+            visible(owner)
+        );
+    }
+    if has_hidden_character(&checkout.path) {
+        return String::new();
+    }
+    format!(
+        "                 it may hold work; try: git worktree repair {}\n",
+        shell_quote(&checkout.path)
+    )
 }
 
 fn has_hidden_character(text: &str) -> bool {
@@ -165,6 +178,7 @@ mod tests {
             path: path.to_owned(),
             branch: None,
             instance: None,
+            record_owner: None,
         }
     }
 
@@ -236,5 +250,24 @@ mod tests {
             "{text:?}"
         );
         assert!(!text.contains("git worktree repair"), "{text:?}");
+    }
+
+    #[test]
+    fn should_offer_no_repair_that_could_take_the_record_of_another_worktree() {
+        let projects = vec![ListedProject {
+            checkouts: vec![ListedCheckout {
+                record_owner: Some("/code/.worktrees/app/feature".to_owned()),
+                ..checkout(CheckoutKind::BrokenLink, "/code/.worktrees/app/copy")
+            }],
+            ..project("app", None)
+        }];
+
+        let text = render_projects(&report(projects, false), false);
+
+        assert!(!text.contains("git worktree repair"), "{text:?}");
+        assert!(
+            text.contains("record of /code/.worktrees/app/feature"),
+            "{text:?}"
+        );
     }
 }

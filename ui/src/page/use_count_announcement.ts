@@ -3,9 +3,25 @@ import { useEffect, useRef } from 'react';
 
 const TYPING_PAUSE_MS = 600;
 
-/** Says how many instances are left once the filter or the search settles. */
+function otherFoldersText(count: number): string {
+	return plural(count, {
+		one: '# other folder',
+		other: '# other folders',
+	});
+}
+
+function countText(count: number, folderCount: number): string {
+	const instances = plural(count, {
+		one: '# instance shown',
+		other: '# instances shown',
+	});
+	if (folderCount === 0) return instances;
+	return `${instances}, ${otherFoldersText(folderCount)}`;
+}
+
+/** Says how much is left once the filter or the search settles. */
 export function useCountAnnouncement(
-	count: number,
+	{ instances, folders }: Readonly<{ instances: number; folders: number }>,
 	selectionKey: string,
 	announce: (message: string) => void
 ) {
@@ -15,13 +31,8 @@ export function useCountAnnouncement(
 		if (saidKeyRef.current === selectionKey) return;
 		const timer = setTimeout(() => {
 			saidKeyRef.current = selectionKey;
-			announce(
-				plural(count, {
-					one: '# instance shown',
-					other: '# instances shown',
-				})
-			);
+			announce(countText(instances, folders));
 		}, TYPING_PAUSE_MS);
 		return () => clearTimeout(timer);
-	}, [count, selectionKey, announce]);
+	}, [instances, folders, selectionKey, announce]);
 }

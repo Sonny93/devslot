@@ -20,25 +20,31 @@ export function OtherRepositories({
 	const shown = repositories.filter((repository) =>
 		matchesRepository(repository, query)
 	);
-	const isOpen = isOpenByUser || query.trim() !== '';
+	const isSearching = query.trim() !== '';
+	const isOpen = isSearching || isOpenByUser;
 	const count = shown.length;
+	const total = plural(count, {
+		one: '# other repository',
+		other: '# other repositories',
+	});
 
 	if (shown.length === 0) return null;
 	return (
 		<div className="side-others">
-			<button
-				type="button"
-				className="side-disclosure"
-				aria-expanded={isOpen}
-				aria-controls={listId}
-				onClick={() => setIsOpenByUser(!isOpen)}
-			>
-				<Icon name="chevron" />
-				{plural(count, {
-					one: '# other repository',
-					other: '# other repositories',
-				})}
-			</button>
+			{isSearching ? (
+				<p className="side-others-count">{total}</p>
+			) : (
+				<button
+					type="button"
+					className="side-disclosure"
+					aria-expanded={isOpen}
+					aria-controls={listId}
+					onClick={() => setIsOpenByUser(!isOpen)}
+				>
+					<Icon name="chevron" />
+					{total}
+				</button>
+			)}
 			<ul id={listId} className="side-repositories" hidden={!isOpen}>
 				{shown.map((repository) => (
 					<li

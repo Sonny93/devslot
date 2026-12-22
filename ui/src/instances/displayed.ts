@@ -8,7 +8,7 @@ import {
 import type { Instance, Snapshot } from '#instances/types.ts';
 import { groupsOf } from '#projects/groups.ts';
 
-export function shownInstances(
+function shownInstances(
 	snapshot: Snapshot | null,
 	selection: Readonly<Selection>
 ): Instance[] {

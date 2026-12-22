@@ -1,9 +1,9 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
-import { shownInstances } from '#instances/displayed.ts';
 import type { Selection } from '#instances/instances.ts';
 import { FilterBar } from '#instances/list/filter_bar.tsx';
 import { useCountAnnouncement } from '#page/use_count_announcement.ts';
+import { groupsOf, shownCountsOf } from '#projects/groups.ts';
 import { hasInstance, projectsOf } from '#projects/inventory.ts';
 import { LandingLine } from '#projects/landing_line.tsx';
 import { ProjectList } from '#projects/project_list.tsx';
@@ -38,7 +38,7 @@ export function MainColumn({
 	announce,
 }: Readonly<MainColumnProps>) {
 	const snapshot = reading?.snapshot ?? null;
-	const shown = shownInstances(snapshot, { ...selection, project: null });
+	const groups = snapshot ? groupsOf(snapshot, selection) : [];
 	const isList = page === 'instances';
 	const project = isList
 		? projectsOf(snapshot?.listing).find(
@@ -48,7 +48,7 @@ export function MainColumn({
 	const hasFilters = isList && (!project || hasInstance(project));
 	const { filterId, sessionFilterId, query } = selection;
 	const selectionKey = `${filterId}:${sessionFilterId}:${query}`;
-	useCountAnnouncement(shown.length, selectionKey, announce);
+	useCountAnnouncement(shownCountsOf(groups), selectionKey, announce);
 	// The column scrolls, not the window: another page starts at its top.
 	useLayoutEffect(() => {
 		mainRef.current?.scrollTo(0, 0);

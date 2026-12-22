@@ -19,7 +19,9 @@ use crate::registry::record::normalize_path;
 
 use files::is_real_directory;
 pub(crate) use files::read_small_file;
-use git_folder::{GitFolder, Repository, admin_directories_of, inspect, worktree_of_admin};
+use git_folder::{
+    GitFolder, Repository, admin_directories_of, claimed_record_of, inspect, worktree_of_admin,
+};
 use projects::Projects;
 use walk::{Budget, FoundFolder, MAX_ENTRIES, RootFolders, walk_around, walk_root};
 
@@ -55,6 +57,9 @@ pub struct FoundCheckout {
     pub branch: Option<String>,
     /// The instance registered for it.
     pub instance: Option<String>,
+    /// For a broken link: the live worktree whose record it names, which
+    /// `git worktree repair` could take from it.
+    pub record_owner: Option<PathBuf>,
 }
 
 /// A repository, or a name that folders without repository share.
@@ -107,13 +112,24 @@ pub fn collect(scope: &InventoryScope) -> Inventory {
 }
 
 fn collect_within(scope: &InventoryScope, max_entries: usize) -> Inventory {
-    let mut budget = Budget::new(max_entries);
-    let found = Found::read(scope, &mut budget);
+    let mut budgets = Budgets {
+        around: Budget::new(max_entries),
+        worktrees: Budget::new(max_entries),
+    };
+    let found = Found::read(scope, &mut budgets);
     let projects = found.assemble(scope);
     Inventory {
         projects,
-        is_partial: budget.is_exhausted(),
+        is_partial: budgets.around.is_exhausted() || budgets.worktrees.is_exhausted(),
     }
+}
+
+/// Apart, so that a large folder beside the worktrees cannot hide them.
+struct Budgets {
+    /// For the repositories around the worktrees root.
+    around: Budget,
+    /// For the worktrees root and the worktrees the repositories list.
+    worktrees: Budget,
 }
 
 /// What the walks and the registry give, before it is put into projects.
@@ -130,26 +146,26 @@ struct Found {
 }
 
 impl Found {
-    fn read(scope: &InventoryScope, budget: &mut Budget) -> Self {
+    fn read(scope: &InventoryScope, budgets: &mut Budgets) -> Self {
         let mut found = Self::default();
         if let Some(configured) = scope.worktrees_root {
-            found.walk(configured, budget);
+            found.walk(configured, budgets);
         }
         for instance in scope.instances {
             found.add_repository_of(&instance.path);
         }
-        found.add_listed_worktrees(budget);
+        found.add_listed_worktrees(&mut budgets.worktrees);
         found
     }
 
-    fn walk(&mut self, configured: &Path, budget: &mut Budget) {
+    fn walk(&mut self, configured: &Path, budgets: &mut Budgets) {
         let root = std::fs::canonicalize(configured).ok();
         let base = configured
             .parent()
             .and_then(|parent| std::fs::canonicalize(parent).ok());
         if let Some(base) = base {
             let excluded = root.as_deref().unwrap_or(configured);
-            for folder in walk_around(&base, excluded, budget) {
+            for folder in walk_around(&base, excluded, &mut budgets.around) {
                 self.add(folder);
             }
         }
@@ -157,7 +173,7 @@ impl Found {
             let RootFolders {
                 checkouts,
                 bare_folders,
-            } = walk_root(&root, budget);
+            } = walk_root(&root, &mut budgets.worktrees);
             for folder in checkouts {
                 self.add(folder);
             }
@@ -264,7 +280,31 @@ impl Found {
         for instance in scope.instances {
             projects.add_instance(instance, |path| self.name_of(path, scope));
         }
-        projects.finish(setup_state)
+        let mut projects = projects.finish(setup_state);
+        for checkout in projects
+            .iter_mut()
+            .flat_map(|project| &mut project.checkouts)
+            .filter(|checkout| checkout.kind == CheckoutKind::BrokenLink)
+        {
+            checkout.record_owner = self.record_owner_of(&checkout.path);
+        }
+        projects
+    }
+
+    /// The worktree that owns the record `folder` names, or one of the same
+    /// name in a repository found: a repair run there would repoint it.
+    fn record_owner_of(&self, folder: &Path) -> Option<PathBuf> {
+        let record = claimed_record_of(folder)?;
+        if let Some(owner) = worktree_of_admin(&record).filter(|owner| owner != folder) {
+            return Some(owner);
+        }
+        let record_name = record.file_name()?;
+        self.worktrees
+            .iter()
+            .find(|(path, (_, admin_directory))| {
+                admin_directory.file_name() == Some(record_name) && path.as_path() != folder
+            })
+            .map(|(path, _)| path.clone())
     }
 
     /// Whether a checkout is inside `folder`.

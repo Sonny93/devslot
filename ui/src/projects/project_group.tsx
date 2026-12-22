@@ -5,7 +5,11 @@ import { InstanceRow } from '#instances/list/instance_row.tsx';
 import type { Instance } from '#instances/types.ts';
 import { CheckoutRow } from '#projects/checkout_row.tsx';
 import type { Group } from '#projects/groups.ts';
-import { parentNameOf, worktreeCountOf } from '#projects/inventory.ts';
+import {
+	displayNameOf,
+	parentNameOf,
+	worktreeCountOf,
+} from '#projects/inventory.ts';
 import { MoreFolders } from '#projects/more_folders.tsx';
 import { StateTag } from '#projects/project_state.tsx';
 
@@ -31,7 +35,7 @@ export function ProjectGroup({
 	const total = worktreeCountOf([project]);
 
 	return (
-		<section className="project-group" aria-label={label}>
+		<section className="project-group" aria-label={displayNameOf(project)}>
 			{isNamed && (
 				<div className="project-heading">
 					<h2 className="ellipsis" title={label}>
@@ -61,6 +65,7 @@ export function ProjectGroup({
 				))}
 				{others.length > 0 && (
 					<MoreFolders
+						projectName={displayNameOf(project)}
 						folders={others}
 						onOpen={() => onOpenProject(project.path)}
 					/>

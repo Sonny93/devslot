@@ -150,12 +150,35 @@ fn inspect_admin(folder: &Path, entry: &Path, admin_directory: PathBuf) -> GitFo
         .and_then(|path| std::fs::canonicalize(path).ok())
         .filter(|path| is_git_directory(path));
     match common_directory {
-        Some(common_directory) if is_named_back => GitFolder::Worktree {
-            common_directory,
-            admin_directory,
-        },
+        Some(common_directory)
+            if is_named_back && is_record_of(&admin_directory, &common_directory) =>
+        {
+            GitFolder::Worktree {
+                common_directory,
+                admin_directory,
+            }
+        }
         _ => GitFolder::Broken,
     }
+}
+
+/// Whether the repository itself keeps this admin folder: any folder can hold
+/// files that name each other and point at a repository.
+fn is_record_of(admin_directory: &Path, common_directory: &Path) -> bool {
+    std::fs::canonicalize(admin_directory).is_ok_and(|directory| {
+        directory
+            .parent()
+            .is_some_and(|parent| is_same_entry(parent, &admin_directories_of(common_directory)))
+    })
+}
+
+/// The admin folder the `.git` of a linked worktree names, there or not.
+pub(super) fn claimed_record_of(folder: &Path) -> Option<PathBuf> {
+    let entry = folder.join(GIT_ENTRY);
+    if !is_regular_file(&entry) {
+        return None;
+    }
+    read_pointer(folder, &entry)
 }
 
 /// An admin folder that does not exist: the folder is forgotten only when the

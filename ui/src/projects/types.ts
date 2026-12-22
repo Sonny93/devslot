@@ -8,6 +8,8 @@ export type Checkout = {
 	path: string;
 	branch: string | null;
 	instance: string | null;
+	/** For a broken link: the worktree whose record a repair could take. */
+	record_owner?: string;
 };
 
 export type Landing = {

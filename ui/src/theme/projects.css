@@ -61,6 +61,12 @@ button:hover .side-state.tone-warn {
 	transform: rotate(90deg);
 }
 
+.side-others-count {
+	padding: 6px 8px;
+	color: var(--ms-color-ink-subtle);
+	font-size: 12.5px;
+}
+
 .side-repositories {
 	padding-inline-start: 30px;
 	color: var(--ms-color-ink-subtle);

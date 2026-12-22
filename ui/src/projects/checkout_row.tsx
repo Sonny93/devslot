@@ -127,7 +127,9 @@ export function CheckoutRow({ checkout, project }: Readonly<CheckoutRowProps>) {
 					isClone ? t`Listed only: devslot does not manage clones.` : undefined
 				}
 				note={
-					kind === 'broken_link' && <BrokenLinkNote path={path} name={name} />
+					kind === 'broken_link' && (
+						<BrokenLinkNote checkout={checkout} name={name} />
+					)
 				}
 			/>
 		</li>

@@ -59,7 +59,7 @@ export function RemoveSection({ instance }: Readonly<{ instance: Instance }>) {
 	const project = projectLabel(projectOf(instance));
 	const isRemovable = instance.worktree === true || isFolderMissing(instance);
 	if (checkout?.kind === 'broken_link' && !isFolderMissing(instance)) {
-		return <BrokenLinkNote path={instance.path} name={instance.name} />;
+		return <BrokenLinkNote checkout={checkout} name={instance.name} />;
 	}
 	if (!isRemovable && instance.worktree === null) {
 		return null;

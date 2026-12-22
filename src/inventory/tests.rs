@@ -377,6 +377,129 @@ fn should_say_the_list_is_partial_when_the_bound_is_reached() {
 }
 
 #[test]
+fn should_keep_the_worktrees_when_a_folder_beside_them_exhausts_the_bound() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    machine.worktree(&app, "dev/.worktrees/app/one", "one");
+    let dataset = machine.folder("dev/dataset");
+    for index in 0..30 {
+        fs::write(dataset.join(format!("{index}")), "").unwrap();
+    }
+
+    let inventory = collect_within(
+        &InventoryScope {
+            worktrees_root: Some(&machine.root()),
+            instances: &[],
+        },
+        20,
+    );
+
+    assert!(inventory.is_partial);
+    assert_eq!(
+        machine.lines(&inventory),
+        ["app (dev/app) Worktree dev/.worktrees/app/one"]
+    );
+}
+
+#[test]
+fn should_call_no_folder_a_leftover_when_the_bound_left_it_unread() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    machine.worktree(&app, "dev/.worktrees/app/feat/auth", "feat/auth");
+
+    let inventory = collect_within(
+        &InventoryScope {
+            worktrees_root: Some(&machine.root()),
+            instances: &[],
+        },
+        2,
+    );
+
+    assert!(inventory.is_partial);
+    assert_eq!(machine.lines(&inventory), ["app (dev/app)"]);
+}
+
+/// The broken links found, each with the worktree whose record it names.
+fn broken_links(inventory: &Inventory) -> Vec<(PathBuf, Option<PathBuf>)> {
+    inventory
+        .projects
+        .iter()
+        .flat_map(|project| &project.checkouts)
+        .filter(|checkout| checkout.kind == CheckoutKind::BrokenLink)
+        .map(|checkout| (checkout.path.clone(), checkout.record_owner.clone()))
+        .collect()
+}
+
+#[test]
+fn should_name_the_worktree_a_copy_of_it_would_take_the_record_from() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    let original = machine.worktree(&app, "dev/.worktrees/app/feature", "feature");
+    let copy = machine.folder("dev/.worktrees/app/copy");
+    fs::copy(original.join(".git"), copy.join(".git")).unwrap();
+
+    let inventory = machine.inventory();
+
+    assert_eq!(broken_links(&inventory), [(copy, Some(original))]);
+}
+
+#[test]
+fn should_name_the_worktree_whose_record_shares_the_name_of_a_missing_one() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    let original = machine.worktree(&app, "dev/.worktrees/app/feature", "feature");
+    let impostor = machine.folder("dev/.worktrees/app/evil");
+    fs::write(
+        impostor.join(".git"),
+        "gitdir: /nowhere/.git/worktrees/feature\n",
+    )
+    .unwrap();
+
+    let inventory = machine.inventory();
+
+    assert_eq!(broken_links(&inventory), [(impostor, Some(original))]);
+}
+
+#[test]
+fn should_name_no_owner_for_a_worktree_that_was_only_moved() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    let worktree = machine.worktree(&app, "dev/.worktrees/app/before", "moved");
+    let after = machine.path("dev/.worktrees/app/after");
+    fs::rename(worktree, &after).unwrap();
+
+    let inventory = machine.inventory();
+
+    assert_eq!(broken_links(&inventory), [(after, None)]);
+}
+
+#[test]
+fn should_refuse_a_record_the_repository_does_not_keep() {
+    let machine = Machine::new();
+    let app = machine.repository("dev/app");
+    let forged = machine.folder("dev/.worktrees/forged/fix");
+    let record = machine.folder("dev/.worktrees/forged/fix/record");
+    fs::write(forged.join(".git"), "gitdir: record\n").unwrap();
+    fs::write(record.join("gitdir"), "../.git\n").unwrap();
+    fs::write(record.join("HEAD"), "ref: refs/heads/fix\n").unwrap();
+    fs::write(
+        record.join("commondir"),
+        format!("{}\n", app.join(".git").display()),
+    )
+    .unwrap();
+
+    let inventory = machine.inventory();
+
+    assert_eq!(
+        machine.lines(&inventory),
+        [
+            "app (dev/app)",
+            "forged (dev/.worktrees/forged) BrokenLink dev/.worktrees/forged/fix",
+        ]
+    );
+}
+
+#[test]
 fn should_read_nothing_through_a_trapped_git_entry() {
     let machine = Machine::new();
     let secret = machine.folder("secret");

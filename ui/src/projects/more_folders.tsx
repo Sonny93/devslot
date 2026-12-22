@@ -6,13 +6,18 @@ import type { Checkout } from '#projects/types.ts';
 import { Icon } from '#shell/icons.tsx';
 
 type MoreFoldersProps = {
+	projectName: string;
 	/** The folders of the project that have no instance. */
 	folders: readonly Checkout[];
 	onOpen: () => void;
 };
 
 /** The last line of a group: what the page of the project holds besides. */
-export function MoreFolders({ folders, onOpen }: Readonly<MoreFoldersProps>) {
+export function MoreFolders({
+	projectName,
+	folders,
+	onOpen,
+}: Readonly<MoreFoldersProps>) {
 	const details = kindCountsText(folders);
 	const count = folders.length;
 	const total = plural(count, {
@@ -27,6 +32,10 @@ export function MoreFolders({ folders, onOpen }: Readonly<MoreFoldersProps>) {
 					<Trans>
 						<span data-single-line="">{total}:</span> {details}
 					</Trans>
+					<span className="visually-hidden">
+						{' '}
+						<Trans>open {projectName}</Trans>
+					</span>
 				</span>
 				<Icon name="chevron" />
 			</button>

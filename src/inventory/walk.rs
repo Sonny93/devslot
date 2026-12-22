@@ -151,10 +151,10 @@ fn walk_project_folder(project: &Path, budget: &mut Budget, folders: &mut RootFo
             .iter()
             .filter_map(|folder| FoundFolder::of(folder))
             .collect();
-        if nested.is_empty() {
-            folders.bare_folders.push(child);
-        } else {
+        if !nested.is_empty() {
             folders.checkouts.extend(nested);
+        } else if !budget.is_exhausted() {
+            folders.bare_folders.push(child);
         }
     }
 }

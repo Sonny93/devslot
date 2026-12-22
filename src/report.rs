@@ -529,6 +529,10 @@ pub struct ListedCheckout {
     pub branch: Option<String>,
     /// The instance registered for it.
     pub instance: Option<String>,
+    /// For a broken link: the worktree whose record it names; no repair is
+    /// proposed then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_owner: Option<String>,
 }
 
 /// The last landing of a project.

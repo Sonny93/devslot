@@ -23,9 +23,13 @@ struct Project {
 
 /// The projects being filled.
 pub(super) struct Projects {
-    projects: Vec<Project>,
+    entries: Vec<Project>,
     /// The project of each repository, by common folder.
     of_repository: BTreeMap<PathBuf, usize>,
+    /// The projects that have a repository, by name.
+    of_name: BTreeMap<String, Vec<usize>>,
+    /// The projects without repository, by the folder that stands for them.
+    of_group: BTreeMap<PathBuf, usize>,
 }
 
 impl Projects {
@@ -33,8 +37,10 @@ impl Projects {
     /// being clones of the higher one.
     pub(super) fn of(repositories: &BTreeMap<PathBuf, Repository>) -> Self {
         let mut projects = Self {
-            projects: Vec::new(),
+            entries: Vec::new(),
             of_repository: BTreeMap::new(),
+            of_name: BTreeMap::new(),
+            of_group: BTreeMap::new(),
         };
         for family in families(repositories) {
             projects.add_family(&family);
@@ -66,8 +72,12 @@ impl Projects {
 
     fn add_project(&mut self, repository: &Repository) {
         self.of_repository
-            .insert(repository.common_directory.clone(), self.projects.len());
-        self.projects.push(Project {
+            .insert(repository.common_directory.clone(), self.entries.len());
+        self.of_name
+            .entry(name_of(repository))
+            .or_default()
+            .push(self.entries.len());
+        self.entries.push(Project {
             name: name_of(repository),
             path: repository.root.clone(),
             main: Some(repository.clone()),
@@ -88,6 +98,7 @@ impl Projects {
                 path: clone.root.clone(),
                 branch: branch_of(&clone.common_directory),
                 instance: None,
+                record_owner: None,
             },
         );
     }
@@ -108,6 +119,7 @@ impl Projects {
                 path: path.to_path_buf(),
                 branch: branch_of(admin_directory),
                 instance: None,
+                record_owner: None,
             },
         );
     }
@@ -139,7 +151,7 @@ impl Projects {
         let path = std::fs::canonicalize(&instance.path)
             .unwrap_or_else(|_| normalize_path(&instance.path));
         if let Some(checkout) = self
-            .projects
+            .entries
             .iter_mut()
             .find_map(|project| project.checkouts.get_mut(&path))
         {
@@ -147,15 +159,16 @@ impl Projects {
             return;
         }
         let main = self
-            .projects
+            .entries
             .iter()
             .position(|project| project.main.is_some() && project.path == path);
-        let checkout = match main.and_then(|index| self.projects[index].main.as_ref()) {
+        let checkout = match main.and_then(|index| self.entries[index].main.as_ref()) {
             Some(repository) => FoundCheckout {
                 kind: CheckoutKind::Worktree,
                 path: path.clone(),
                 branch: branch_of(&repository.common_directory),
                 instance: Some(instance.name.clone()),
+                record_owner: None,
             },
             None => FoundCheckout {
                 instance: Some(instance.name.clone()),
@@ -175,32 +188,24 @@ impl Projects {
     /// The only repository with that name, else the group of the folder: a
     /// folder is never given to one of two repositories by chance.
     fn index_named(&mut self, name: ProjectName) -> usize {
-        let mut namesakes = self
-            .projects
-            .iter()
-            .enumerate()
-            .filter(|(_, project)| project.main.is_some() && project.name == name.name);
-        if let (Some((index, _)), None) = (namesakes.next(), namesakes.next()) {
+        if let Some(&[index]) = self.of_name.get(&name.name).map(Vec::as_slice) {
             return index;
         }
-        if let Some(index) = self
-            .projects
-            .iter()
-            .position(|project| project.main.is_none() && project.path == name.path)
-        {
+        if let Some(&index) = self.of_group.get(&name.path) {
             return index;
         }
-        self.projects.push(Project {
+        self.of_group.insert(name.path.clone(), self.entries.len());
+        self.entries.push(Project {
             name: name.name,
             path: name.path,
             main: None,
             checkouts: BTreeMap::new(),
         });
-        self.projects.len() - 1
+        self.entries.len() - 1
     }
 
     fn insert(&mut self, index: usize, checkout: FoundCheckout) {
-        self.projects[index]
+        self.entries[index]
             .checkouts
             .insert(checkout.path.clone(), checkout);
     }
@@ -211,11 +216,11 @@ impl Projects {
         state_of: impl Fn(&Path) -> Option<SetupState>,
     ) -> Vec<FoundProject> {
         let mut names: BTreeMap<String, usize> = BTreeMap::new();
-        for project in &self.projects {
+        for project in &self.entries {
             *names.entry(project.name.clone()).or_default() += 1;
         }
         let mut projects: Vec<FoundProject> = self
-            .projects
+            .entries
             .into_iter()
             .map(|project| {
                 let mut checkouts: Vec<FoundCheckout> = project.checkouts.into_values().collect();
@@ -257,6 +262,7 @@ fn stray_checkout(kind: CheckoutKind, path: &Path) -> FoundCheckout {
         path: path.to_path_buf(),
         branch: None,
         instance: None,
+        record_owner: None,
     }
 }
 

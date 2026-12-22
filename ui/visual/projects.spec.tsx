@@ -1,7 +1,7 @@
 /** The repositories of the machine, their folders and the last landing. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import { fetchState } from '#api.ts';
 import {
@@ -98,6 +98,30 @@ describe('the page of all projects', () => {
 			.element(page.getByRole('heading', { level: 1 }))
 			.toHaveTextContent('my-links');
 		await expect.element(main()).toHaveFocus();
+	});
+});
+
+describe('a search', () => {
+	it('should announce the folders of the project shown, not the machine', async () => {
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+
+		await userEvent.fill(page.getByRole('searchbox'), 'ancien');
+
+		await expect
+			.poll(() => document.body.textContent)
+			.toContain('1 instance affichée, 1 autre dossier');
+	});
+
+	it('should show the other repositories it finds, with nothing to toggle', async () => {
+		await mountApp(WIDE);
+
+		await userEvent.fill(page.getByRole('searchbox'), 'dotfiles');
+
+		await expect.element(sidebar().getByText('dotfiles')).toBeVisible();
+		await expect
+			.element(sidebar().getByRole('button', { name: /autres? dépôts?$/ }))
+			.not.toBeInTheDocument();
 	});
 });
 

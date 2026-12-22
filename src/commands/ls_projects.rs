@@ -59,6 +59,9 @@ fn listed_project(project: FoundProject, state_directory: &Path) -> ListedProjec
                 path: checkout.path.display().to_string(),
                 branch: checkout.branch,
                 instance: checkout.instance,
+                record_owner: checkout
+                    .record_owner
+                    .map(|owner| owner.display().to_string()),
             })
             .collect(),
     }
