@@ -20,7 +20,7 @@
 # The variables named in $DOCKER_FAKE_LOG_ENV (space separated) are logged too,
 # as `NAME=value` words between that prefix and the arguments.
 # The subcommands named in $DOCKER_FAKE_FAIL_COMMANDS (space separated, e.g.
-# `up down`) exit 1 after logging.
+# `up down`, or `docker_stop` for `docker stop`) exit 1 after logging.
 # `ps` prints the file $DOCKER_FAKE_PS when set, else `[]`.
 # `volume ls` prints the file $DOCKER_FAKE_VOLUMES when set, else nothing
 # (see `list_of_project` for its lines).
@@ -76,6 +76,8 @@ elif [ "${1:-}" = "ps" ]; then
   subcommand="docker ps"
 elif [ "${1:-}" = "rm" ]; then
   subcommand="docker rm"
+elif [ "${1:-}" = "stop" ]; then
+  subcommand="docker stop"
 else
   previous=""
   for argument in "$@"; do
@@ -135,7 +137,7 @@ list_of_project() {
 }
 
 case "$subcommand" in
-  up | down | rm | "volume rm") exit 0 ;;
+  up | down | rm | "volume rm" | "docker stop") exit 0 ;;
   "docker rm" | "network rm")
     # Like the real docker, which prints what it removed.
     for removed in "$@"; do

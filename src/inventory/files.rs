@@ -52,6 +52,30 @@ fn open_flags() -> i32 {
     i32::try_from(flags.bits()).unwrap_or_default()
 }
 
+/// How many entries the listing reads to call a folder empty.
+const MAX_EMPTY_FOLDER_ENTRIES: usize = 1000;
+
+/// Whether `folder` holds folders only, no file and no link at any depth. A
+/// folder too large to tell or that cannot be read is not.
+pub fn holds_only_directories(folder: &Path) -> bool {
+    let mut remaining = MAX_EMPTY_FOLDER_ENTRIES;
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            return false;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else { return false };
+            if remaining == 0 || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                return false;
+            }
+            remaining -= 1;
+            pending.push(entry.path());
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;

@@ -18,6 +18,7 @@ use crate::instance_name::{path_hash, repository_name_from_common_dir};
 use crate::project_setup::{SetupState, setup_state};
 use crate::registry::record::normalize_path;
 
+pub use files::holds_only_directories;
 use files::is_real_directory;
 pub(crate) use files::read_small_file;
 use git_folder::{
@@ -31,6 +32,15 @@ const ID_LENGTH: usize = 16;
 /// A stable name for a folder, for a client to act on it.
 pub fn checkout_id(path: &Path) -> String {
     path_hash(path, ID_LENGTH)
+}
+
+/// Whether git knows nothing of `folder`: no repository, and no worktree of
+/// one.
+pub fn is_unknown_to_git(folder: &Path) -> bool {
+    matches!(
+        inspect(folder),
+        GitFolder::None | GitFolder::Forgotten { .. }
+    )
 }
 
 /// What a folder of a project is.

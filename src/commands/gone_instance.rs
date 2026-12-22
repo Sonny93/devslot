@@ -10,7 +10,8 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::app_unit::{
-    ActiveState, AppStopError, UnitError, UnitManager, forget_fingerprint, stop_app, unit_name,
+    ActiveState, AppStopError, SYSTEM_CGROUP_ROOT, UnitError, UnitManager, forget_fingerprint,
+    stop_app, unit_name,
 };
 use crate::commands::machine::Machine;
 use crate::commands::registering::LOCK_TIMEOUT;
@@ -240,6 +241,34 @@ pub fn stop_launched_processes(
         return Ok(());
     }
     Err(ProcessesSurvived(stopped.survivors))
+}
+
+/// Why something of an instance still runs.
+#[derive(Debug, Error)]
+pub enum StopError {
+    /// The app still runs.
+    #[error("could not stop its app ({0})")]
+    App(#[from] AppStopError),
+    /// A process it launched is still there.
+    #[error(transparent)]
+    Processes(#[from] ProcessesSurvived),
+    /// Docker did not stop a container.
+    #[error("could not stop its containers ({0})")]
+    Containers(#[from] RunnerError),
+}
+
+/// Stops the app, what devslot launched and the containers of the instance
+/// `name`. Nothing is deleted.
+pub fn stop_activity(
+    units: &dyn UnitManager,
+    processes: &dyn ProcessControl,
+    runner: &dyn ComposeRunner,
+    name: &str,
+) -> Result<(), StopError> {
+    stop_app(units, Path::new(SYSTEM_CGROUP_ROOT), name)?;
+    stop_launched_processes(processes, name)?;
+    runner.stop_containers(&runner.project_containers(name)?)?;
+    Ok(())
 }
 
 /// The app unit of the instance `name`, asked by name in any state.

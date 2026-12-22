@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::gone_instance::is_gone;
+use super::ls_projects::inventory_of;
 use super::machine::{Machine, find_instance_by_name, locate_checkout};
 use super::worktree_creation::{target_path, validate_name};
 use super::worktree_removal::{
@@ -17,21 +18,24 @@ use super::worktree_removal::{
 };
 use super::worktree_rm_gone::run_gone_removal;
 use super::worktree_rm_json::run_worktree_rm_json;
+use super::worktree_rm_leftover::run_leftover_removal;
 use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeRmArguments;
 use crate::cli::confirm::{ConfirmationPolicy, can_ask, exit_code_unless_confirmed};
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
 use crate::error::ToolError;
-use crate::global_config::GlobalConfig;
+use crate::global_config::{GlobalConfig, home_from_environment};
 use crate::instance_processes::{
     ProcessReport, ProcessSummary, Requester, SystemProcesses, find_foreign_processes,
     find_instance_processes, join_summaries,
 };
+use crate::inventory::{CheckoutKind, checkout_id};
 use crate::kept_worktrees::{self, KeptWorktree};
 use crate::paths::DevslotPaths;
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::session_leases::{self, SessionLease, join_descriptions};
+use crate::session_records::visible;
 use crate::worktree_identity::WorktreeIdentity;
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
 
@@ -53,6 +57,9 @@ pub(super) enum Resolution {
     /// The folder is gone and the registry holds an instance there.
     Gone(Box<InstanceRecord>),
     Refused(u8),
+    /// A folder of the worktrees root that git does not know, with the
+    /// identifier it was asked by.
+    Leftover(PathBuf, String),
 }
 
 #[derive(Clone)]
@@ -92,6 +99,7 @@ pub fn run_worktree_rm(arguments: &WorktreeRmArguments) -> Result<u8, ToolError>
         Resolution::Found(target) => target,
         Resolution::Gone(instance) => return run_gone_removal(arguments, &instance),
         Resolution::Refused(code) => return Ok(code),
+        Resolution::Leftover(path, id) => return run_leftover_removal(arguments, &path, &id),
     };
     let paths = DevslotPaths::from_process()?;
     if arguments.json {
@@ -237,8 +245,60 @@ fn resolve_argument(arguments: &WorktreeRmArguments) -> Result<Resolution, ToolE
     if let Some(name) = &arguments.instance {
         return resolve_instance(name);
     }
+    if let Some(id) = &arguments.id {
+        return resolve_checkout_id(id);
+    }
     let argument = arguments.target.as_deref().unwrap_or_default();
     resolve_target(argument)
+}
+
+/// The folder that has the identifier `id` in the inventory, read again now:
+/// only a worktree or a leftover is removed.
+fn resolve_checkout_id(id: &str) -> Result<Resolution, ToolError> {
+    let machine = Machine::from_process()?;
+    let registry = machine.store.read()?;
+    let global = GlobalConfig::load(&machine.paths.config_file)?;
+    let worktrees_root = global.worktrees_root(home_from_environment().as_deref());
+    let inventory = inventory_of(&registry, worktrees_root.as_deref());
+    let found = inventory
+        .projects
+        .iter()
+        .flat_map(|project| &project.checkouts)
+        .find(|checkout| checkout_id(&checkout.path) == id);
+    let Some(checkout) = found else {
+        eprintln!("ds: error: no folder has the identifier {id}; nothing was removed");
+        return Ok(Resolution::Refused(exit_code::UNKNOWN_INSTANCE));
+    };
+    let path = checkout.path.as_path();
+    match checkout.kind {
+        CheckoutKind::Worktree => resolve_listed_worktree(path),
+        CheckoutKind::Leftover => Ok(Resolution::Leftover(path.to_path_buf(), id.to_owned())),
+        CheckoutKind::Clone => Ok(refuse_kind(path, "a clone: devslot never removes one")),
+        CheckoutKind::BrokenLink => Ok(refuse_kind(
+            path,
+            "behind a broken link: repair it first (git worktree repair)",
+        )),
+    }
+}
+
+fn refuse_kind(path: &Path, what: &str) -> Resolution {
+    eprintln!(
+        "ds: error: {} is {what}; nothing was removed",
+        visible(&path.display().to_string())
+    );
+    Resolution::Refused(exit_code::ERROR)
+}
+
+/// The listed folder itself, never what a link that replaced it points to.
+fn resolve_listed_worktree(listed: &Path) -> Result<Resolution, ToolError> {
+    let resolution = resolve_path(listed, None)?;
+    match &resolution {
+        Resolution::Found(target) if target.path != listed => Ok(refuse_kind(
+            listed,
+            "a link to another folder than the one listed",
+        )),
+        _ => Ok(resolution),
+    }
 }
 
 /// The worktree of the registered instance `name`, from any folder.

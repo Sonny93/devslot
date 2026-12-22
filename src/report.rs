@@ -535,6 +535,10 @@ pub struct ListedCheckout {
     /// The worktree whose record a repair would take, when that is why not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_owner: Option<String>,
+    /// For a leftover: whether it lies in the worktrees root and holds no
+    /// file, so that the web interface may offer to delete it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_empty: Option<bool>,
 }
 
 /// The last landing of a project.

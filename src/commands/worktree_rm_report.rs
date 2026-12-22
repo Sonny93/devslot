@@ -15,6 +15,7 @@ use crate::kept_worktrees::{KeptCode, KeptWorktree};
 use crate::report::FolderState;
 use crate::session_leases::SessionLease;
 use crate::session_records::SessionRecord;
+use crate::session_records::visible;
 
 /// The version of the JSON this module writes.
 pub const REPORT_VERSION: u8 = 1;
@@ -43,6 +44,16 @@ pub enum Blocker {
     MainCheckout,
     /// Git failed or ran out of budget: what the worktree holds is unknown.
     Unexamined,
+    /// A leftover holds files git cannot check: only a terminal deletes them.
+    HoldsFiles { count: usize },
+    /// A repository lives below the leftover.
+    NestedRepository { path: String },
+    /// Something is mounted in the leftover.
+    MountPoint { path: String },
+    /// An entry of the leftover belongs to another user.
+    ForeignOwner { path: String },
+    /// An instance is registered below the leftover.
+    HoldsInstance { name: String },
 }
 
 impl Blocker {
@@ -56,6 +67,11 @@ impl Blocker {
             Self::Locked => KeptCode::Locked,
             Self::MainCheckout => KeptCode::MainCheckout,
             Self::Unexamined => KeptCode::Unexamined,
+            Self::HoldsFiles { .. } => KeptCode::UnsavedWork,
+            Self::NestedRepository { .. }
+            | Self::MountPoint { .. }
+            | Self::ForeignOwner { .. }
+            | Self::HoldsInstance { .. } => KeptCode::Other,
         }
     }
 
@@ -70,6 +86,11 @@ impl Blocker {
             Self::Locked => "git locked it".to_owned(),
             Self::MainCheckout => "it is not a linked worktree".to_owned(),
             Self::Unexamined => "what it holds could not be examined".to_owned(),
+            Self::HoldsFiles { count } => format!("it holds {count} file(s) git cannot check"),
+            Self::NestedRepository { path } => format!("{} holds a git repository", visible(path)),
+            Self::MountPoint { path } => format!("something is mounted on {}", visible(path)),
+            Self::ForeignOwner { path } => format!("{} belongs to another user", visible(path)),
+            Self::HoldsInstance { name } => format!("the instance {name} is registered in it"),
         }
     }
 }
@@ -288,6 +309,32 @@ pub fn digest_of_gone(
     feed("folder missing");
     feed(instance);
     feed(&remains.map_or_else(|| "unexamined".to_owned(), to_line));
+    for process in will_stop {
+        feed(&format!("stop:{}:{}", process.pid, process.comm));
+    }
+    for database in shared_databases {
+        feed(&database_field(database));
+    }
+    hex_of(hasher)
+}
+
+/// The digest of the preview of a leftover: its path, everything it holds and
+/// everything its instance would lose.
+pub fn digest_of_leftover(
+    path: &Path,
+    contents: Option<[u8; 32]>,
+    instance: Option<&str>,
+    remains: Option<&RemainsReport>,
+    will_stop: &[ReportedProcess],
+    shared_databases: &[SharedDatabase],
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(contents.unwrap_or_default());
+    let mut feed = |text: &str| feed_field(&mut hasher, text);
+    feed(&path.display().to_string());
+    feed("leftover");
+    feed(instance.unwrap_or_default());
+    feed(&remains.map_or_else(|| "none".to_owned(), to_line));
     for process in will_stop {
         feed(&format!("stop:{}:{}", process.pid, process.comm));
     }

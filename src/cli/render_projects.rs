@@ -5,7 +5,7 @@ use std::fmt::Write;
 use crate::inventory::CheckoutKind;
 use crate::project_setup::SetupState;
 use crate::report::{ListReport, ListedCheckout, ListedLanding, ListedProject};
-use crate::session_records::is_hidden_character;
+use crate::session_records::{is_hidden_character, visible};
 use crate::shell_quote::shell_quote;
 
 const HEADING: &str = "Projects";
@@ -127,19 +127,6 @@ fn has_hidden_character(text: &str) -> bool {
     text.chars().any(is_hidden_character)
 }
 
-/// The text with the characters that could rewrite the line shown escaped.
-fn visible(text: &str) -> String {
-    text.chars()
-        .map(|character| {
-            if is_hidden_character(character) {
-                character.escape_unicode().to_string()
-            } else {
-                character.to_string()
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
@@ -184,6 +171,7 @@ mod tests {
             instance: None,
             is_repairable: None,
             record_owner: None,
+            is_empty: None,
         }
     }
 

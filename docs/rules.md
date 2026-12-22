@@ -95,6 +95,17 @@
 - The removal and `ds prune` stop what devslot launched for a gone instance (`DEVSLOT_RUN` names it) before deleting anything, and keep the instance when a process survives: left running, it would reach the database of the next instance given the same ports. A shell or an editor that only carries `DEVSLOT_INSTANCE` is never stopped.
 - Any other process still in the deleted folder blocks the removal without `--force`, keeps the instance in `ds prune` and in `ds ls`, and is never signalled.
 
+## Removing a folder of the inventory
+
+- A folder of the inventory is removed by its identifier (`ds worktree rm --id`, `projects[].checkouts[].id` of `ds ls --json`), looked up again just before acting. An unknown identifier, an instance name included, removes nothing. A clone and a broken link are never removed.
+- A worktree, registered or not, is removed as by its path.
+- A leftover (a folder of the worktrees root that git does not know) is removed only when it is a real folder strictly inside that root.
+- A leftover without any file loses its folders by `rmdir` only: a file that appears meanwhile stays, and the removal fails.
+- A leftover with files is deleted only by a person in a terminal, with `--force`: the preview gives their number, size and first names and says that git cannot check them, a confirmation is asked (`--yes` skips it), and a content that changed since the preview is refused. `--json`, and so the web interface, never deletes a leftover that holds a file.
+- `--force` never passes: a program or a session in the leftover, a git repository below it, anything mounted in it, an entry of another user (the refusal gives the `sudo chown` command to run first) or an instance registered below it.
+- The app and the containers of the instance of a leftover stop first, then the folder goes, then its data (volumes, database, registry entry). A folder that stays keeps the data.
+- `ds ls --json` gives `is_empty` for a leftover: it lies in the worktrees root and holds folders only.
+
 ## Automatic cleanup
 
 `ds ls`, and so an open page of the web interface, launches it when something is due, as its own systemd user service: one at a time, one attempt a minute per worktree, logged in the journal. Without systemd there is none. `ds ls` itself runs no git.

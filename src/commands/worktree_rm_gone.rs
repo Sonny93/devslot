@@ -360,8 +360,6 @@ fn render_preview(
     remains: &Remains,
     sessions: &[SessionLease],
 ) -> String {
-    let databases: Vec<String> = remains.databases.iter().map(ToString::to_string).collect();
-    let processes: Vec<String> = remains.processes.iter().map(ToString::to_string).collect();
     let mut users: Vec<String> = remains.in_folder.iter().map(ToString::to_string).collect();
     if !sessions.is_empty() {
         users.push(join_descriptions(sessions));
@@ -375,8 +373,18 @@ fn render_preview(
         )
     };
     format!(
-        "worktree:             {} (folder missing)\ninstance:             {}\ncontainers:           {}\nvolumes:              {}\nshared databases:     {}\napp:                  {}\nprocesses:            {}\n{in_use}",
+        "worktree:             {} (folder missing)\n{}{in_use}",
         instance.path.display(),
+        render_remains(instance, remains),
+    )
+}
+
+/// The lines that say what deleting the instance deletes.
+pub(super) fn render_remains(instance: &InstanceRecord, remains: &Remains) -> String {
+    let databases: Vec<String> = remains.databases.iter().map(ToString::to_string).collect();
+    let processes: Vec<String> = remains.processes.iter().map(ToString::to_string).collect();
+    format!(
+        "instance:             {}\ncontainers:           {}\nvolumes:              {}\nshared databases:     {}\napp:                  {}\nprocesses:            {}\n",
         instance.name,
         listed_or_none(&remains.containers),
         listed_or_none(&remains.volumes),

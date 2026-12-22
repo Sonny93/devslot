@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::inventory::{
-    CheckoutKind, FoundCheckout, FoundProject, InventoryScope, KnownInstance, Repair, checkout_id,
-    collect,
+    CheckoutKind, FoundCheckout, FoundProject, Inventory, InventoryScope, KnownInstance, Repair,
+    checkout_id, collect, holds_only_directories,
 };
 use crate::kept_worktrees::utc_date;
 use crate::last_landing::{self, LastLanding};
@@ -19,6 +19,18 @@ pub fn list_projects(
     worktrees_root: Option<&Path>,
     state_directory: &Path,
 ) -> (Vec<ListedProject>, bool) {
+    let inventory = inventory_of(registry, worktrees_root);
+    let root = worktrees_root.and_then(|root| root.canonicalize().ok());
+    let projects = inventory
+        .projects
+        .into_iter()
+        .map(|project| listed_project(project, root.as_deref(), state_directory))
+        .collect();
+    (projects, inventory.is_partial)
+}
+
+/// The folders of the machine, the registered instances included.
+pub fn inventory_of(registry: &Registry, worktrees_root: Option<&Path>) -> Inventory {
     let instances: Vec<KnownInstance> = registry
         .instances
         .iter()
@@ -31,19 +43,17 @@ pub fn list_projects(
                 .map(|origin| origin.project.clone()),
         })
         .collect();
-    let inventory = collect(&InventoryScope {
+    collect(&InventoryScope {
         worktrees_root,
         instances: &instances,
-    });
-    let projects = inventory
-        .projects
-        .into_iter()
-        .map(|project| listed_project(project, state_directory))
-        .collect();
-    (projects, inventory.is_partial)
+    })
 }
 
-fn listed_project(project: FoundProject, state_directory: &Path) -> ListedProject {
+fn listed_project(
+    project: FoundProject,
+    worktrees_root: Option<&Path>,
+    state_directory: &Path,
+) -> ListedProject {
     let last_landing = last_landing_of(&project, state_directory).map(listed_landing);
     ListedProject {
         name: project.name,
@@ -51,11 +61,22 @@ fn listed_project(project: FoundProject, state_directory: &Path) -> ListedProjec
         state: project.state,
         is_ambiguous: project.is_ambiguous,
         last_landing,
-        checkouts: project.checkouts.into_iter().map(listed_checkout).collect(),
+        checkouts: project
+            .checkouts
+            .into_iter()
+            .map(|checkout| listed_checkout(checkout, worktrees_root))
+            .collect(),
     }
 }
 
-fn listed_checkout(checkout: FoundCheckout) -> ListedCheckout {
+fn listed_checkout(checkout: FoundCheckout, worktrees_root: Option<&Path>) -> ListedCheckout {
+    let is_empty = (checkout.kind == CheckoutKind::Leftover).then(|| {
+        worktrees_root.is_some_and(|root| {
+            checkout.path != root
+                && checkout.path.starts_with(root)
+                && holds_only_directories(&checkout.path)
+        })
+    });
     let is_repairable = checkout
         .repair
         .as_ref()
@@ -72,6 +93,7 @@ fn listed_checkout(checkout: FoundCheckout) -> ListedCheckout {
         instance: checkout.instance,
         is_repairable,
         record_owner,
+        is_empty,
     }
 }
 

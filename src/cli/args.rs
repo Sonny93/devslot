@@ -320,15 +320,18 @@ pub struct WorktreeLandArguments {
 #[allow(clippy::struct_excessive_bools)]
 pub struct WorktreeRmArguments {
     /// A worktree name of this repository, or a path (it holds `/` or starts with `.`)
-    #[arg(value_name = "NAME_OR_PATH", required_unless_present = "instance")]
+    #[arg(value_name = "NAME_OR_PATH", required_unless_present_any = ["instance", "id"])]
     pub target: Option<String>,
     /// The instance whose worktree to remove, by name (see ds ls), from any folder; never forced
     #[arg(long, value_name = "NAME", value_parser = parse_instance_name, conflicts_with_all = ["target", "force"])]
     pub instance: Option<String>,
+    /// The folder to remove, by its identifier in ds ls --json (projects[].checkouts[].id): a worktree, or a leftover of the worktrees root
+    #[arg(long, value_name = "ID", value_parser = parse_checkout_id, conflicts_with_all = ["target", "instance"])]
+    pub id: Option<String>,
     /// Do not ask for confirmation
     #[arg(long)]
     pub yes: bool,
-    /// Remove the worktree even with uncommitted changes, commits found nowhere else, or processes of another session or program running in it
+    /// Remove the worktree even with uncommitted changes, commits found nowhere else, or processes of another session or program running in it; with --id, delete a leftover that holds files, never one a program or a session uses
     #[arg(long, conflicts_with_all = ["json", "dry_run"])]
     pub force: bool,
     /// Show what would be lost and change nothing
@@ -343,6 +346,21 @@ pub struct WorktreeRmArguments {
 }
 
 const DIGEST_LENGTH: usize = 16;
+
+const CHECKOUT_ID_LENGTH: usize = 16;
+
+fn parse_checkout_id(value: &str) -> Result<String, String> {
+    let is_id = value.len() == CHECKOUT_ID_LENGTH
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    if is_id {
+        return Ok(value.to_owned());
+    }
+    Err(format!(
+        "an identifier is {CHECKOUT_ID_LENGTH} hexadecimal characters, as printed by ds ls --json"
+    ))
+}
 
 fn parse_digest(value: &str) -> Result<String, String> {
     if value.len() == DIGEST_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {

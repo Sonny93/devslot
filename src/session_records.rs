@@ -47,6 +47,19 @@ struct StoredRecord {
     cwd: PathBuf,
 }
 
+/// The text with the characters that could rewrite the line shown escaped.
+pub fn visible(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if is_hidden_character(character) {
+                character.escape_unicode().to_string()
+            } else {
+                character.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Whether `character` could hide or reorder text on a screen: a control
 /// character, a zero-width one or a bidirectional override or isolate.
 pub fn is_hidden_character(character: char) -> bool {
