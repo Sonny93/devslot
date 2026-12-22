@@ -1,0 +1,898 @@
+{
+	"machine": "bmax",
+	"read_at": "2026-12-17T10:42:07",
+	"listing": {
+		"version": "0.0.0",
+		"capabilities": [],
+		"ui": {
+			"state": "running",
+			"port": 4747,
+			"url": "http://localhost:4747"
+		},
+		"shared": [
+			{
+				"name": "postgres",
+				"image": "postgres:16-alpine",
+				"family": "postgres",
+				"state": "running",
+				"memory_bytes": 440401920,
+				"ports": [
+					{
+						"port": 20001,
+						"target": 5432
+					}
+				]
+			},
+			{
+				"name": "mailpit",
+				"image": "axllent/mailpit:v1.21",
+				"family": "mailpit",
+				"state": "running",
+				"memory_bytes": 23068672,
+				"ports": [
+					{
+						"port": 20003,
+						"target": 1025
+					},
+					{
+						"port": 20004,
+						"target": 8025,
+						"url": "http://localhost:20004"
+					}
+				]
+			}
+		],
+		"kept_worktrees": [
+			{
+				"path": "/home/sonny/dev/.worktrees/blog/rss",
+				"instance": "blog-rss-5d10",
+				"code": "unpushed",
+				"reason": "2 commits introuvables ailleurs.",
+				"date": "2026-12-11"
+			}
+		],
+		"instances": [
+			{
+				"name": "my-links",
+				"project": "my-links",
+				"path": "/home/sonny/dev/my-links",
+				"worktree": false,
+				"slot": 1,
+				"host": "my-links.localhost",
+				"app_url": "http://localhost:20000",
+				"services_running": null,
+				"branch": "main",
+				"app": {
+					"state": "running",
+					"since": "2026-12-14T10:42:07",
+					"memory_bytes": 503316480
+				},
+				"sessions": [],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20000,
+						"kind": "web",
+						"url": "http://localhost:20000"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "my_links",
+							"test_database": "my_links_test"
+						}
+					},
+					{
+						"var": "REDIS_PORT",
+						"port": 20002,
+						"kind": "service",
+						"service": "redis"
+					},
+					{
+						"var": "SMTP_PORT",
+						"port": 20003,
+						"kind": "service",
+						"service": "mailpit",
+						"shared": {
+							"server": "mailpit"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-17T08:42:07",
+				"description": null,
+				"ticket": null
+			},
+			{
+				"name": "my-links-feat-auth-3f2a",
+				"project": "my-links",
+				"path": "/home/sonny/dev/.worktrees/my-links/feat-auth",
+				"worktree": true,
+				"slot": 1,
+				"host": "my-links-feat-auth-3f2a.localhost",
+				"app_url": "http://localhost:20050",
+				"services_running": null,
+				"branch": "feat/oauth-anilist",
+				"app": {
+					"state": "running",
+					"since": "2026-12-17T08:42:07",
+					"memory_bytes": 639631360
+				},
+				"sessions": [
+					{
+						"id": "session-my-links-feat-auth-3f2a",
+						"title": "Connexion AniList (OAuth)"
+					}
+				],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20050,
+						"kind": "web",
+						"url": "http://localhost:20050"
+					},
+					{
+						"var": "VITE_HMR_PORT",
+						"port": 20051,
+						"kind": "web",
+						"url": "http://localhost:20051"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "my_links_auth",
+							"test_database": "my_links_auth_test"
+						}
+					},
+					{
+						"var": "REDIS_PORT",
+						"port": 20052,
+						"kind": "service",
+						"service": "redis"
+					},
+					{
+						"var": "SMTP_PORT",
+						"port": 20003,
+						"kind": "service",
+						"service": "mailpit",
+						"shared": {
+							"server": "mailpit"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-17T10:30:00",
+				"description": "Ajoute la connexion par AniList avec OAuth et relie le compte au profil existant.",
+				"ticket": {
+					"url": "https://app.notion.com/p/connexion-anilist-0001",
+					"host": "app.notion.com"
+				}
+			},
+			{
+				"name": "my-links-fix-search-9c41",
+				"project": "my-links",
+				"path": "/home/sonny/dev/.worktrees/my-links/fix-search",
+				"worktree": true,
+				"slot": 1,
+				"host": "my-links-fix-search-9c41.localhost",
+				"app_url": "http://localhost:20100",
+				"services_running": null,
+				"branch": "fix/search-accents",
+				"app": {
+					"state": "stopped",
+					"since": "2026-12-16T18:05:00"
+				},
+				"sessions": [
+					{
+						"id": "session-my-links-fix-search-9c41",
+						"title": "Recherche sans accents"
+					}
+				],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20100,
+						"kind": "web",
+						"url": "http://localhost:20100"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "my_links_search",
+							"test_database": "my_links_search_test"
+						}
+					},
+					{
+						"var": "SMTP_PORT",
+						"port": 20003,
+						"kind": "service",
+						"service": "mailpit",
+						"shared": {
+							"server": "mailpit"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-16T18:05:00",
+				"description": "La recherche ignore les accents (é = e) dans les titres et les tags.",
+				"ticket": {
+					"url": "https://github.com/example/my-links/issues/212",
+					"host": "github.com"
+				}
+			},
+			{
+				"name": "my-links-old-ui-77e0",
+				"project": "my-links",
+				"path": "/home/sonny/dev/.worktrees/my-links/old-ui",
+				"worktree": true,
+				"slot": 1,
+				"host": "my-links-old-ui-77e0.localhost",
+				"app_url": "http://localhost:20150",
+				"services_running": null,
+				"branch": "chore/old-ui-cleanup",
+				"app": {
+					"state": "stopped",
+					"since": "2026-12-05T10:42:07"
+				},
+				"sessions": [],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20150,
+						"kind": "web",
+						"url": "http://localhost:20150"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "my_links_old_ui",
+							"test_database": "my_links_old_ui_test"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-05T10:42:07",
+				"description": "Retire l’ancienne interface après la migration.",
+				"ticket": null
+			},
+			{
+				"name": "web-shop",
+				"project": "web-shop",
+				"path": "/home/sonny/dev/web-shop",
+				"worktree": false,
+				"slot": 1,
+				"host": "web-shop.localhost",
+				"app_url": "http://localhost:20200",
+				"services_running": null,
+				"branch": "main",
+				"app": {
+					"state": "failed",
+					"since": "2026-12-17T10:32:04",
+					"failure": "exit-code",
+					"exit_status": 1
+				},
+				"sessions": [],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20200,
+						"kind": "web",
+						"url": "http://localhost:20200"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "web_shop",
+							"test_database": "web_shop_test"
+						}
+					},
+					{
+						"var": "SMTP_PORT",
+						"port": 20003,
+						"kind": "service",
+						"service": "mailpit",
+						"shared": {
+							"server": "mailpit"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-17T10:32:04",
+				"description": null,
+				"ticket": null
+			},
+			{
+				"name": "web-shop-checkout-098a",
+				"project": "web-shop",
+				"path": "/home/sonny/dev/.worktrees/web-shop/checkout",
+				"worktree": true,
+				"slot": 1,
+				"host": "web-shop-checkout-098a.localhost",
+				"app_url": "http://localhost:20250",
+				"services_running": null,
+				"branch": "feat/checkout-v2-stripe-webhooks-and-3ds-retry-on-declined-cards",
+				"app": {
+					"state": "starting",
+					"since": "2026-12-17T10:40:27"
+				},
+				"sessions": [
+					{
+						"id": "session-web-shop-checkout-098a",
+						"title": "Checkout v2"
+					}
+				],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20250,
+						"kind": "web",
+						"url": "http://localhost:20250"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20252,
+						"kind": "service",
+						"service": "postgres"
+					},
+					{
+						"var": "STRIPE_PORT",
+						"port": 20253,
+						"kind": "service",
+						"service": "stripe-mock"
+					}
+				],
+				"services": [
+					{
+						"name": "postgres",
+						"image": "postgres:16-alpine",
+						"build": false,
+						"running": true
+					},
+					{
+						"name": "stripe-mock",
+						"image": "stripe/stripe-mock",
+						"build": false,
+						"running": true
+					}
+				],
+				"last_activity": "2026-12-17T10:40:00",
+				"description": "Nouveau tunnel de paiement : webhooks Stripe et nouvelle tentative 3-D Secure après un refus de carte.",
+				"ticket": {
+					"url": "https://tracker.example.com/browse/SHOP-88",
+					"host": "tracker.example.com"
+				}
+			},
+			{
+				"name": "web-shop-promo-b7d2",
+				"project": "web-shop",
+				"path": "/home/sonny/dev/.worktrees/web-shop/promo",
+				"worktree": true,
+				"slot": 1,
+				"host": "web-shop-promo-b7d2.localhost",
+				"app_url": "http://localhost:20300",
+				"services_running": null,
+				"branch": "feat/promo-banner",
+				"app": {
+					"state": "stopped",
+					"since": "2026-12-17T10:05:00"
+				},
+				"sessions": [
+					{
+						"id": "session-web-shop-promo-b7d2",
+						"title": "Bannière promo"
+					}
+				],
+				"other_listeners": [
+					{
+						"port": 20300,
+						"pid": 48211,
+						"comm": "node"
+					}
+				],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20300,
+						"kind": "web",
+						"url": "http://localhost:20300"
+					},
+					{
+						"var": "DB_PORT",
+						"port": 20001,
+						"kind": "service",
+						"service": "postgres",
+						"shared": {
+							"server": "postgres",
+							"database": "web_shop_promo",
+							"test_database": "web_shop_promo_test"
+						}
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-17T10:05:00",
+				"description": "Bannière de promotion réglable depuis l’administration.",
+				"ticket": null
+			},
+			{
+				"name": "blog",
+				"project": "blog",
+				"path": "/home/sonny/dev/blog",
+				"worktree": false,
+				"slot": 1,
+				"host": "blog.localhost",
+				"app_url": "http://localhost:20350",
+				"services_running": null,
+				"branch": "main",
+				"app": {
+					"state": "stopped",
+					"since": "2026-12-11T10:42:07"
+				},
+				"sessions": [],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20350,
+						"kind": "web",
+						"url": "http://localhost:20350"
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-11T10:42:07",
+				"description": null,
+				"ticket": null
+			},
+			{
+				"name": "blog-drafts-1a2b",
+				"project": "blog",
+				"path": "/home/sonny/dev/.worktrees/blog/drafts",
+				"worktree": true,
+				"slot": 1,
+				"host": "blog-drafts-1a2b.localhost",
+				"app_url": "http://localhost:20400",
+				"services_running": null,
+				"branch": "feat/drafts",
+				"app": {
+					"state": "running",
+					"since": "2026-12-17T10:07:07",
+					"memory_bytes": 408944640
+				},
+				"sessions": [
+					{
+						"id": "session-blog-drafts-1a2b",
+						"title": "Brouillons d’articles"
+					}
+				],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20400,
+						"kind": "web",
+						"url": "http://localhost:20400"
+					},
+					{
+						"var": "VITE_HMR_PORT",
+						"port": 20401,
+						"kind": "web",
+						"url": "http://localhost:20401"
+					}
+				],
+				"services": [],
+				"last_activity": "2026-12-17T10:20:00",
+				"description": "Brouillons enregistrés avant publication.",
+				"ticket": null
+			},
+			{
+				"name": "blog-rss-5d10",
+				"project": "blog",
+				"path": "/home/sonny/dev/.worktrees/blog/rss",
+				"worktree": true,
+				"slot": 1,
+				"host": "blog-rss-5d10.localhost",
+				"app_url": "http://localhost:20450",
+				"services_running": null,
+				"branch": "feat/rss-feed",
+				"app": {
+					"state": "stopped",
+					"since": "2026-11-13T10:42:07"
+				},
+				"sessions": [],
+				"other_listeners": [],
+				"ports": [
+					{
+						"var": "PORT",
+						"port": 20450,
+						"kind": "web",
+						"url": "http://localhost:20450"
+					}
+				],
+				"services": [],
+				"last_activity": "2026-11-13T10:42:07",
+				"description": "Flux RSS des articles publiés.",
+				"ticket": null
+			}
+		],
+		"projects": [
+			{
+				"name": "my-links",
+				"path": "/home/sonny/dev/my-links",
+				"state": "ready",
+				"is_ambiguous": false,
+				"last_landing": {
+					"date": "2026-12-16",
+					"branch": "62-sessions-appareils",
+					"target": "main",
+					"base": "pushed",
+					"remote_branch": "kept(network)"
+				},
+				"checkouts": [
+					{
+						"id": "e319266ec5e88643",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/my-links",
+						"branch": "main",
+						"instance": "my-links"
+					},
+					{
+						"id": "cba12c7e58f2ea02",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/my-links/feat-auth",
+						"branch": "feat/oauth-anilist",
+						"instance": "my-links-feat-auth-3f2a"
+					},
+					{
+						"id": "6fc98a104397fc6f",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/my-links/fix-search",
+						"branch": "fix/search-accents",
+						"instance": "my-links-fix-search-9c41"
+					},
+					{
+						"id": "9d741626c87cced5",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/my-links/old-ui",
+						"branch": "chore/old-ui-cleanup",
+						"instance": "my-links-old-ui-77e0"
+					},
+					{
+						"id": "88e7712a8c225b08",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/my-links/essai-tri",
+						"branch": "essai/tri-des-liens",
+						"instance": null
+					},
+					{
+						"id": "3556149466757cb9",
+						"kind": "clone",
+						"path": "/home/sonny/dev/.lots/lot-04/my-links",
+						"branch": "lot-04",
+						"instance": null
+					},
+					{
+						"id": "1938174448b2e447",
+						"kind": "leftover",
+						"path": "/home/sonny/dev/.worktrees/my-links/ancien-import",
+						"branch": null,
+						"instance": null,
+						"is_empty": true
+					},
+					{
+						"id": "1e34bf3fb2aef60c",
+						"kind": "leftover",
+						"path": "/home/sonny/dev/.worktrees/my-links/a traiter",
+						"branch": null,
+						"instance": null,
+						"is_empty": false
+					},
+					{
+						"id": "90d8cc1a7dd1ee21",
+						"kind": "broken_link",
+						"path": "/home/sonny/dev/.worktrees/my-links/export-csv",
+						"branch": null,
+						"instance": null
+					}
+				]
+			},
+			{
+				"name": "web-shop",
+				"path": "/home/sonny/dev/web-shop",
+				"state": "ready",
+				"is_ambiguous": false,
+				"last_landing": {
+					"date": "2026-12-15",
+					"branch": "58-panier",
+					"target": "main",
+					"base": "pushed",
+					"remote_branch": "deleted"
+				},
+				"checkouts": [
+					{
+						"id": "8d521e49446a6253",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/web-shop",
+						"branch": "main",
+						"instance": "web-shop"
+					},
+					{
+						"id": "ee34348aee7beb2b",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/web-shop/checkout",
+						"branch": "feat/checkout-v2-stripe-webhooks-and-3ds-retry-on-declined-cards",
+						"instance": "web-shop-checkout-098a"
+					},
+					{
+						"id": "2d47989489e3129e",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/web-shop/promo",
+						"branch": "feat/promo-banner",
+						"instance": "web-shop-promo-b7d2"
+					}
+				]
+			},
+			{
+				"name": "blog",
+				"path": "/home/sonny/dev/blog",
+				"state": "ready",
+				"is_ambiguous": false,
+				"last_landing": {
+					"date": "2026-12-17",
+					"branch": "12-flux-rss",
+					"target": "main",
+					"base": "not-pushed(non-fast-forward)",
+					"remote_branch": "kept(base-not-pushed)"
+				},
+				"checkouts": [
+					{
+						"id": "2b8e86b0ab6480a7",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/blog",
+						"branch": "main",
+						"instance": "blog"
+					},
+					{
+						"id": "7972d082d11a3190",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/blog/drafts",
+						"branch": "feat/drafts",
+						"instance": "blog-drafts-1a2b"
+					},
+					{
+						"id": "ce37850adefc070f",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/blog/rss",
+						"branch": "feat/rss-feed",
+						"instance": "blog-rss-5d10"
+					},
+					{
+						"id": "4f105baae70c3bc8",
+						"kind": "leftover",
+						"path": "/home/sonny/dev/.worktrees/blog/9-pages-fond",
+						"branch": null,
+						"instance": null,
+						"is_empty": true
+					}
+				]
+			},
+			{
+				"name": "infra",
+				"path": "/home/sonny/dev/infra",
+				"state": "to_configure",
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "api",
+				"path": "/home/sonny/dev/clients/api",
+				"state": "ready",
+				"is_ambiguous": true,
+				"last_landing": null,
+				"checkouts": [
+					{
+						"id": "09c597f4a001464c",
+						"kind": "worktree",
+						"path": "/home/sonny/dev/.worktrees/api/correctif-tva",
+						"branch": "correctif-tva",
+						"instance": null
+					}
+				]
+			},
+			{
+				"name": "api",
+				"path": "/home/sonny/dev/perso/api",
+				"state": "to_configure",
+				"is_ambiguous": true,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "notes",
+				"path": "/home/sonny/dev/notes",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": [
+					{
+						"id": "cf97f317a60a6a35",
+						"kind": "clone",
+						"path": "/home/sonny/dev/.lots/lot-02/notes",
+						"branch": "lot-02",
+						"instance": null
+					}
+				]
+			},
+			{
+				"name": "advent-of-code",
+				"path": "/home/sonny/dev/advent-of-code",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "atelier-photo",
+				"path": "/home/sonny/dev/atelier-photo",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "bot-discord",
+				"path": "/home/sonny/dev/bot-discord",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "budget",
+				"path": "/home/sonny/dev/budget",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "cv",
+				"path": "/home/sonny/dev/cv",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "dotfiles",
+				"path": "/home/sonny/dev/dotfiles",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "essais-rust",
+				"path": "/home/sonny/dev/essais-rust",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "factures",
+				"path": "/home/sonny/dev/factures",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "jeu-de-cartes",
+				"path": "/home/sonny/dev/jeu-de-cartes",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "lecteur-rss",
+				"path": "/home/sonny/dev/lecteur-rss",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "meteo",
+				"path": "/home/sonny/dev/meteo",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "musique",
+				"path": "/home/sonny/dev/musique",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "plantes",
+				"path": "/home/sonny/dev/plantes",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "portfolio",
+				"path": "/home/sonny/dev/portfolio",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "recettes",
+				"path": "/home/sonny/dev/recettes",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "scripts-sauvegarde",
+				"path": "/home/sonny/dev/scripts-sauvegarde",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "site-asso",
+				"path": "/home/sonny/dev/site-asso",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			},
+			{
+				"name": "thermostat",
+				"path": "/home/sonny/dev/thermostat",
+				"state": null,
+				"is_ambiguous": false,
+				"last_landing": null,
+				"checkouts": []
+			}
+		],
+		"projects_partial": false
+	}
+}

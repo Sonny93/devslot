@@ -22,7 +22,10 @@
 		"knip": "knip",
 		"i18n:check": "lingui check sync --clean && lingui check missing",
 		"checks": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm i18n:check && pnpm test && pnpm build",
-		"release": "release-it"
+		"release": "release-it",
+		"mockup": "vite --config ui/visual/mockup/vite.config.ts",
+		"mockup:build": "vite build --config ui/visual/mockup/vite.config.ts",
+		"mockup:capture": "node ui/visual/mockup/capture.mjs"
 	},
 	"dependencies": {
 		"@lingui/core": "^6.13.0",
