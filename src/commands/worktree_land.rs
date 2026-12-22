@@ -20,6 +20,7 @@ use crate::checkout::CheckoutError;
 use crate::cli::args::WorktreeLandArguments;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
+use crate::deadline::Deadline;
 use crate::error::ToolError;
 use crate::git_remote::commit_id;
 use crate::git_worktree::{
@@ -32,6 +33,12 @@ use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
 
 const HEAD: &str = "HEAD";
 const OTHER_LANDING_WAIT: Duration = Duration::from_secs(60);
+/// Agents give the command 180 s: ds ends by itself before it is killed.
+const LAND_BUDGET: Duration = Duration::from_secs(170);
+const FAST_FORWARD_TIMEOUT: Duration = Duration::from_secs(120);
+/// A merge cut short can leave a half-updated checkout: it is not started
+/// with less than this.
+const MINIMUM_FAST_FORWARD_TIME: Duration = Duration::from_secs(30);
 
 /// Why nothing was landed. Each one is a refusal, exit code 1.
 #[derive(Debug, Error)]
@@ -89,6 +96,10 @@ enum Refusal {
         checkout: TargetCheckout,
         paths: String,
     },
+    #[error(
+        "too little time is left to land safely; run ds worktree land again, nothing was landed"
+    )]
+    OutOfTime,
     #[error(
         "git refused the fast-forward (the base may be checked out or being rebased); nothing was landed"
     )]
@@ -209,6 +220,7 @@ fn print_report(report: &LandReport) -> Result<u8, ToolError> {
 }
 
 fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
+    let deadline = Deadline::starting_now(LAND_BUDGET);
     let worktree = locate_linked_worktree()?;
     let target = resolve_target(&worktree, onto)?;
     ensure_target_branch(&worktree, &target)?;
@@ -219,19 +231,30 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         ensure_checkout_ready(checkout, &target)?;
     }
     let target_reference = format!("refs/heads/{target}");
-    if !is_ancestor(&worktree.root, &target_reference, HEAD)? {
+    let landed_commit = commit_id(&worktree.root, HEAD)?;
+    if !is_ancestor(&worktree.root, &target_reference, &landed_commit)? {
         return Err(Refusal::BaseMoved { target }.into());
     }
     if let Some(checkout) = &checkout {
-        ensure_no_untracked_overwrite(&worktree, checkout, &target_reference)?;
+        ensure_no_untracked_overwrite(&worktree, checkout, (&target_reference, &landed_commit))?;
     }
     let is_in_main = checkout.as_ref().is_some_and(|checkout| checkout.is_main);
     let plan = prepare_push_plan(&worktree, &target, is_in_main)?;
     let remembered = recall(&worktree.main_root, (&worktree.branch, &target))?;
-    let pending = pending_landing(&worktree, &target_reference, remembered.as_ref())?;
+    let pending = pending_landing(
+        &worktree,
+        (&target_reference, landed_commit),
+        remembered.as_ref(),
+    )?;
+    let timeout = fast_forward_timeout(deadline)?;
     remember_or_warn(&worktree, Some(&pending));
-    let landing = fast_forward(&worktree, checkout.as_ref(), (&target, &pending.commit))
-        .inspect_err(|_| remember_or_warn(&worktree, remembered.as_ref()))?;
+    let landing = fast_forward(
+        &worktree,
+        checkout.as_ref(),
+        (&target, &pending.commit),
+        timeout,
+    )
+    .inspect_err(|_| remember_or_warn(&worktree, remembered.as_ref()))?;
     let previous_base = pending.base;
     let request = PublishRequest {
         worktree_root: &worktree.root,
@@ -240,7 +263,7 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
         target: &target,
         previous_base: &previous_base,
     };
-    let publication = publish(&plan, &request);
+    let publication = publish(&plan, &request, deadline);
     if publication.is_remote_branch_settled() {
         remember_or_warn(&worktree, None);
     }
@@ -257,17 +280,14 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
 /// holds the branch: the commit it was at before the first attempt is kept.
 fn pending_landing(
     worktree: &LinkedWorktree,
-    target_reference: &str,
+    (target_reference, commit): (&str, String),
     remembered: Option<&PendingLanding>,
 ) -> Result<PendingLanding, LandFailure> {
     let base = match remembered {
         Some(remembered) => remembered.base.clone(),
         None => commit_id(&worktree.root, target_reference)?,
     };
-    Ok(PendingLanding {
-        base,
-        commit: commit_id(&worktree.root, HEAD)?,
-    })
+    Ok(PendingLanding { base, commit })
 }
 
 /// Losing this memory only leaves a branch on the remote: never a reason to
@@ -309,13 +329,12 @@ fn is_push_enabled_by_target(main_root: &Path, target: &str) -> Result<bool, Lan
 fn ensure_no_untracked_overwrite(
     worktree: &LinkedWorktree,
     checkout: &TargetCheckout,
-    target_reference: &str,
+    (target_reference, landed_commit): (&str, &str),
 ) -> Result<(), LandFailure> {
-    if commits_to_land(worktree, target_reference)? == 0 {
+    if commits_to_land(worktree, (target_reference, landed_commit))? == 0 {
         return Ok(());
     }
-    let branch_reference = format!("refs/heads/{}", worktree.branch);
-    let blockers = untracked_blockers(&checkout.root, (target_reference, &branch_reference))?;
+    let blockers = untracked_blockers(&checkout.root, (target_reference, landed_commit))?;
     if blockers.is_empty() {
         return Ok(());
     }
@@ -326,15 +345,15 @@ fn ensure_no_untracked_overwrite(
     .into())
 }
 
-fn commits_to_land(
-    worktree: &LinkedWorktree,
-    target_reference: &str,
-) -> Result<usize, LandFailure> {
-    Ok(commits_between(
-        &worktree.root,
-        (target_reference, HEAD),
-        None,
-    )?)
+fn commits_to_land(worktree: &LinkedWorktree, range: (&str, &str)) -> Result<usize, LandFailure> {
+    Ok(commits_between(&worktree.root, range, None)?)
+}
+
+fn fast_forward_timeout(deadline: Deadline) -> Result<Duration, Refusal> {
+    deadline
+        .clamp(FAST_FORWARD_TIMEOUT)
+        .filter(|timeout| *timeout >= MINIMUM_FAST_FORWARD_TIME)
+        .ok_or(Refusal::OutOfTime)
 }
 
 /// Merges in the checkout that has the target, or moves the branch alone when
@@ -343,22 +362,22 @@ fn fast_forward(
     worktree: &LinkedWorktree,
     checkout: Option<&TargetCheckout>,
     (target, landed_commit): (&str, &str),
+    timeout: Duration,
 ) -> Result<Landing, LandFailure> {
     let target_reference = format!("refs/heads/{target}");
-    let commit_count = commits_to_land(worktree, &target_reference)?;
+    let commit_count = commits_to_land(worktree, (&target_reference, landed_commit))?;
     if commit_count == 0 {
         return Ok(Landing::NothingToLand {
             target: target.to_owned(),
         });
     }
     let old_commit = short_commit(&worktree.main_root, &target_reference)?;
-    match checkout {
-        Some(checkout) => fast_forward_onto(&checkout.root, &worktree.branch)?,
-        None => fast_forward_branch(&worktree.main_root, (&worktree.branch, target))?,
-    }
-    if !is_ancestor(&worktree.main_root, landed_commit, &target_reference)? {
-        return Err(Refusal::TargetNotMoved(target.to_owned()).into());
-    }
+    let outcome = match checkout {
+        Some(checkout) => fast_forward_onto(&checkout.root, landed_commit, timeout),
+        None => fast_forward_branch(&worktree.main_root, (&worktree.branch, target), timeout),
+    };
+    let has_received = is_ancestor(&worktree.main_root, landed_commit, &target_reference)?;
+    confirm_fast_forward(outcome, has_received, target)?;
     let new_commit = short_commit(&worktree.main_root, &target_reference)?;
     Ok(Landing::Landed {
         target: target.to_owned(),
@@ -366,6 +385,24 @@ fn fast_forward(
         new_commit,
         commit_count,
     })
+}
+
+/// Git can fail or be cut short after it moved the target, in a `post-merge`
+/// hook for one: the landing happened then, and goes on to be published.
+fn confirm_fast_forward(
+    outcome: Result<(), WorktreeGitError>,
+    has_received: bool,
+    target: &str,
+) -> Result<(), LandFailure> {
+    match (outcome, has_received) {
+        (Ok(()), true) => Ok(()),
+        (Ok(()), false) => Err(Refusal::TargetNotMoved(target.to_owned()).into()),
+        (Err(error), false) => Err(error.into()),
+        (Err(error), true) => {
+            eprintln!("ds: warning: {error}, but {target} received the branch");
+            Ok(())
+        }
+    }
 }
 
 fn locate_linked_worktree() -> Result<LinkedWorktree, LandFailure> {
@@ -566,5 +603,23 @@ mod tests {
             render_landing(&landing),
             "nothing to land: this branch is already at main\n"
         );
+    }
+
+    #[test]
+    fn should_refuse_the_fast_forward_when_too_little_time_is_left() {
+        let deadline = Deadline::starting_now(Duration::from_secs(29));
+
+        let timeout = fast_forward_timeout(deadline);
+
+        assert!(matches!(timeout, Err(Refusal::OutOfTime)), "{timeout:?}");
+    }
+
+    #[test]
+    fn should_keep_the_usual_timeout_when_the_budget_is_barely_used() {
+        let deadline = Deadline::starting_now(LAND_BUDGET);
+
+        let timeout = fast_forward_timeout(deadline);
+
+        assert_eq!(timeout.ok(), Some(FAST_FORWARD_TIMEOUT));
     }
 }

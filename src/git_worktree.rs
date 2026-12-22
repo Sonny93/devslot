@@ -657,18 +657,21 @@ pub fn operation_in_progress(checkout_root: &Path) -> Result<Option<&'static str
         .map(|(_, description)| *description))
 }
 
-/// `git merge --ff-only <branch>` in `checkout_root`: moves its branch
+/// `git merge --ff-only <commit>` in `checkout_root`: moves its branch
 /// forward, never creates a merge commit. Git's own output goes to stderr.
-pub fn fast_forward_onto(checkout_root: &Path, branch: &str) -> Result<(), WorktreeGitError> {
-    let reference = format!("refs/heads/{branch}");
+pub fn fast_forward_onto(
+    checkout_root: &Path,
+    commit: &str,
+    timeout: Duration,
+) -> Result<(), WorktreeGitError> {
     run_forwarded(
         checkout_root,
-        WORKTREE_TIMEOUT,
+        timeout,
         [
             OsStr::new("merge"),
             OsStr::new("--ff-only"),
             OsStr::new("--quiet"),
-            OsStr::new(reference.as_str()),
+            OsStr::new(commit),
         ],
         "merge",
     )
@@ -680,11 +683,12 @@ pub fn fast_forward_onto(checkout_root: &Path, branch: &str) -> Result<(), Workt
 pub fn fast_forward_branch(
     main_root: &Path,
     (branch, target): (&str, &str),
+    timeout: Duration,
 ) -> Result<(), WorktreeGitError> {
     let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
     run_forwarded(
         main_root,
-        WORKTREE_TIMEOUT,
+        timeout,
         [
             OsStr::new("fetch"),
             OsStr::new("--quiet"),

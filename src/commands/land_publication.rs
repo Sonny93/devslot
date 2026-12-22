@@ -352,7 +352,7 @@ fn describe_base_problem(reason: RemoteFailure, target: &str, remote: Option<&st
 }
 
 /// Publishes after the fast-forward, according to `plan`.
-pub fn publish(plan: &PushPlan, request: &PublishRequest) -> Publication {
+pub fn publish(plan: &PushPlan, request: &PublishRequest, deadline: Deadline) -> Publication {
     match plan {
         PushPlan::Disabled => Publication::without_remote(Outcome::Disabled, KeptReason::Disabled),
         PushPlan::NoRemote => Publication::without_remote(Outcome::NoRemote, KeptReason::NoRemote),
@@ -362,12 +362,18 @@ pub fn publish(plan: &PushPlan, request: &PublishRequest) -> Publication {
         PushPlan::Push {
             remote,
             unpushed_commits,
-        } => publish_to(remote, *unpushed_commits, request),
+        } => publish_to(remote, *unpushed_commits, request, deadline),
     }
 }
 
-fn publish_to(remote: &str, unpushed_commits: usize, request: &PublishRequest) -> Publication {
-    let deadline = Deadline::starting_now(PUBLICATION_BUDGET);
+fn publish_to(
+    remote: &str,
+    unpushed_commits: usize,
+    request: &PublishRequest,
+    command_deadline: Deadline,
+) -> Publication {
+    let budget = command_deadline.remaining().min(PUBLICATION_BUDGET);
+    let deadline = Deadline::starting_now(budget);
     let (base, branch, remote_branch) = match push_base(remote, request, deadline) {
         Ok(base_commit) => (
             Outcome::Pushed,

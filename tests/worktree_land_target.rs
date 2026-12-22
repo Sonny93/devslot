@@ -333,3 +333,22 @@ fn should_refuse_to_push_when_the_target_did_not_receive_the_commit() {
     assert_eq!(head(&lot), before);
     assert_eq!(git_output(remote.path(), &["rev-parse", LOT]), before);
 }
+
+#[test]
+fn should_publish_the_landing_when_git_dies_after_moving_the_base() {
+    let (sandbox, worktree) = sandbox_on_lot();
+    let remote = connect(&sandbox);
+    let (_folder, lot) = check_out_lot(&sandbox);
+    let hook = sandbox.main_path().join(".git/hooks/post-merge");
+    support::install_executable(&hook, "#!/bin/sh\nkill -KILL $PPID\n");
+
+    let run = sandbox.land_in(&worktree, &[]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("received the branch"), "{}", run.stderr);
+    assert_eq!(head(&lot), head(&worktree));
+    assert_eq!(
+        git_output(remote.path(), &["rev-parse", LOT]),
+        head(&worktree)
+    );
+}
