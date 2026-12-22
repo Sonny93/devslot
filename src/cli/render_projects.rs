@@ -12,13 +12,14 @@ const HEADING: &str = "Projects";
 const PARTIAL_LINE: &str = "Some folders were not read: this list is partial.";
 const NO_BRANCH: &str = "-";
 
-/// The projects that have something to show; the other repositories are
-/// counted, or named with `with_all`. Empty without projects.
+/// The projects that have something to show; the projects to configure without
+/// any folder and the other repositories are counted, or named with
+/// `with_all`. Empty without projects.
 pub(super) fn render_projects(report: &ListReport, with_all: bool) -> String {
     if report.projects.is_empty() && !report.projects_partial {
         return String::new();
     }
-    let (shown, others): (Vec<&ListedProject>, Vec<&ListedProject>) = report
+    let (shown, counted): (Vec<&ListedProject>, Vec<&ListedProject>) = report
         .projects
         .iter()
         .partition(|project| with_all || has_something_to_show(project));
@@ -26,17 +27,8 @@ pub(super) fn render_projects(report: &ListReport, with_all: bool) -> String {
     for project in shown {
         output.push_str(&render_project(project));
     }
-    if !others.is_empty() {
-        let noun = if others.len() == 1 {
-            "repository"
-        } else {
-            "repositories"
-        };
-        let _ = writeln!(
-            output,
-            "  and {} other {noun}; ds ls --all lists them",
-            others.len()
-        );
+    if let Some(line) = render_counted(&counted) {
+        output.push_str(&line);
     }
     if report.projects_partial {
         let _ = writeln!(output, "  {PARTIAL_LINE}");
@@ -44,8 +36,38 @@ pub(super) fn render_projects(report: &ListReport, with_all: bool) -> String {
     output
 }
 
+/// A state alone says something of a ready project only: one to configure is
+/// worth a line once it has a folder.
 fn has_something_to_show(project: &ListedProject) -> bool {
-    project.state.is_some() || !project.checkouts.is_empty()
+    project.state == Some(SetupState::Ready) || !project.checkouts.is_empty()
+}
+
+/// The last line, `None` when nothing is left out.
+fn render_counted(counted: &[&ListedProject]) -> Option<String> {
+    let to_configure = counted
+        .iter()
+        .filter(|project| project.state == Some(SetupState::ToConfigure))
+        .count();
+    let others = counted.len() - to_configure;
+    let parts: Vec<String> = [
+        (
+            to_configure,
+            "project to configure",
+            "projects to configure",
+        ),
+        (others, "other repository", "other repositories"),
+    ]
+    .into_iter()
+    .filter(|(count, _, _)| *count > 0)
+    .map(|(count, one, many)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "  and {}; ds ls --all lists them\n",
+        parts.join(", ")
+    ))
 }
 
 fn render_project(project: &ListedProject) -> String {
@@ -212,6 +234,61 @@ mod tests {
              \x20                it may hold work; try: git worktree repair '/code/.worktrees/app/lost one'\n\
              \x20 and 1 other repository; ds ls --all lists them\n"
         );
+    }
+
+    fn to_configure(name: &str) -> ListedProject {
+        project(name, Some(SetupState::ToConfigure))
+    }
+
+    #[test]
+    fn should_count_apart_the_projects_to_configure_without_folder() {
+        let projects = vec![to_configure("a"), to_configure("b"), project("notes", None)];
+
+        let text = render_projects(&report(projects, false), false);
+
+        assert_eq!(
+            text,
+            "\nProjects\n\
+             \x20 and 2 projects to configure, 1 other repository; ds ls --all lists them\n"
+        );
+    }
+
+    #[test]
+    fn should_count_only_the_project_to_configure_when_nothing_else_is_left_out() {
+        let projects = vec![to_configure("a")];
+
+        let text = render_projects(&report(projects, false), false);
+
+        assert_eq!(
+            text,
+            "\nProjects\n  and 1 project to configure; ds ls --all lists them\n"
+        );
+    }
+
+    #[test]
+    fn should_show_a_project_to_configure_that_has_a_folder() {
+        let projects = vec![ListedProject {
+            checkouts: vec![checkout(CheckoutKind::Clone, "/elsewhere/a")],
+            ..to_configure("a")
+        }];
+
+        let text = render_projects(&report(projects, false), false);
+
+        assert_eq!(
+            text,
+            "\nProjects\n\
+             \x20 a  to configure  /code/a\n\
+             \x20   clone        /elsewhere/a  -\n"
+        );
+    }
+
+    #[test]
+    fn should_name_the_projects_to_configure_when_asked_for_all() {
+        let projects = vec![to_configure("a")];
+
+        let text = render_projects(&report(projects, false), true);
+
+        assert_eq!(text, "\nProjects\n  a  to configure  /code/a\n");
     }
 
     #[test]

@@ -6,6 +6,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- The project column of `ds ui` folds the projects to configure that have no folder under « # projects to configure », and `ds ls` counts them in its last line instead of naming them (`ds ls --all` still does).
+
 - A worktree removal that was refused for a program, a session, a lock or unsaved work is tried again once the cause is gone, with the same checks and never forced. A session in the worktree, a start or a reset of its instance, `ds run` in it or a commit takes the retry back. The app and the containers of an instance whose worktree no longer exists are stopped; volumes, database and registry entry stay. It needs systemd, and runs after a `ds ls` or while the web interface is open.
 
 - `ds worktree rm --id <identifier>` removes a folder of the projects listing: a worktree, registered or not, or a leftover of the worktrees root (with its files only from a terminal with `--force`). `ds ls --json` gives `is_empty` for a leftover.

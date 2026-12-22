@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Listing } from '#instances/types.ts';
 import {
 	instancesOfProject,
+	isFoldedProject,
 	listedProjects,
 	matchesProject,
 	matchesRepository,
@@ -12,6 +13,8 @@ import {
 } from '#projects/inventory.ts';
 import { OtherRepositories } from '#projects/other_repositories.tsx';
 import { ProjectEntry } from '#projects/project_entry.tsx';
+import { ProjectsToConfigure } from '#projects/projects_to_configure.tsx';
+import type { Project } from '#projects/types.ts';
 import { Icon } from '#shell/icons.tsx';
 
 type ProjectEntriesProps = {
@@ -32,14 +35,31 @@ export function ProjectEntries({
 	children,
 }: Readonly<ProjectEntriesProps>) {
 	const projects = projectsOf(listing);
-	const listed = listedProjects(projects).filter((project) =>
+	const listed = listedProjects(projects);
+	const found = listed.filter((project) =>
 		matchesProject(listing, project, query)
 	);
 	const others = otherRepositories(projects);
+	const isSearching = query.trim() !== '';
 	const isSearchEmpty =
-		query.trim() !== '' &&
-		listed.length === 0 &&
+		isSearching &&
+		found.length === 0 &&
 		!others.some((repository) => matchesRepository(repository, query));
+	const isFoldOpenByDefault =
+		listed.every(isFoldedProject) ||
+		listed.some(
+			(project) => isFoldedProject(project) && project.path === current
+		);
+	const renderEntry = (project: Project) => (
+		<ProjectEntry
+			key={project.path}
+			project={project}
+			instances={instancesOfProject(listing, project)}
+			isCurrent={current === project.path}
+			isStateHidden={isFoldedProject(project)}
+			onSelect={() => onSelectProject(project.path)}
+		/>
+	);
 
 	if (isSearchEmpty) {
 		return (
@@ -51,15 +71,13 @@ export function ProjectEntries({
 	return (
 		<>
 			{children}
-			{listed.map((project) => (
-				<ProjectEntry
-					key={project.path}
-					project={project}
-					instances={instancesOfProject(listing, project)}
-					isCurrent={current === project.path}
-					onSelect={() => onSelectProject(project.path)}
-				/>
-			))}
+			{found.filter((project) => !isFoldedProject(project)).map(renderEntry)}
+			<ProjectsToConfigure
+				projects={found.filter(isFoldedProject)}
+				isSearching={isSearching}
+				isOpenByDefault={isFoldOpenByDefault}
+				renderEntry={renderEntry}
+			/>
 			<OtherRepositories repositories={others} query={query} />
 			{listing?.projects_partial && (
 				<p className="side-partial">

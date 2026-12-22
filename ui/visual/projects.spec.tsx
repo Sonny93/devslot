@@ -37,7 +37,16 @@ function answer(listing: object = fixture.listing) {
 const sidebar = () => page.elementLocator(find('[data-ms-slot="sidebar"]'));
 const main = () => page.getByRole('main');
 
+const FOLD = /projets? à configurer$/;
+const FOLDED_NAMES: readonly string[] = [
+	String(/^infra/),
+	String(/^api perso/),
+];
+
+const fold = () => sidebar().getByRole('button', { name: FOLD });
+
 async function openProject(name: RegExp) {
+	if (FOLDED_NAMES.includes(String(name))) await fold().click();
 	await sidebar().getByRole('button', { name }).click();
 }
 
@@ -74,7 +83,6 @@ describe('the project column', () => {
 		const textOf = (name: RegExp) => () =>
 			sidebar().getByRole('button', { name }).element().textContent;
 		await expect.poll(textOf(PROJECT_ENTRY)).toMatch(/prêt.*5 worktrees/);
-		await expect.poll(textOf(/^infra /)).toContain('à configurer');
 	});
 
 	it('should name the other repositories once asked', async () => {
@@ -95,6 +103,74 @@ describe('the project column', () => {
 		await mountApp(WIDE);
 
 		await expect.element(sidebar().getByText(/^Liste partielle/)).toBeVisible();
+	});
+});
+
+describe('the projects to configure', () => {
+	const entry = () => sidebar().getByRole('button', { name: /^infra/ });
+
+	it('should be folded and counted', async () => {
+		await mountApp(WIDE);
+
+		await expect.element(fold()).toHaveTextContent('2 projets à configurer');
+		await expect.element(fold()).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(entry()).not.toBeInTheDocument();
+	});
+
+	it('should open from the keyboard on entries without their state', async () => {
+		await mountApp(WIDE);
+		fold().element().focus();
+
+		await userEvent.keyboard('{Enter}');
+
+		await expect.element(entry()).toBeVisible();
+		expect(entry().element().textContent).not.toContain('à configurer');
+	});
+
+	it('should show those a search finds, with nothing to toggle', async () => {
+		await mountApp(WIDE);
+
+		await userEvent.fill(page.getByRole('searchbox'), 'infra');
+
+		const found = sidebar().getByRole('group', {
+			name: '1 projet à configurer',
+		});
+		await expect
+			.element(found.getByRole('button', { name: /^infra/ }))
+			.toBeVisible();
+		await expect.element(fold()).not.toBeInTheDocument();
+	});
+
+	it('should be open when no other project is listed', async () => {
+		const projects = fixture.listing.projects.filter(
+			(project) => project.name === 'infra'
+		);
+		answer({ ...fixture.listing, instances: [], projects });
+
+		await mountApp(WIDE);
+
+		await expect.element(entry()).toBeVisible();
+	});
+
+	it('should leave in the list a project that has a folder', async () => {
+		const clone = {
+			id: 'checkout.0000000000000001',
+			kind: 'clone',
+			path: '/home/sonny/dev/.lots/one/infra',
+			branch: 'main',
+			instance: null,
+		};
+		const projects = fixture.listing.projects.map((project) =>
+			project.name === 'infra' ? { ...project, checkouts: [clone] } : project
+		);
+		answer({ ...fixture.listing, projects });
+
+		await mountApp(WIDE);
+
+		await expect
+			.poll(() => entry().element().textContent)
+			.toContain('à configurer');
+		await expect.element(fold()).toHaveTextContent('1 projet à configurer');
 	});
 });
 
@@ -284,7 +360,7 @@ describe('the page of a project', () => {
 	it('should give the command that configures a project', async () => {
 		await mountApp(WIDE);
 
-		await openProject(/^infra /);
+		await openProject(/^infra/);
 
 		await expect
 			.element(main().getByText('cd /home/sonny/dev/infra && ds init'))
@@ -349,12 +425,35 @@ async function openProjectFrom(width: number, name: RegExp) {
 		return;
 	}
 	await page.getByRole('button', { name: 'Afficher la navigation' }).click();
-	await page.getByRole('dialog').getByRole('button', { name }).click();
+	const drawer = page.getByRole('dialog');
+	if (FOLDED_NAMES.includes(String(name))) {
+		await drawer.getByRole('button', { name: FOLD }).click();
+	}
+	await drawer.getByRole('button', { name }).click();
 	await vi.waitUntil(() => !document.querySelector('[role="dialog"]'));
 	await animationsEnd();
 }
 
 describe.each([NARROW, 900, WIDE])('at %d pixels', (width) => {
+	it('should lay out the open fold without defect or axe violation', async () => {
+		await mountApp(width);
+
+		await openProjectFrom(width, /^infra/);
+		if (width === NARROW) {
+			await page
+				.getByRole('button', { name: 'Afficher la navigation' })
+				.click();
+		}
+		await animationsEnd();
+
+		expect(page.getByRole('button', { name: FOLD }).element()).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+		expect(layoutDefects(document.body)).toEqual([]);
+		expect(await axeViolations()).toEqual([]);
+	});
+
 	it('should lay out all the projects without defect', async () => {
 		await mountApp(width);
 
@@ -363,7 +462,7 @@ describe.each([NARROW, 900, WIDE])('at %d pixels', (width) => {
 
 	it.each([
 		['a project', PROJECT_ENTRY],
-		['a project to configure', /^infra /],
+		['a project to configure', /^infra/],
 		['a namesake', /^api perso/],
 	])('should lay out the page of %s without defect', async (_page, name) => {
 		await mountApp(width);

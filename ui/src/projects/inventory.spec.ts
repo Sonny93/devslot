@@ -4,6 +4,7 @@ import type { Selection } from '#instances/instances.ts';
 import type { Instance, Listing, Snapshot } from '#instances/types.ts';
 import { groupsOf } from '#projects/groups.ts';
 import {
+	isFoldedProject,
 	listedProjects,
 	matchesProject,
 	otherRepositories,
@@ -200,4 +201,22 @@ describe('groupsOf', () => {
 
 		expect(group?.rows).toHaveLength(1);
 	});
+});
+
+describe('isFoldedProject', () => {
+	const clone = checkout('clone', '/dev/.lots/one/infra');
+
+	it.each([
+		['to configure without any folder', 'to_configure', [], true],
+		['to configure with a clone', 'to_configure', [clone], false],
+		['ready without any folder', 'ready', [], false],
+		['without state', null, [], false],
+	] as const)(
+		'should tell whether a project %s is folded',
+		(_case, state, checkouts, isFolded) => {
+			const infra = project('infra', { state, checkouts: [...checkouts] });
+
+			expect(isFoldedProject(infra)).toBe(isFolded);
+		}
+	);
 });

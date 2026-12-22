@@ -87,6 +87,10 @@ msgstr "{count, plural, one {# autre dossier} other {# autres dossiers}}"
 msgid "{count, plural, one {# other repository} other {# other repositories}}"
 msgstr "{count, plural, one {# autre dépôt} other {# autres dépôts}}"
 
+#: ui/src/projects/projects_to_configure.tsx
+msgid "{count, plural, one {# project to configure} other {# projects to configure}}"
+msgstr "{count, plural, one {# projet à configurer} other {# projets à configurer}}"
+
 #: ui/src/removal/sentences.ts
 msgid "{count, plural, one {# uncommitted change.} other {# uncommitted changes.}}"
 msgstr "{count, plural, one {# modification non commitée.} other {# modifications non commitées.}}"

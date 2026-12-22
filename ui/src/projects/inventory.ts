@@ -98,6 +98,11 @@ export function otherRepositories(projects: readonly Project[]): Project[] {
 		.toSorted(byName);
 }
 
+/** To configure and without any folder: folded in the project column. */
+export function isFoldedProject(project: Project): boolean {
+	return project.state === 'to_configure' && project.checkouts.length === 0;
+}
+
 /** Without any, a project has no app to sum up and nothing to filter. */
 export function hasInstance(project: Project): boolean {
 	return project.checkouts.some((checkout) => checkout.instance !== null);

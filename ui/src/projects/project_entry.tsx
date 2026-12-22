@@ -13,6 +13,8 @@ type ProjectEntryProps = {
 	project: Project;
 	instances: readonly Instance[];
 	isCurrent: boolean;
+	/** Said once for all of them by the title of the fold. */
+	isStateHidden?: boolean;
 	onSelect: () => void;
 };
 
@@ -20,6 +22,7 @@ export function ProjectEntry({
 	project,
 	instances,
 	isCurrent,
+	isStateHidden = false,
 	onSelect,
 }: Readonly<ProjectEntryProps>) {
 	const { close } = useSidebar();
@@ -36,7 +39,7 @@ export function ProjectEntry({
 			avatar={<Avatar name={avatarName} decorative size="xs" color="auto" />}
 			end={
 				<Counters
-					state={project.state}
+					state={isStateHidden ? null : project.state}
 					running={runningAppCount(instances)}
 					total={worktreeCountOf([project])}
 				/>
