@@ -6,6 +6,7 @@ pub mod failure;
 pub mod input;
 pub mod pre_tool_use;
 pub mod session_start;
+mod setup_line;
 pub mod stop;
 pub mod worktree_create;
 pub mod worktree_remove;
@@ -57,6 +58,9 @@ mod agent_rules_tests {
     const UI_COMMAND: &str = "ds ui";
     const DESCRIBE_COMMAND: &str = "ds describe";
     const RUN_CONTRACT: &str = "fresh checkout";
+    const SETUP_COMMAND: &str = "ds init";
+    const UNDELIVERED_SETUP: &str = "[land] push = false";
+    const SHARING_OPT_OUT: &str = "[shared] enabled = false";
 
     fn readme_rules() -> &'static str {
         let from_heading = README
@@ -95,6 +99,14 @@ mod agent_rules_tests {
             &all_commands,
         );
         problems.extend(missing(&[("DENY_REASON", DENY_REASON)], &DELETING_COMMANDS));
+        problems.extend(missing(
+            &[
+                ("SKILL.md", SKILL),
+                ("the README rules for agents", readme_rules()),
+                ("GUIDANCE", GUIDANCE),
+            ],
+            &[SETUP_COMMAND, UNDELIVERED_SETUP, SHARING_OPT_OUT],
+        ));
         problems.extend(missing(
             &[
                 ("SKILL.md", SKILL),

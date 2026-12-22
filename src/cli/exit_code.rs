@@ -38,7 +38,7 @@ pub fn describe_exit_codes() -> String {
         (SUCCESS, "success"),
         (
             ERROR,
-            "error (doctor: at least one error was found; env, down, reset: checkout not registered; run, up, ensure: refused to register or start; down, reset, rm, prune, worktree rm: refused, Compose failed or git refused)",
+            "error (doctor: at least one error was found; env, down, reset: checkout not registered; run, up, ensure: refused to register or start; init: refused; down, reset, rm, prune, worktree rm: refused, Compose failed or git refused)",
         ),
         (USAGE, "invalid usage, or the tool itself failed"),
     ]
@@ -72,6 +72,21 @@ pub fn describe_describe_exit_codes() -> String {
         (
             TOOL_FAILURE,
             "the tool itself failed (unreadable or locked registry), or invalid usage",
+        ),
+    ])
+}
+
+/// The exit codes in the form `ds init --help` shows them.
+pub fn describe_init_exit_codes() -> String {
+    format_codes(&[
+        (SUCCESS, "devslot.toml was created"),
+        (
+            ERROR,
+            "refused: devslot.toml exists, --run is missing, or the content is not valid (nothing is written)",
+        ),
+        (
+            TOOL_FAILURE,
+            "the tool itself failed (git unavailable), or invalid usage",
         ),
     ])
 }

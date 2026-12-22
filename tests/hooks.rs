@@ -977,6 +977,7 @@ fn should_tell_the_agent_when_the_plugin_copy_is_not_the_commit_ds_was_built_fro
 #[test]
 fn should_print_nothing_when_the_checkout_is_not_registered() {
     let project = git_project();
+    project.write("devslot.toml", "");
 
     let run = session_start(&project);
 

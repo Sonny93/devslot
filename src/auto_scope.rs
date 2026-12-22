@@ -24,6 +24,11 @@ impl AutoScope {
         check_pattern(pattern)
     }
 
+    /// Whether `exclude` covers `checkout_root`, whatever `include` says.
+    pub fn excludes(&self, checkout_root: &Path, home: Option<&Path>) -> bool {
+        any_pattern_covers(&self.exclude, checkout_root, home)
+    }
+
     /// Whether `ds ensure` may register the checkout at `checkout_root`: it is
     /// in `include` (or `include` is empty) and not in `exclude`. A pattern
     /// covers a path when it matches the path or one of its ancestors.

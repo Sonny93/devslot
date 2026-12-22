@@ -7,6 +7,15 @@
 - When the compose file of a registered checkout goes away (a branch switch) while its entry lists services or a shared database, the hooks leave the entry as it is. Only `ds up` updates it.
 - With no `.env` and neither the main checkout's `.env` nor a `.env.example`, devslot creates a `.env` (mode 0600) that holds its block only, and only if git ignores it: otherwise it refuses and says what to add to `.gitignore`. A source that exists but cannot be used (a linked `.env.example`, a file over 1 MiB) is still a refusal.
 
+## Setting up a project
+
+- `ds init` is the only command that creates in a project a file meant for git: a new `devslot.toml`, on an explicit request, never from a hook. It changes no existing file, writes nothing in git, calls no Docker and runs no code of the repository. It never guesses the command that starts the app or the web port.
+- `ds doctor` proposes and changes nothing.
+- A checkout is to set up when it has no `devslot.toml` but a compose file devslot would use, or a `dev` or `start` script in its root `package.json`. It is ready when it has a `devslot.toml` and something to launch (`run`, a declared port or a compose file). Otherwise it has no state. Telling this reads files only. An opt-out is read from the registry and is not a third state.
+- The session start proposes the setup in the main checkout and in its worktrees, registered or not. It says nothing when the main checkout has a `devslot.toml` or is opted out, or when `[auto] exclude` covers the checkout or its main checkout (`[auto] include` does not count).
+- The agent proposes the setup once per session, when it has to start the app or give its address, and runs `ds init` only after the user's agreement. It commits `devslot.toml` alone. It never gives the user an SSH tunnel to run by hand.
+- A `devslot.toml` created in a worktree reaches the base with the work, by `ds worktree land`. The agent reports it when it does not get there by itself: the work is abandoned or never delivered, or `[land] push = false`. One committed in the main checkout stays a local commit: the agent never pushes the base, and the next `ds worktree land` does.
+
 ## Tunneler link
 
 - With `[tunneler] host` set, `ds info` (text and `--json`) and the SessionStart context give a command and a link; `tunneler.command` always carries the full instance name.
@@ -108,7 +117,7 @@
 - An instance role never gets a way to the superuser: before any role exists, `CONNECT` on `postgres` and `template1` and `CREATE` on their `public` schema are revoked from `PUBLIC`, and superuser scripts search `pg_catalog` only.
 - A compose file that names a variable devslot reserves (`GIT_*`, `COMPOSE_*`, `BASH_ENV`, ...) for the scale, user, password or database is not shared.
 - Each instance that shares a Postgres with a test database has its own test database (`<database>_test`), never a common one.
-- The only writes of devslot in a project are its blocks in `.env` and `.env.test` (and the creation of those files), only in files git ignores, and `ds rm` removes them.
+- The only writes of devslot in a project are its blocks in `.env` and `.env.test` (and the creation of those files), only in files git ignores, and `ds rm` removes them; and the new `devslot.toml` of `ds init` (see [Setting up a project](#setting-up-a-project)).
 - The name of the database on a shared server reaches the project through those blocks only, never through the environment of a command. Without writing (`[write] enabled = false`), nothing is shared.
 - devslot never runs a script of the repository: an init script is only read, and the service is shared only when it does nothing but create the test database.
 - A mailpit service can run on one server shared by every instance of the machine: one inbox per exact image, where each instance sees the mails of all the others. It qualifies with an exact image tag of v1.15.1 or later (older images cannot say they are ready), no `build`, no `command` or `entrypoint`, no bind mount of repository files, nothing depending on it, its SMTP port (1025) and its web port (8025) both published through managed variables and no other published port, no `MP_*` variable besides `MP_SMTP_AUTH_ACCEPT_ANY` and `MP_SMTP_AUTH_ALLOW_INSECURE`, and the `scale: ${NAME:-1}` line. It has no database, role or password.

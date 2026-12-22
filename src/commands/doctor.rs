@@ -10,7 +10,9 @@ use crate::checks::finding::{Finding, Summary};
 use crate::checks::forced_port_shared::{
     OtherForcing, OwnForcedPort, SharedForcingInput, check_forced_port_shared,
 };
+use crate::checks::push_remote::check_push_remote;
 use crate::checks::session::{SessionRoot, check_session_root};
+use crate::checks::setup::check_setup;
 use crate::checks::shared_candidate::{
     OtherComposeFile, check_shared_candidates, check_shared_port_published,
 };
@@ -94,6 +96,14 @@ pub fn run_doctor_command(color: ColorChoice, as_json: bool) -> Result<u8, ToolE
     })
 }
 
+/// The remote is the one of the main checkout, as for `ds worktree land`.
+fn push_remote_finding(checkout: &Checkout) -> Option<Finding> {
+    if !checkout.is_git {
+        return None;
+    }
+    check_push_remote(checkout.main_root.as_deref().unwrap_or(&checkout.root))
+}
+
 fn tracked_local_key(checkout: &Checkout) -> Option<bool> {
     if !checkout.is_git || !checkout.is_tracked(LOCAL_CONFIG_FILE).ok()? {
         return None;
@@ -142,6 +152,12 @@ pub fn run_doctor(
     findings.extend(slot_check.and_then(check_slot_geometry));
     findings.extend(shared_findings(&checkout.root, &analysis));
     findings.extend(check_session_root(session_root));
+    findings.extend(check_setup(
+        &checkout.root,
+        checkout.main_root.as_deref(),
+        analysis.env_files.example_file(),
+    ));
+    findings.extend(push_remote_finding(checkout));
     findings.extend(check_web_port(
         analysis.config.web_port.as_deref(),
         &analysis.ports,

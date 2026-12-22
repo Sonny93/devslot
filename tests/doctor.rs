@@ -65,7 +65,7 @@ fn should_print_the_report_as_json_when_json_is_asked() {
     assert_eq!(report["ports"][2]["target"], 5432);
     assert_eq!(
         finding_checks(&report),
-        ["env_file_ports", "shared_candidate"]
+        ["env_file_ports", "shared_candidate", "setup_missing"]
     );
 }
 

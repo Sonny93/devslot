@@ -79,6 +79,8 @@ The workflow, end to end:
 1. The session starts in the main checkout. `ds hook session-start` adds a line to the context (see below) so the agent reads there and enters a worktree before writing.
 2. The agent calls the `EnterWorktree` tool with a short name taken from the task. The `WorktreeCreate` hook creates the worktree and records its base branch.
 3. The agent writes code and commits in the worktree, where writes and `ds up`, `ds run` and `ds reset` are allowed.
+
+`ds init` passes the guard in the main checkout: it only creates a `devslot.toml` that does not exist, after the user's agreement, and the setup of a project belongs to its base.
 4. When the work is committed and verified, the user's go-ahead (the "ok, livre" of the delivery, or `/devslot:finish`) is the only thing the agent waits for: it asks nothing about the worktree or the conversation. It runs `ds worktree land` with a Bash timeout of 180000 ms (see [Land the work](#land-the-work-on-the-main-checkout)), reads the line that starts with `land: ` and leaves with `ExitWorktree` (action `remove`, `discard_changes: true`) only when the exit code is 0 and the line says `base=pushed` or `base=no-remote`. It ends with a report that reads alone: "worktree and branches deleted, you can close the conversation", or what remains and why. It never pushes the base itself.
 5. The `WorktreeRemove` hook removes the worktree, which also stops the instance's processes and deletes its containers, volumes and networks, unless it holds unsaved work. No `ds down` comes first.
 

@@ -23,7 +23,7 @@ Goals:
 1. **A repo works the same with or without the tool.** After a clone, or after a `ds rm`, the project's usual command works with the default ports.
 2. **Changes to the project are recommended, never required.** For a service port to be managed, the compose file writes it as `${VAR:-default}`; a hardcoded port stays as it is, with a warning. For a Postgres or mailpit service to use a shared server, it adds a `scale` line (`scale: ${POSTGRES_SCALE:-1}`, `scale: ${MAILPIT_SCALE:-1}`; the variable name is free).
 3. **The app runs outside Docker.**
-4. **The only writes in the project**: the delimited blocks of `.env` and, for a project with a test database on a shared server, of `.env.test`, plus the creation of those two files when they are missing. Every write is announced in the output, with the file path.
+4. **The only writes in the project**: the delimited blocks of `.env` and, for a project with a test database on a shared server, of `.env.test`, plus the creation of those two files when they are missing; and a new `devslot.toml`, created by `ds init` on request. Every write is announced in the output, with the file path.
 5. **Integrations are optional.**
 
 Recommended syntax in dev compose files: `127.0.0.1:${DB_PORT:-5432}:5432`. With the default value, the compose file still works on its own.

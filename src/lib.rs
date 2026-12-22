@@ -45,6 +45,7 @@ pub mod process;
 pub mod project;
 pub mod project_config;
 pub mod project_definition;
+pub mod project_setup;
 pub mod references;
 pub mod registration;
 pub mod registry;
@@ -84,6 +85,7 @@ use commands::ensure::run_ensure;
 use commands::env::run_env;
 use commands::hook::run_hook;
 use commands::info::run_info;
+use commands::init::run_init;
 use commands::internal::run_internal;
 use commands::logs::run_logs;
 use commands::ls::run_ls;
@@ -120,6 +122,7 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Env(arguments) => run_env(arguments.format),
         Command::Hook(arguments) => Ok(run_hook(arguments.event)),
         Command::Info(arguments) => run_info(arguments.json),
+        Command::Init(arguments) => run_init(arguments),
         Command::Internal(arguments) => run_internal(&arguments.action),
         Command::Logs(arguments) => run_logs(arguments),
         Command::Restart(arguments) => run_restart(cli.color, arguments),

@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::failure::HookFailure;
 use super::input::read_input;
+use super::setup_line::setup_line_of;
 use crate::checkout::Checkout;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
@@ -21,6 +22,7 @@ use crate::global_config::{GlobalConfig, home_from_environment};
 use crate::instance_processes::{claude_pid_from_environment, current_session, is_session_alive};
 use crate::kept_worktrees;
 use crate::project_config::ProjectConfig;
+use crate::registry::record::Registry;
 use crate::report::RegisteredInfo;
 use crate::services_state::ServicesState;
 use crate::session_records::{self, SessionRecord};
@@ -40,7 +42,7 @@ const PLUGIN_ROOT_VARIABLE: &str = "CLAUDE_PLUGIN_ROOT";
 const SHORT_COMMIT_LENGTH: usize = 12;
 const FULL_COMMIT_LENGTH: usize = 40;
 
-pub(super) const GUIDANCE: &str = "Use ds info --json for ports and URLs (open app_url when it has one; when you give the user a URL of this instance, also give the tunneler command and link that ds info --json gives, when it has them: they open the instance from the user's computer); ds up starts the services, then the app in the background as a systemd unit, and returns (it waits for the web port, up to 60 s: give Bash an explicit timeout of 240000 ms; exit 6 means the app failed to start and the last log lines follow); ds up --no-run starts the services only; run (devslot.toml) takes a fresh checkout to the ready app (dependencies, migrations, seed, then the server) and can be replayed without losing data: start with ds up, not with these steps by hand; ds up leaves a running app as it is, ds restart replays run from the start; \"still starting\" (exit 0) is not a failure, read ds logs; when the app fails because a step is missing from run, propose to add it to devslot.toml rather than doing it by hand each time; ds logs reads the output of the app (-f follows, -n sets the lines); ds restart applies a change of devslot.toml, .env or [env]; leave the environment running when you hand the work back for review; ds reset deletes the data, starts the services again, and starts the app again when it was running (give Bash the same 240000 ms timeout as ds up); ds reset <service> leaves the app running: ds restart replays its preparation; ds describe \"<one line, 200 characters at most>\" [--ticket <https link of the ticket>] notes what this worktree is for (ds ui shows it): run it when you start the work, again when its subject changes, and when the Stop hook asks; ds down stops the app and the services, including processes started earlier; devslot never changes the project: when the app hardcodes a port or a URL or needs several processes, the project declares it in devslot.toml (run, [ports] extra, [env], [web] port), ds doctor says what to change, and you never run on the default ports instead; a service's own CLI runs with ds run -- docker compose -f <dev compose> exec <service> <cli>; never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance; never use ds ui or its address, and never open it in a browser: it is the user's interface; never run ds rm, ds prune, ds worktree rm, ds shared or delete containers or volumes by hand; when ds info --json gives a port with a shared key, that service of this instance lives on a shared server of the machine (one per image): the port is already in the environment and the .env block; a Postgres has one database and one role per instance, with the credentials there too and ds psql to open it, a mailpit is one inbox where the mails of other instances show too; you never stop, remove or empty a shared server because it holds the databases or the mails of other instances. When the devslot worktree guard is on, enter a worktree with the EnterWorktree tool before writing code or starting an environment, and run ds worktree land only after the user's explicit go-ahead (the \"ok, livre\" of the delivery, or /devslot:finish): it fast-forwards the base, then pushes it (never forced, and you never push the base yourself) and deletes the branch of the worktree on the remote when that is safe; fast-forward only: when the base moved, git rebase it in the worktree, resolve, commit, run ds worktree land again; once the user gave that go-ahead, close the task without asking anything about the worktree or the conversation: run ds worktree land with an explicit Bash timeout of 180000 ms, read the line that starts with land: and the exit code (no line, or an unreadable one: keep the worktree); only when the exit code is 0 and the line says base=pushed or base=no-remote, leave with ExitWorktree, action remove and discard_changes true (removing it also stops the app and deletes the instance's containers and volumes, so no ds down first); base=disabled ([land] push = false): keep the worktree, push the branch (git push origin <branch>, never the base) and report that the branch is pushed and a pull request is to open; exit 3: keep the worktree and report the reason in the line (for ambiguous-remote, give git config remote.pushDefault <name>), never force; end with a report readable alone: what moved on the base, how many commits of the base outside the branch were pushed too when the land output says so, then either that the worktree and branches are deleted and the user can close the conversation, or what remains and why; the user can also type /devslot:finish, which is the go-ahead. To remove this session's worktree when the user asks, leave it with the ExitWorktree tool, action remove and discard_changes true, never keep followed by a removal command; if it says the worktree was kept, ds ls says why.";
+pub(super) const GUIDANCE: &str = "Use ds info --json for ports and URLs (open app_url when it has one; when you give the user a URL of this instance, also give the tunneler command and link that ds info --json gives, when it has them: they open the instance from the user's computer); ds up starts the services, then the app in the background as a systemd unit, and returns (it waits for the web port, up to 60 s: give Bash an explicit timeout of 240000 ms; exit 6 means the app failed to start and the last log lines follow); ds up --no-run starts the services only; run (devslot.toml) takes a fresh checkout to the ready app (dependencies, migrations, seed, then the server) and can be replayed without losing data: start with ds up, not with these steps by hand; ds up leaves a running app as it is, ds restart replays run from the start; \"still starting\" (exit 0) is not a failure, read ds logs; when the app fails because a step is missing from run, propose to add it to devslot.toml rather than doing it by hand each time; ds logs reads the output of the app (-f follows, -n sets the lines); ds restart applies a change of devslot.toml, .env or [env]; leave the environment running when you hand the work back for review; ds reset deletes the data, starts the services again, and starts the app again when it was running (give Bash the same 240000 ms timeout as ds up); ds reset <service> leaves the app running: ds restart replays its preparation; ds describe \"<one line, 200 characters at most>\" [--ticket <https link of the ticket>] notes what this worktree is for (ds ui shows it): run it when you start the work, again when its subject changes, and when the Stop hook asks; ds down stops the app and the services, including processes started earlier; devslot never changes the project, with one exception: after the user's agreement, ds init creates a new devslot.toml; a new devslot.toml sets the project up only once it is on the base: report it when it does not get there by itself (the work that holds it is abandoned or never delivered, so the project stays to set up; [land] push = false, so it arrives by the pull request of the branch); when ds doctor says a service could run on a shared server, propose it once in the session, with the scale line it gives and what it changes (an empty database on the common server, the old volume kept until ds reset or a removal, one mailpit inbox for all instances), and when the user refuses for good propose [shared] enabled = false, only if no service of the project is already shared (the key turns off all sharing); otherwise, when the app hardcodes a port or a URL or needs several processes, the project declares it in devslot.toml (run, [ports] extra, [env], [web] port), ds doctor says what to change, and you never run on the default ports instead; a service's own CLI runs with ds run -- docker compose -f <dev compose> exec <service> <cli>; never pass --instance to ds: it targets another instance by name, for the user and remote clients, and an agent only acts on its own instance; never use ds ui or its address, and never open it in a browser: it is the user's interface; never run ds rm, ds prune, ds worktree rm, ds shared or delete containers or volumes by hand; when ds info --json gives a port with a shared key, that service of this instance lives on a shared server of the machine (one per image): the port is already in the environment and the .env block; a Postgres has one database and one role per instance, with the credentials there too and ds psql to open it, a mailpit is one inbox where the mails of other instances show too; you never stop, remove or empty a shared server because it holds the databases or the mails of other instances. When the devslot worktree guard is on, enter a worktree with the EnterWorktree tool before writing code or starting an environment, and run ds worktree land only after the user's explicit go-ahead (the \"ok, livre\" of the delivery, or /devslot:finish): it fast-forwards the base, then pushes it (never forced, and you never push the base yourself) and deletes the branch of the worktree on the remote when that is safe; fast-forward only: when the base moved, git rebase it in the worktree, resolve, commit, run ds worktree land again; once the user gave that go-ahead, close the task without asking anything about the worktree or the conversation: run ds worktree land with an explicit Bash timeout of 180000 ms, read the line that starts with land: and the exit code (no line, or an unreadable one: keep the worktree); only when the exit code is 0 and the line says base=pushed or base=no-remote, leave with ExitWorktree, action remove and discard_changes true (removing it also stops the app and deletes the instance's containers and volumes, so no ds down first); base=disabled ([land] push = false): keep the worktree, push the branch (git push origin <branch>, never the base) and report that the branch is pushed and a pull request is to open; exit 3: keep the worktree and report the reason in the line (for ambiguous-remote, give git config remote.pushDefault <name>), never force; end with a report readable alone: what moved on the base, how many commits of the base outside the branch were pushed too when the land output says so, then either that the worktree and branches are deleted and the user can close the conversation, or what remains and why; the user can also type /devslot:finish, which is the go-ahead. To remove this session's worktree when the user asks, leave it with the ExitWorktree tool, action remove and discard_changes true, never keep followed by a removal command; if it says the worktree was kept, ds ls says why.";
 const MAIN_CHECKOUT_LINE: &str = "devslot worktree guard is on: this is the main checkout, read and search here; before editing files or starting an environment (ds up, ds run, ds reset) enter a worktree with the EnterWorktree tool, with a short name taken from the task; when the user approves the committed work, run ds worktree land.";
 const LINKED_WORKTREE_LINE: &str = "devslot worktree guard is on: this is a linked worktree, work here; when the user approves the committed work, run ds worktree land.";
 const DISABLED_LINE: &str = "devslot worktree guard is off for this checkout: devslot.local.toml sets [worktrees] require = false.";
@@ -88,6 +90,15 @@ pub fn run_session_start() -> Result<u8, HookFailure> {
     let input: SessionStartInput = read_input(std::io::stdin())?;
     let machine = Machine::from_process().map_err(|error| error.to_string());
     let global = load_global_config(&machine);
+    let checkout = Checkout::locate(&input.cwd).ok();
+    let registry = machine
+        .as_ref()
+        .ok()
+        .and_then(|machine| machine.store.read().ok());
+    let setup = match (&checkout, &registry, &global) {
+        (Some(checkout), Some(registry), Ok(global)) => setup_line_of(checkout, registry, global),
+        _ => None,
+    };
     let notices = notice_lines(
         guard_line_of(&input.cwd, &machine, &global),
         tunneler_line_of(&global),
@@ -98,15 +109,18 @@ pub fn run_session_start() -> Result<u8, HookFailure> {
                 .as_deref()
                 .map(Path::new),
         ),
+        setup,
     );
     if let Ok(machine) = &machine {
         record_session(machine.paths.state_directory(), &input);
     }
     let tunneler_host = tunneler_host_of(&global);
-    let info = machine
+    let info = checkout
         .as_ref()
-        .ok()
-        .and_then(|machine| registered_info_of(&input.cwd, machine, tunneler_host.as_ref()));
+        .zip(registry.as_ref())
+        .and_then(|(checkout, registry)| {
+            registered_info_of(checkout, registry, tunneler_host.as_ref())
+        });
     if let Some(text) = session_text(notices.as_deref(), info.as_ref()) {
         write_stdout(&text)?;
     }
@@ -137,8 +151,12 @@ fn notice_lines(
     guard: Option<String>,
     tunneler: Option<String>,
     drift: Option<String>,
+    setup: Option<&str>,
 ) -> Option<String> {
-    let lines: Vec<String> = [guard, tunneler, drift].into_iter().flatten().collect();
+    let lines: Vec<String> = [guard, tunneler, drift, setup.map(str::to_owned)]
+        .into_iter()
+        .flatten()
+        .collect();
     if lines.is_empty() {
         return None;
     }
@@ -267,20 +285,18 @@ fn kept_worktree_count(checkout: &Checkout, state_directory: &Path) -> Option<us
 }
 
 fn registered_info_of(
-    directory: &Path,
-    machine: &Machine,
+    checkout: &Checkout,
+    registry: &Registry,
     tunneler_host: Option<&TunnelerHost>,
 ) -> Option<RegisteredInfo> {
-    let checkout = Checkout::locate(directory).ok()?;
-    let registry = machine.store.read().ok()?;
     let instance = registry.find(&checkout.root)?;
     let config = ProjectConfig::load(&checkout.root).ok()?;
     describe_registered(
-        &checkout,
+        checkout,
         instance,
         &config,
         tunneler_host,
-        &registry,
+        registry,
         ServicesState::Unknown,
     )
     .ok()
@@ -347,14 +363,19 @@ mod tests {
 
     #[test]
     fn should_put_the_tunneler_line_after_the_guard_line() {
-        let notices = notice_lines(Some("guard".to_owned()), Some("tunneler".to_owned()), None);
+        let notices = notice_lines(
+            Some("guard".to_owned()),
+            Some("tunneler".to_owned()),
+            None,
+            None,
+        );
 
         assert_eq!(notices.as_deref(), Some("guard\ntunneler"));
     }
 
     #[test]
     fn should_give_no_notice_when_there_is_neither_guard_nor_tunneler_line() {
-        assert_eq!(notice_lines(None, None, None), None);
+        assert_eq!(notice_lines(None, None, None, None), None);
     }
 
     #[test]
@@ -375,7 +396,12 @@ mod tests {
 
     #[test]
     fn should_put_the_drift_line_after_the_tunneler_line() {
-        let notices = notice_lines(None, Some("tunneler".to_owned()), Some("drift".to_owned()));
+        let notices = notice_lines(
+            None,
+            Some("tunneler".to_owned()),
+            Some("drift".to_owned()),
+            None,
+        );
 
         assert_eq!(notices.as_deref(), Some("tunneler\ndrift"));
     }

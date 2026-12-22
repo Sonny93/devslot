@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use super::style::{Style, Tone};
-use crate::checks::finding::{Finding, Level};
+use crate::checks::finding::{Check, Finding, Level};
 use crate::discovery::ManagedPort;
 use crate::kept_worktrees::KeptWorktree;
 use crate::report::{
@@ -130,6 +130,11 @@ fn render_finding(finding: &Finding, style: Style) -> String {
         Level::Warning => Tone::Warning,
         Level::Info => Tone::Muted,
     };
+    let message = if finding.check == Check::SetupMissing {
+        render_block(&finding.message)
+    } else {
+        escape_control(&finding.message)
+    };
     let location = match (&finding.file, &finding.service) {
         (Some(file), Some(service)) => format!("{file} ({service}): "),
         (Some(file), None) => format!("{file}: "),
@@ -139,8 +144,18 @@ fn render_finding(finding: &Finding, style: Style) -> String {
         "{} {}{}",
         style.paint(tone, &word),
         escape_control(&location),
-        escape_control(&finding.message)
+        message
     )
+}
+
+/// A message devslot wrote on several lines, the following ones indented under
+/// the first. Only for one whose repository content holds no line break.
+fn render_block(message: &str) -> String {
+    message
+        .split('\n')
+        .map(escape_control)
+        .collect::<Vec<_>>()
+        .join("\n          ")
 }
 
 /// Renders the answer of `ds ls` as text: one row per instance, the ports of

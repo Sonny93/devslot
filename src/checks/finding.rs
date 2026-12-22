@@ -95,6 +95,10 @@ pub enum Check {
     WorktreeRequireIgnored,
     /// A main checkout registered before the worktree guard covered it.
     WorktreeGuardRegistered,
+    /// No `devslot.toml` in a repository that shows an app.
+    SetupMissing,
+    /// Several remotes and none chosen to push the base to.
+    PushRemoteAmbiguous,
     /// `[web] port` names a variable that is not a managed web port.
     WebPortUnmanaged,
     /// A `DEVSLOT_*` key in `.env` or `.env.example` outside the devslot block.

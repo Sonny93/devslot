@@ -119,7 +119,7 @@ pub fn resolve_push_destination(
     resolve_configured_destination(directory, base, &remotes)
 }
 
-fn list_remotes(directory: &Path) -> Result<Vec<String>, CheckoutError> {
+pub(crate) fn list_remotes(directory: &Path) -> Result<Vec<String>, CheckoutError> {
     let output = run_git_within(directory, ["remote"], LOCAL_TIMEOUT)?;
     if !output.status.success() {
         return Err(git_failure("remote", &output));

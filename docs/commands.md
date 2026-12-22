@@ -5,6 +5,7 @@ Reference of the `ds` commands. `ds <command> --help` lists the options and the 
 | Command | What it does |
 | --- | --- |
 | `ds doctor [--json]` | Reviews the project without starting or writing anything. Also reports the state of the worktree guard (see below). |
+| `ds init [--run '<command>'] [--web-port <VARIABLE>]` | Creates the `devslot.toml` of a checkout that has none, and changes nothing else: see [Set up a project](project-setup.md#set-up-a-project). |
 | `ds up [--no-run] [--no-wait] [--instance <name>]` | Registers the checkout, writes the block, starts the services, then starts the `run` key in the background as a systemd unit and returns (`--no-run`: services only; `--no-wait`: do not wait for the app). See [The app](#the-app). |
 | `ds restart [--instance <name>]` | Stops the app and starts it again with the current configuration. Exits 1 when there is no `run` key. |
 | `ds logs [-f] [-n <lines>] [--instance <name>]` | Prints the last lines (100 by default) of the app's output, and keeps printing with `-f`. |

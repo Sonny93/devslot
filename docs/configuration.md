@@ -119,6 +119,8 @@ port = 19999
 
 ## Worktree guard
 
+A checkout covered by `[auto] exclude`, or whose main checkout is, is not proposed for setup at session start (see [Set up a project](project-setup.md#set-up-a-project)); `[auto] include` does not limit that line.
+
 `[worktrees] require` lists the path globs (same syntax as `[auto] include`, `~` allowed) of the checkouts the worktree guard covers; `require_exclude` removes some of them. Unlike `[auto]`, an empty `require` covers nothing: the guard is off until you name what it covers. An invalid glob is a configuration error that names the key (`[worktrees] require` or `[worktrees] require_exclude`). What the guard does is in [Worktrees](worktrees.md#worktree-guard).
 
 To switch the guard off for one covered checkout, set the key in that checkout's `devslot.local.toml`:

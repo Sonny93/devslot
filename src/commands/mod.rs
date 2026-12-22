@@ -11,6 +11,7 @@ pub mod gone_forget;
 pub mod gone_instance;
 pub mod hook;
 pub mod info;
+pub mod init;
 pub mod internal;
 pub mod isolation_gate;
 pub mod land_publication;

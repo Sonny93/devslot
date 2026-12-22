@@ -11,7 +11,23 @@ services:
 
 `ds doctor` reports a literal port (`"5432:5432"`); ds does not remap it.
 
-devslot never changes your project. When the app hardcodes a port or a URL, or needs several processes, the project declares it in `devslot.toml` (`run`, `[ports] extra`, `[env]`, `[web] port`) and `ds doctor` says what to change. The sections below cover the usual cases.
+## Set up a project
+
+A repository that has a compose file or a `dev` or `start` script and no `devslot.toml` is one to set up. `ds doctor` says so (`setup_missing`), with the names of those scripts and of the port variables of `.env.example`, never their values.
+
+```sh
+ds init --run 'pnpm install && pnpm dev' --web-port WEB_PORT
+```
+
+`--run` is the command that takes a fresh checkout to the ready app (see [What `run` must do](#what-run-must-do)). `--web-port` names the port variable of the web app: it is written in `[ports] extra` and `[web] port`. Neither is guessed. `ds init` creates `devslot.toml` and does nothing else: commit it yourself.
+
+It refuses, writing nothing, when `devslot.toml` already exists (in a worktree, also when the main checkout has it), when `--run` is missing while there is a `dev` or `start` script or no compose file, and when the content would not be read back. It checks the syntax and the names, not that the app starts: create the file in a worktree to try it with `ds up` first.
+
+With a compose file and no script, `ds init` alone writes a file that holds only a comment, and `ds up` then starts the services only. When the app lives in a subfolder, give its command with `--run`.
+
+## What devslot changes
+
+devslot never changes your project, apart from the `devslot.toml` that `ds init` creates on request. When the app hardcodes a port or a URL, or needs several processes, the project declares it in `devslot.toml` (`run`, `[ports] extra`, `[env]`, `[web] port`) and `ds doctor` says what to change. The sections below cover the usual cases.
 
 ## Vite
 
@@ -141,6 +157,8 @@ This needs the request on the registered URL to keep its URL. When another insta
 The files `devslot.toml` and `devslot.local.toml` are described in [Configuration](configuration.md).
 
 ## Work through pull requests or a protected branch
+
+With several remotes and none chosen, `ds worktree land` pushes nothing: `ds doctor` warns (`push_remote_ambiguous`) and `git config remote.pushDefault <name>` chooses one.
 
 `ds worktree land` pushes the base branch after the fast-forward. When the project does not push to its base directly (pull requests, a protected `main`), set `push = false` once:
 

@@ -7,11 +7,11 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use super::exit_code::{
     describe_describe_exit_codes, describe_doctor_exit_codes, describe_down_exit_codes,
     describe_ensure_exit_codes, describe_env_exit_codes, describe_exit_codes,
-    describe_hook_exit_codes, describe_info_exit_codes, describe_logs_exit_codes,
-    describe_ls_exit_codes, describe_prune_exit_codes, describe_reset_exit_codes,
-    describe_restart_exit_codes, describe_rm_exit_codes, describe_run_exit_codes,
-    describe_ui_exit_codes, describe_up_exit_codes, describe_worktree_land_exit_codes,
-    describe_worktree_rm_exit_codes,
+    describe_hook_exit_codes, describe_info_exit_codes, describe_init_exit_codes,
+    describe_logs_exit_codes, describe_ls_exit_codes, describe_prune_exit_codes,
+    describe_reset_exit_codes, describe_restart_exit_codes, describe_rm_exit_codes,
+    describe_run_exit_codes, describe_ui_exit_codes, describe_up_exit_codes,
+    describe_worktree_land_exit_codes, describe_worktree_rm_exit_codes,
 };
 use super::style::ColorChoice;
 
@@ -109,6 +109,10 @@ fn ui_help() -> String {
     help_with(&describe_ui_exit_codes(), &[DOCKER_HELP, XDG_HELP])
 }
 
+fn init_help() -> String {
+    help_with(&describe_init_exit_codes(), &[])
+}
+
 fn describe_help() -> String {
     help_with(&describe_describe_exit_codes(), &[XDG_HELP])
 }
@@ -152,6 +156,9 @@ pub enum Command {
     /// Review the project without starting or writing anything
     #[command(after_help = doctor_help())]
     Doctor(DoctorArguments),
+    /// Create the devslot.toml of a repository that has none
+    #[command(after_help = init_help())]
+    Init(InitArguments),
     /// Write or show what this checkout's worktree is for: a one-line description and its ticket link
     #[command(after_help = describe_help())]
     Describe(DescribeArguments),
@@ -345,6 +352,17 @@ pub enum HookEvent {
     SessionStart,
     /// Block the end of a turn once, in a registered worktree with no description, until ds describe ran
     Stop,
+}
+
+/// The options of `ds init`.
+#[derive(Debug, Args)]
+pub struct InitArguments {
+    /// The command that takes a fresh checkout to the ready app, written as the run key
+    #[arg(long, value_name = "COMMAND")]
+    pub run: Option<String>,
+    /// The port variable of the web app, written in [ports] extra and [web] port
+    #[arg(long, value_name = "VARIABLE")]
+    pub web_port: Option<String>,
 }
 
 /// The arguments of `ds describe`.

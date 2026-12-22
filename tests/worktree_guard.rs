@@ -455,6 +455,7 @@ fn session_start(project: &Project, cwd: &Path) -> Run {
 #[test]
 fn should_print_the_guard_line_when_the_session_starts_in_a_covered_main_checkout() {
     let project = guarded_project();
+    project.write("devslot.toml", "");
 
     let run = session_start(&project, project.path());
 
@@ -496,6 +497,7 @@ fn should_say_the_guard_is_off_when_the_local_file_switches_it_off() {
 fn should_print_nothing_when_the_session_starts_with_the_guard_not_configured() {
     let project = Project::from_scenario("template");
     project.initialize_git_and_commit(".env\n");
+    project.write("devslot.toml", "");
 
     let run = session_start(&project, project.path());
 
