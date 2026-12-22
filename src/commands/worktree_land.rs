@@ -8,7 +8,7 @@
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use thiserror::Error;
 
@@ -29,6 +29,8 @@ use crate::git_worktree::{
     operation_in_progress, read_committed_file, read_config, reference_exists, short_commit,
     worktree_status,
 };
+use crate::last_landing::{self, LastLanding};
+use crate::paths::DevslotPaths;
 use crate::project_config::{CONFIG_FILE, ProjectConfig};
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
 
@@ -186,12 +188,39 @@ struct LandReport {
 /// Lands the branch of the worktree the current folder belongs to.
 pub fn run_worktree_land(arguments: &WorktreeLandArguments) -> Result<u8, ToolError> {
     match land(arguments.onto.as_deref()) {
-        Ok(report) => print_report(&report),
+        Ok(report) => {
+            record_last_landing_or_warn(&report);
+            print_report(&report)
+        }
         Err(LandFailure::Refused(refusal)) => {
             eprintln!("ds: error: {refusal}");
             Ok(exit_code::ERROR)
         }
         Err(LandFailure::Tool(error)) => Err(error),
+    }
+}
+
+/// `ds ls` shows it: a landing that cannot be recorded is still a landing.
+fn record_last_landing_or_warn(report: &LandReport) {
+    let landing = LastLanding {
+        landed_at: LastLanding::seconds_of(SystemTime::now()),
+        branch: report.worktree.branch.clone(),
+        target: report.target.clone(),
+        base: report.publication.base_word(),
+        remote_branch: report.publication.remote_branch_word(),
+    };
+    let outcome = DevslotPaths::from_process()
+        .map_err(|error| error.to_string())
+        .and_then(|paths| {
+            last_landing::record(
+                paths.state_directory(),
+                &report.worktree.main_root,
+                &landing,
+            )
+            .map_err(|error| error.to_string())
+        });
+    if let Err(error) = outcome {
+        eprintln!("ds: warning: could not record this landing for ds ls: {error}");
     }
 }
 

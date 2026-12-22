@@ -20,6 +20,7 @@ pub mod land_publication;
 pub mod launch;
 pub mod logs;
 pub mod ls;
+mod ls_projects;
 pub mod machine;
 pub mod prune;
 pub mod registering;

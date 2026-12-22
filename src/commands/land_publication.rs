@@ -247,6 +247,16 @@ impl Publication {
         }
     }
 
+    /// The `base=` word of the `land:` line.
+    pub fn base_word(&self) -> String {
+        self.base.describe()
+    }
+
+    /// The `remote-branch=` word of the `land:` line.
+    pub fn remote_branch_word(&self) -> String {
+        self.remote_branch.describe()
+    }
+
     /// The contractual line, the one an agent reads.
     pub fn land_line(&self) -> String {
         format!(

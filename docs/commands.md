@@ -13,7 +13,7 @@ Reference of the `ds` commands. `ds <command> --help` lists the options and the 
 | `ds run -- <command>` | Registers the checkout if needed and runs a command with the instance environment. |
 | `ds env [--format sh\|json]` | Prints the environment of the instance. |
 | `ds info [--json]` | Shows the name, slot, host, ports, URLs and services state of this checkout's instance. With `--json`, `host` is the instance's `DEVSLOT_HOST`, and `app_url` is present when `[web] port` names a managed port. With `[tunneler] host` set in the global config, the text has an "Open from your computer (Tunneler)" section and `--json` has `tunneler` (`command` and `url`, the short `tunneler://ds/<host>/<hash>` form when the hash of the name is unique), absent otherwise; see [Configuration](configuration.md#open-an-instance-from-your-computer-tunneler). |
-| `ds ls [--json]` | Lists every instance of the machine with its host, ports (a port forced in `devslot.local.toml` shows its forced value, read from that file of each instance alone), whether its services run and the state of its app (`APP` column: `-` without a `run` key), then the worktrees Claude Code asked to remove that are still there, with the reason. On a narrow terminal the PATH column wraps: `--json` gives the same list without it. |
+| `ds ls [--json] [--all]` | Lists every instance of the machine with its host, ports (a port forced in `devslot.local.toml` shows its forced value, read from that file of each instance alone), whether its services run and the state of its app (`APP` column: `-` without a `run` key), then a `Projects` section (see [Projects](#projects-in-ds-ls)), then the worktrees Claude Code asked to remove that are still there, with the reason. On a narrow terminal the PATH column wraps: `--json` gives the same list without it. |
 | `ds ui start\|stop\|status` | Starts, stops and reports the local web interface server. See [The web interface](#the-web-interface). |
 | `ds ensure` | Registers the checkout and writes its block without starting anything (what the hook runs). A registered checkout is read from the registry only, unless the files port discovery reads (the dev compose file and its overrides, `devslot.toml`, `devslot.local.toml`, `.env.example`) changed since its last registration, or `[env]` refers to a variable the registry does not have yet: the registration is then refreshed, with a compose probe, so a port the project gained is allocated before `ds up`. A refresh that changes nothing in `.env` is silent; a refused one is reported once and the block is still rewritten from the registry. Does nothing in a main checkout covered by the worktree guard. |
 | `ds reset [service]` | Deletes the data of the instance, or of one service, and starts the services again. Without a service, an app that was running is stopped before anything is deleted and started again like `ds up` does, so its `run` key replays its preparation (exit 6 when only that start fails, or when the `run` key is gone); an app that was not running is not started. Run by the app itself (its `run` key or a script it calls), it refuses and deletes nothing. With a service the app keeps running: `ds restart` replays its preparation. |
@@ -50,6 +50,19 @@ Refusals print `ds: error: <reason>` on stderr and exit 1. Then, unless `[land] 
 
 **`ds worktree rm --instance <name>`, `--dry-run`, `--json`, `--expect`.** `--instance` takes the exact registry name (see `ds ls`) instead of a name or a path, from any folder; an unknown name exits 4. It cannot be combined with a name, a path or `--force`. `--dry-run` prints the preview and changes nothing (exit 0), with the human text or, with `--json`, the preview object. `--json` writes one JSON object on stdout and keeps the human text on stderr; it never asks, so it needs `--yes` or `--dry-run` (usage error, exit 2, otherwise), and it is never forced: any blocker refuses. `--expect <digest>` (with `--json`) refuses with the code `changed` when the worktree is no longer the one the preview described, for a client that previews and removes in two requests. A count that git could not make, or that ran out of its 20 s budget, is the blocker `unexamined`, never zero. Without `--force`, a removal refuses on any blocker, checked again after the processes are stopped. Forcing stays a terminal decision: `--force` is for a person in a terminal.
 
+
+## Projects in `ds ls`
+
+After the instances, `ds ls` lists the projects of the machine: the main checkout, whether devslot is `ready` or `to configure` there, the last `ds worktree land` in the words of its `land:` line, and its folders.
+
+| Folder | What it is |
+| --- | --- |
+| `worktree` | A worktree of the repository, registered or not. The main checkout appears when it is an instance. |
+| `clone` | Another full repository with the same `origin`, lower in the tree. |
+| `leftover` | A folder of the worktrees root that git does not know. |
+| `broken link` | A folder whose repository cannot be found or read (moved, deleted, disk absent). It may hold work: try `git worktree repair <path>`. |
+
+Devslot reads the parent of `[worktrees] root` three levels down, the root itself, and the repositories the registry or a worktree names, without running git. `--all` also names the repositories that have neither a state nor a folder to show. `--json` always gives all of them, in `projects` (`name`, `path`, `state`, `is_ambiguous`, `last_landing`, `checkouts` with `id`, `kind`, `path`, `branch`, `instance`) with `projects_partial`. The rules are in [Business rules](rules.md#projects-in-the-listing).
 
 ## Describing a worktree
 

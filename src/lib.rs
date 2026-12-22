@@ -36,7 +36,9 @@ pub mod host_label;
 pub mod instance_name;
 pub mod instance_processes;
 pub mod instance_sessions;
+pub mod inventory;
 pub mod kept_worktrees;
+pub mod last_landing;
 pub mod paths;
 pub mod port_check;
 pub mod port_probe;
@@ -127,7 +129,7 @@ fn execute(cli: &Cli) -> Result<u8, ToolError> {
         Command::Internal(arguments) => run_internal(&arguments.action),
         Command::Logs(arguments) => run_logs(arguments),
         Command::Restart(arguments) => run_restart(cli.color, arguments),
-        Command::Ls(arguments) => run_ls(arguments.json),
+        Command::Ls(arguments) => run_ls(arguments),
         Command::Prune(arguments) => run_prune(arguments.yes.into()),
         Command::Psql(arguments) => run_psql(arguments.service.as_deref()),
         Command::Shared(arguments) => match &arguments.action {

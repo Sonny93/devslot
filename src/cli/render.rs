@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use super::render_projects::render_projects;
 use super::style::{Style, Tone};
 use crate::checks::finding::{Check, Finding, Level};
 use crate::discovery::ManagedPort;
@@ -160,8 +161,8 @@ fn render_block(message: &str) -> String {
 
 /// Renders the answer of `ds ls` as text: one row per instance, the ports of
 /// each, then the checkouts `ds rm` opted out.
-pub fn render_list_text(report: &ListReport, opted_out: &[String]) -> String {
-    if report.instances.is_empty() && opted_out.is_empty() {
+pub fn render_list_text(report: &ListReport, opted_out: &[String], with_all: bool) -> String {
+    if report.instances.is_empty() && opted_out.is_empty() && report.projects.is_empty() {
         return NO_INSTANCE_LINE.to_owned();
     }
     let mut output = String::new();
@@ -184,6 +185,7 @@ pub fn render_list_text(report: &ListReport, opted_out: &[String]) -> String {
             let _ = writeln!(output, "  {path}");
         }
     }
+    output.push_str(&render_projects(report, with_all));
     output
 }
 
@@ -602,10 +604,12 @@ mod tests {
             ui: stopped_ui(),
             shared: Vec::new(),
             kept_worktrees: Vec::new(),
+            projects: Vec::new(),
+            projects_partial: false,
             instances: vec![listed("app-3f2a", Some(true)), listed("web-9b1c", None)],
         };
 
-        let text = render_list_text(&report, &["/work/old".to_owned()]);
+        let text = render_list_text(&report, &["/work/old".to_owned()], false);
 
         assert!(text.starts_with(
             "  NAME      SLOT  SERVICES  APP  PATH\n\
@@ -663,10 +667,12 @@ mod tests {
             shared: Vec::new(),
             kept_worktrees: Vec::new(),
             instances: Vec::new(),
+            projects: Vec::new(),
+            projects_partial: false,
         };
 
         assert_eq!(
-            render_list_text(&report, &[]),
+            render_list_text(&report, &[], false),
             "No instance is registered on this machine.\n"
         );
     }
@@ -679,10 +685,12 @@ mod tests {
             ui: stopped_ui(),
             shared: Vec::new(),
             kept_worktrees: Vec::new(),
+            projects: Vec::new(),
+            projects_partial: false,
             instances: vec![listed("app-3f2a", Some(false))],
         };
 
-        assert!(render_list_text(&report, &[]).contains("not running"));
+        assert!(render_list_text(&report, &[], false).contains("not running"));
     }
 
     #[test]

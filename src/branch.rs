@@ -40,7 +40,7 @@ pub fn git_directory_of(checkout: &Path) -> Option<PathBuf> {
     Some(checkout.join(target))
 }
 
-fn branch_name_of(head: &str) -> Option<String> {
+pub(crate) fn branch_name_of(head: &str) -> Option<String> {
     let name = head.lines().next()?.strip_prefix(BRANCH_PREFIX)?.trim_end();
     if name.is_empty() || name.chars().any(is_hidden_character) {
         return None;

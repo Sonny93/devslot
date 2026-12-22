@@ -182,9 +182,9 @@ pub enum Command {
     /// Run a Claude Code hook (called by the devslot plugin, not by hand)
     #[command(hide = true, after_help = hook_help())]
     Hook(HookArguments),
-    /// List every instance of this machine with its ports and whether its services run
+    /// List every instance of this machine with its ports and whether its services run, then every project with its worktrees, clones and leftovers
     #[command(after_help = ls_help())]
-    Ls(InfoArguments),
+    Ls(LsArguments),
     /// Delete the containers and volumes of gone checkouts and forget them
     #[command(after_help = prune_help())]
     Prune(ConfirmationArguments),
@@ -548,12 +548,23 @@ pub struct EnvArguments {
     pub format: EnvFormat,
 }
 
-/// The options of `ds info` and `ds ls`.
+/// The options of `ds info`.
 #[derive(Debug, Args)]
 pub struct InfoArguments {
     /// Print the information as JSON, for agents and scripts
     #[arg(long)]
     pub json: bool,
+}
+
+/// The options of `ds ls`.
+#[derive(Debug, Args)]
+pub struct LsArguments {
+    /// Print the information as JSON, for agents and scripts
+    #[arg(long)]
+    pub json: bool,
+    /// In the text output, also name the repositories that have nothing to show
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// The arguments of `ds run`.
@@ -652,7 +663,10 @@ mod tests {
 
         assert!(matches!(
             cli.command,
-            Command::Ls(InfoArguments { json: true })
+            Command::Ls(LsArguments {
+                json: true,
+                all: false
+            })
         ));
     }
 

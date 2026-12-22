@@ -1318,3 +1318,87 @@ fn should_keep_a_lagging_remote_branch_when_the_land_is_run_again_after_a_failed
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert_eq!(remote.branch_commit(FEATURE), lagging);
 }
+
+/// Puts the worktrees root in a folder of its own, so that `ds ls` walks
+/// nothing else than it.
+fn isolate_worktrees_root(sandbox: &Sandbox) {
+    let root = sandbox.root.path().join("dev/.worktrees");
+    std::fs::create_dir_all(&root).unwrap();
+    sandbox.main.machine().write_global_config(&format!(
+        "{}[worktrees]\nroot = \"{}\"\n",
+        support::TEST_SLOTS,
+        root.display()
+    ));
+}
+
+fn listed_project(sandbox: &Sandbox) -> serde_json::Value {
+    let run = sandbox.main.run_in(&sandbox.main_path(), &["ls", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let listing: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    let path = sandbox.main_path().display().to_string();
+    listing["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["path"] == path.as_str())
+        .unwrap_or_else(|| panic!("no project at {path}: {listing:#}"))
+        .clone()
+}
+
+#[test]
+fn should_list_the_last_landing_and_why_the_remote_branch_was_kept() {
+    let sandbox = sandbox();
+    isolate_worktrees_root(&sandbox);
+    let _remote = sandbox.connect();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    push_branch_to(&worktree, "origin", FEATURE);
+    git_run(
+        &sandbox.main_path(),
+        &["config", "branch.child.devslotBase", FEATURE],
+    );
+    assert_eq!(
+        listed_project(&sandbox)["last_landing"],
+        serde_json::Value::Null
+    );
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let project = listed_project(&sandbox);
+    let landing = &project["last_landing"];
+    assert_eq!(landing["branch"], FEATURE);
+    assert_eq!(landing["target"], sandbox.main_branch().as_str());
+    assert_eq!(landing["base"], "pushed");
+    assert_eq!(landing["remote_branch"], "kept(in-use)");
+    let worktree_path = worktree.canonicalize().unwrap().display().to_string();
+    assert!(
+        project["checkouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|checkout| checkout["kind"] == "worktree"
+                && checkout["path"] == worktree_path.as_str()
+                && checkout["branch"] == FEATURE),
+        "{project:#}"
+    );
+}
+
+#[test]
+fn should_land_and_warn_when_the_landing_cannot_be_recorded() {
+    let sandbox = sandbox();
+    let worktree = sandbox.created(FEATURE);
+    commit_file(&worktree, "one.txt", "1\n");
+    let landed = sandbox
+        .main
+        .machine()
+        .state_directory()
+        .join("worktrees/landed");
+    std::fs::create_dir_all(landed.parent().unwrap()).unwrap();
+    std::fs::write(&landed, "in the way").unwrap();
+
+    let run = sandbox.land_with_remote(&worktree);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("could not record"), "{}", run.stderr);
+}

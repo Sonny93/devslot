@@ -40,7 +40,7 @@
 - `app` is omitted when the checkout has no `run` key, `null` when systemd could not answer, and `stopped` with `since: null` when systemd does not hold the unit (after a reboot).
 - `starting` means the unit is active and nothing of it listens on the configured web port yet.
 - `sessions` never proves a worktree is free: a session started without the hook or the plugin is seen only through its process, or not at all. The title is the one at the start of the session.
-- `ds ls` runs no `git` and no `claude`, and one `docker ps`: the branch is read from `HEAD`, regular files only, 1 KiB at most. Only for an instance whose folder is gone and that shows no data yet does it also run one `docker volume ls`, and each of these Docker calls is bounded to 5 s.
+- `ds ls` runs no `git` and no `claude`, and one `docker ps`: the branch is read from `HEAD`, regular files only, 1 KiB at most (the `origin` of a repository from at most 64 KiB of its `.git/config`). Only for an instance whose folder is gone and that shows no data yet does it also run one `docker volume ls`, and each of these Docker calls is bounded to 5 s.
 - A folder is gone only when the system says it does not exist. A folder that cannot be read stays present: nothing is erased or forgotten.
 - `ds ls` forgets, without asking, a gone instance whose parent folder exists and that leaves nothing (no container, even stopped, no volume, no shared database, no loaded app unit, no running process that devslot launched for it), and says so on stderr. It forgets nothing when Docker or systemd does not answer, or while a removal or a creation of that worktree is in progress.
 - `capabilities` announces `"services"`, `"kept"` and `"activity"` for the `services`, `kept_worktrees` and `last_activity` keys.
@@ -48,6 +48,17 @@
 - A service port gets a `url` only when its image is of a known family and its `target` serves a web page (`mailpit` 8025); its `kind` stays `service`.
 - `last_activity` is the most recent date among the git index, `logs/HEAD` and the session leases of the worktree, read with `stat` on regular files only. It does not see an edit with no git or `ds` command, and an editor that refreshes the index advances it.
 - A kept worktree has a `code` of the closed list (`main_checkout`, `locked`, `process`, `session`, `uncommitted_changes`, `unreachable_commits`, `unsaved_work`, `unexamined`, `changed`, `busy`, `git_failed`, `app_not_stopped`, `other`); a client reads an unknown code as `other`.
+
+## Projects in the listing
+
+- `ds ls` and the web interface list the projects of the machine with their worktrees (registered or not), clones, leftovers and broken links, read again at each listing. `git worktree add` is not blocked and no git hook is installed.
+- Devslot looks in the parent folder of the worktrees root, three levels down and without entering a repository, in the worktrees root itself, and in the repositories the registry or a worktree names. It reads folders and small files: it runs neither `git` nor any code of a repository, follows no symbolic link and stays on its disk. The walk reads 20,000 entries at most; beyond that the list says it is partial.
+- A worktree is recognized only when its `.git` file and the repository's record of it name each other, whether the repository is bare or not. In doubt the folder is a broken link, never a leftover: a broken link may hold work, and only `git worktree repair` is proposed for it.
+- A leftover is a folder of the worktrees root that has no `.git`, or whose repository can be read and no longer knows it. A folder that only groups worktrees is not one.
+- A clone is a full repository whose `origin` is that of another one higher in the tree; repositories at the same level are separate projects. Clones are only listed. The address of an `origin` is never shown: it can hold a token.
+- The projects shown are those ready or to configure, and those with a worktree, a clone, a leftover or a broken link; the other repositories are counted (`ds ls --all` names them). Two projects of the same name are marked.
+- The last landing is one per project, kept in the state folder of devslot: `ds worktree land` still succeeds when it cannot write it.
+- `ds ls --json` announces `"projects"` for the `projects` and `projects_partial` keys.
 
 ## The description of a worktree
 

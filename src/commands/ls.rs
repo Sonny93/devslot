@@ -13,12 +13,14 @@ use crate::app_status::{AppProbe, statuses};
 use crate::app_unit::belongs_to_unit;
 use crate::app_unit::{ActiveState, SystemdUserManager, UnitDetails, UnitManager, unit_name};
 use crate::branch::current_branch;
+use crate::cli::args::LsArguments;
 use crate::cli::exit_code;
 use crate::cli::output::write_stdout;
 use crate::cli::render::{render_kept_worktrees, render_list_text};
 use crate::commands::gone_forget::forget_empty_gone_instances;
 use crate::commands::gone_instance::is_gone;
 use crate::commands::info::info_port;
+use crate::commands::ls_projects::list_projects;
 use crate::commands::machine::Machine;
 use crate::commands::shared_step::is_switched_service;
 use crate::compose::runner::{
@@ -28,7 +30,7 @@ use crate::effective_port::{
     EffectivePort, app_url, effective_ports, is_app_port, read_forcing_settings,
 };
 use crate::error::ToolError;
-use crate::global_config::GlobalConfig;
+use crate::global_config::{GlobalConfig, home_from_environment};
 use crate::instance_processes::SystemProcesses;
 use crate::instance_processes::{ListenerProcess, Survey, is_session_alive, survey_machine};
 use crate::instance_sessions::sessions_of;
@@ -38,8 +40,8 @@ use crate::project_config::{EnvSetting, ProjectConfig};
 use crate::registry::record::{InstanceRecord, Registry};
 use crate::report::{
     AppField, CAPABILITIES, FolderState, ListReport, ListedInstance, ListedKeptWorktree,
-    ListedService, ListedSession, ListedTicket, OtherListener, REPORT_VERSION, SharedPort,
-    SharedService, SharedState, UiReport, UiState,
+    ListedProject, ListedService, ListedSession, ListedTicket, OtherListener, REPORT_VERSION,
+    SharedPort, SharedService, SharedState, UiReport, UiState,
 };
 use crate::session_leases::{self, SessionLease};
 use crate::session_records::{self, SessionRecord, is_hidden_character};
@@ -86,6 +88,10 @@ pub trait InstanceProbe {
     fn kept_worktrees(&self) -> Vec<KeptWorktree>;
     /// The `[tunneler] host` of the global configuration, when it is valid.
     fn tunneler_host(&self) -> Option<TunnelerHost>;
+    /// The projects of the machine, and whether that list is partial.
+    fn projects(&self, _registry: &Registry) -> (Vec<ListedProject>, bool) {
+        (Vec::new(), false)
+    }
     /// Whether the container of `server` runs, and the memory it uses.
     fn shared_state(&self, _server: &SharedServerRecord) -> (Option<SharedState>, Option<u64>) {
         (None, None)
@@ -98,9 +104,18 @@ struct SystemProbe {
     kept: Vec<KeptWorktree>,
     tunneler_host: Option<TunnelerHost>,
     containers: Option<BTreeMap<String, ListedContainer>>,
+    worktrees_root: Option<PathBuf>,
 }
 
 impl InstanceProbe for SystemProbe {
+    fn projects(&self, registry: &Registry) -> (Vec<ListedProject>, bool) {
+        list_projects(
+            registry,
+            self.worktrees_root.as_deref(),
+            &self.state_directory,
+        )
+    }
+
     fn ui_endpoint(&self) -> UiEndpoint {
         self.ui_endpoint.clone()
     }
@@ -214,7 +229,8 @@ fn shared_ports(server: &SharedServerRecord) -> Vec<SharedPort> {
 }
 
 /// Prints the instances of the machine.
-pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
+pub fn run_ls(arguments: &LsArguments) -> Result<u8, ToolError> {
+    let as_json = arguments.json;
     let machine = Machine::from_process()?;
     let runner = DockerRunner::for_listing();
     let listing = runner.list_containers().ok();
@@ -225,7 +241,11 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
         .unzip();
     let global = GlobalConfig::load(&machine.paths.config_file).ok();
     let kept = kept_worktrees::list(machine.paths.state_directory());
+    let worktrees_root = global
+        .as_ref()
+        .and_then(|global| global.worktrees_root(home_from_environment().as_deref()));
     let probe = SystemProbe {
+        worktrees_root,
         state_directory: machine.paths.state_directory().to_path_buf(),
         ui_endpoint: ui_endpoint_of(&machine.paths, global.as_ref()),
         kept: kept.clone(),
@@ -236,7 +256,7 @@ pub fn run_ls(as_json: bool) -> Result<u8, ToolError> {
         containers,
     };
     let report = list_report(&registry, running.as_ref(), &probe, &units, &survey_machine);
-    let mut text = render(&report, &registry, as_json)?;
+    let mut text = render(&report, &registry, arguments)?;
     if !as_json {
         text.push_str(&render_kept_worktrees(&kept));
     }
@@ -267,14 +287,18 @@ fn ui_endpoint_of(paths: &DevslotPaths, global: Option<&GlobalConfig>) -> UiEndp
     }
 }
 
-fn render(report: &ListReport, registry: &Registry, as_json: bool) -> Result<String, ToolError> {
-    if !as_json {
+fn render(
+    report: &ListReport,
+    registry: &Registry,
+    arguments: &LsArguments,
+) -> Result<String, ToolError> {
+    if !arguments.json {
         let opted_out: Vec<String> = registry
             .opted_out
             .iter()
             .map(|path| path.display().to_string())
             .collect();
-        return Ok(render_list_text(report, &opted_out));
+        return Ok(render_list_text(report, &opted_out, arguments.all));
     }
     let mut json = serde_json::to_string_pretty(report)
         .map_err(|error| ToolError::WriteReport(std::io::Error::other(error)))?;
@@ -319,7 +343,10 @@ pub fn list_report(
     let apps = found_units.apps;
     let records = probe.records();
     let tunneler_host = probe.tunneler_host();
+    let (projects, projects_partial) = probe.projects(registry);
     ListReport {
+        projects,
+        projects_partial,
         version: REPORT_VERSION,
         capabilities: CAPABILITIES.to_vec(),
         ui: ui_report(&endpoint, found_units.extra.as_ref()),
@@ -1155,10 +1182,12 @@ mod tests {
         assert_eq!(
             printed["capabilities"],
             json!([
-                "activity", "app", "describe", "folder", "instance", "kept", "logs", "restart",
-                "services", "sessions", "shared", "ui"
+                "activity", "app", "describe", "folder", "instance", "kept", "logs", "projects",
+                "restart", "services", "sessions", "shared", "ui"
             ])
         );
+        assert_eq!(printed["projects"], json!([]));
+        assert_eq!(printed["projects_partial"], json!(false));
         assert_eq!(printed["kept_worktrees"], json!([]));
         assert_eq!(
             printed["ui"],

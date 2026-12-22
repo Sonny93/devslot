@@ -6,6 +6,8 @@ All notable changes to devslot are written here for the people who use it. The f
 
 ### Added
 
+- `ds ls` and the web interface list the projects of the machine with their worktrees (registered or not), clones, leftovers and broken links, and the result of the last `ds worktree land` of each project. `ds ls --all` also names the repositories that have nothing to show. `ds ls --json` gains `projects` and `projects_partial` (`capabilities`: `projects`); existing keys are unchanged.
+
 - `ds worktree add <name> [--from <branch>] [--base <branch>]` creates a worktree that starts from a chosen branch, local or already fetched, and records the base `ds worktree land` advances. `claude --worktree <name>` or `EnterWorktree` then reopens it.
 
 - `ds worktree land` lands onto a branch that the main checkout does not have: checked out nowhere, or in another worktree that has no uncommitted change. One landing at a time per target branch.

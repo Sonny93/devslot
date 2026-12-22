@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use crate::checks::finding::{Finding, Summary};
 use crate::discovery::{ManagedPort, PortKind};
+use crate::inventory::CheckoutKind;
+use crate::project_setup::SetupState;
 use crate::services_state::ServicesState;
 use crate::tunneler::TunnelerHint;
 use crate::worktree_note::TicketLink;
@@ -229,10 +231,11 @@ pub struct SharedService {
 /// `"folder"`: the `folder` field, and the removal of an instance whose folder
 /// is gone;
 /// `"shared"`: the filled `shared` array, the `shared` key of the ports that
-/// run on a server of it, and `ds psql`.
-pub const CAPABILITIES: [&str; 12] = [
-    "activity", "app", "describe", "folder", "instance", "kept", "logs", "restart", "services",
-    "sessions", "shared", "ui",
+/// run on a server of it, and `ds psql`; `"projects"`: the root `projects` and
+/// `projects_partial` keys.
+pub const CAPABILITIES: [&str; 13] = [
+    "activity", "app", "describe", "folder", "instance", "kept", "logs", "projects", "restart",
+    "services", "sessions", "shared", "ui",
 ];
 
 /// Whether the folder of an instance is still there.
@@ -489,4 +492,56 @@ pub struct ListReport {
     pub kept_worktrees: Vec<ListedKeptWorktree>,
     /// Every instance of the machine.
     pub instances: Vec<ListedInstance>,
+    /// Every repository found on the machine, and the folders devslot cannot
+    /// give to one. Each instance is in one of them.
+    pub projects: Vec<ListedProject>,
+    /// Whether some folders were left unread.
+    pub projects_partial: bool,
+}
+
+/// A project of `ds ls --json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedProject {
+    /// The folder name of the repository.
+    pub name: String,
+    /// The main checkout, or the folder that groups its remains.
+    pub path: String,
+    /// `ready`, `to_configure`, or `null` when it shows no app.
+    pub state: Option<SetupState>,
+    /// Whether another project has the same name.
+    pub is_ambiguous: bool,
+    /// The last `ds worktree land` of the repository or of one of its clones.
+    pub last_landing: Option<ListedLanding>,
+    /// Its folders, the main checkout only when it is an instance.
+    pub checkouts: Vec<ListedCheckout>,
+}
+
+/// A folder of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedCheckout {
+    /// A digest of the path, stable while the folder stays there.
+    pub id: String,
+    /// `worktree`, `clone`, `leftover` or `broken_link`.
+    pub kind: CheckoutKind,
+    /// Where it is.
+    pub path: String,
+    /// The branch it is on; `null` when git does not say.
+    pub branch: Option<String>,
+    /// The instance registered for it.
+    pub instance: Option<String>,
+}
+
+/// The last landing of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedLanding {
+    /// The UTC date, `YYYY-MM-DD`.
+    pub date: String,
+    /// The branch that was landed.
+    pub branch: String,
+    /// The base it was landed on.
+    pub target: String,
+    /// The `base=` word of the `land:` line.
+    pub base: String,
+    /// The `remote-branch=` word of the `land:` line.
+    pub remote_branch: String,
 }

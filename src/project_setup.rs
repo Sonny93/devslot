@@ -5,12 +5,14 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use serde::Serialize;
+
 use serde::{Deserialize, Deserializer};
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::compose::selection::{DevComposeSelection, select_dev_compose};
 use crate::project::bounded_read::{BoundedRead, read_bounded};
-use crate::project_config::{CONFIG_FILE, check_variable_name, has_port_suffix};
+use crate::project_config::{CONFIG_FILE, ProjectConfig, check_variable_name, has_port_suffix};
 
 const PACKAGE_MANIFEST: &str = "package.json";
 const APP_SCRIPTS: [&str; 2] = ["dev", "start"];
@@ -59,6 +61,41 @@ pub fn is_setup_missing(root: &Path) -> bool {
     !has_project_config(root) && (has_dev_compose(root) || !app_scripts(root).is_empty())
 }
 
+/// Whether devslot is set up in a checkout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupState {
+    /// It has a `devslot.toml` and something to launch.
+    Ready,
+    /// It shows an app but has no `devslot.toml`.
+    ToConfigure,
+}
+
+/// The state of the checkout at `root`, from its files; `None` when it shows
+/// no app.
+pub fn setup_state(root: &Path) -> Option<SetupState> {
+    if is_setup_missing(root) {
+        return Some(SetupState::ToConfigure);
+    }
+    is_ready(root).then_some(SetupState::Ready)
+}
+
+fn is_ready(root: &Path) -> bool {
+    if !has_project_config(root) {
+        return false;
+    }
+    let Ok(config) = ProjectConfig::load(root) else {
+        return false;
+    };
+    let has_declared_port = !config.extra_ports.names.is_empty() || config.web_port.is_some();
+    config.run.is_some()
+        || has_declared_port
+        || matches!(
+            select_dev_compose(root, config.compose_file.as_deref()),
+            DevComposeSelection::Selected(_)
+        )
+}
+
 /// The names among `variables` a web port could be taken from. Anything that
 /// is not a usable variable name is dropped: the names come from the
 /// repository and are shown to an agent.
@@ -97,7 +134,6 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::project_config::ProjectConfig;
 
     fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
         let directory = tempfile::tempdir().unwrap();
@@ -143,6 +179,32 @@ mod tests {
 
         for root in [configured, linked, library] {
             assert!(!is_setup_missing(root.path()));
+        }
+    }
+
+    #[test]
+    fn should_be_ready_when_the_configuration_gives_something_to_launch() {
+        for files in [
+            vec![("devslot.toml", "run = \"pnpm dev\"\n")],
+            vec![("devslot.toml", "[ports]\nextra = [\"API_PORT\"]\n")],
+            vec![("devslot.toml", ""), ("compose.yaml", "services: {}\n")],
+        ] {
+            assert_eq!(
+                setup_state(project(&files).path()),
+                Some(SetupState::Ready),
+                "{files:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_have_no_state_when_there_is_nothing_to_launch_or_to_set_up() {
+        for files in [
+            vec![("devslot.toml", "")],
+            vec![("devslot.toml", "not toml [")],
+            vec![("README.md", "")],
+        ] {
+            assert_eq!(setup_state(project(&files).path()), None, "{files:?}");
         }
     }
 

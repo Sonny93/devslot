@@ -41,6 +41,7 @@ pub const TEST_SLOTS: &str = "[slots]\nfirst_port = 14000\nlast_port = 14999\nsi
 pub struct Machine {
     config_home: tempfile::TempDir,
     state_home: tempfile::TempDir,
+    home: tempfile::TempDir,
     scratch: tempfile::TempDir,
 }
 
@@ -49,6 +50,7 @@ impl Machine {
         Arc::new(Self {
             config_home: tempfile::tempdir().unwrap(),
             state_home: tempfile::tempdir().unwrap(),
+            home: tempfile::tempdir().unwrap(),
             scratch: tempfile::tempdir().unwrap(),
         })
     }
@@ -477,6 +479,7 @@ impl Project {
             .env("DOCKER_FAKE_LOG", self.machine.docker_log_path())
             .env("XDG_CONFIG_HOME", self.machine.config_home.path())
             .env("XDG_STATE_HOME", self.machine.state_home.path())
+            .env("HOME", self.machine.home.path())
             .env(
                 "DOCKER_FAKE_FIXTURES",
                 fixture_docker_directory(self.scenario),
