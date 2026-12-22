@@ -15,6 +15,7 @@ import {
 	unmountApp,
 } from '#ui/visual/app_harness.ts';
 import { layoutDefects } from '#ui/visual/layout_checks.ts';
+import { axeViolations } from '#ui/visual/states.ts';
 import fixture from './fixtures/inventory.json' with { type: 'json' };
 
 vi.mock('#api.ts', async () => {
@@ -261,6 +262,23 @@ describe('the page of a project', () => {
 		expect(
 			Array.from(row.querySelectorAll('button'), (button) => button.textContent)
 		).toEqual(['Copier la commande pour a traiter']);
+	});
+
+	it('should have no axe violation on the folder rows and the removal window of a leftover', async () => {
+		answerPreview({ branch: null, instance: null, empty_folders: 3 });
+		await mountApp(WIDE);
+		await openProject(PROJECT_ENTRY);
+		await animationsEnd();
+		const onTheRows = await axeViolations();
+
+		await removeLeftover().click();
+		await expect
+			.element(dialog().getByText('3 dossiers vides supprimés'))
+			.toBeVisible();
+		await animationsEnd();
+
+		expect(onTheRows).toEqual([]);
+		expect(await axeViolations()).toEqual([]);
 	});
 
 	it('should give the command that configures a project', async () => {
