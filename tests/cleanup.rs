@@ -126,6 +126,12 @@ impl Sandbox {
         run
     }
 
+    /// Forgets the session the command just run records from its parent: under
+    /// Claude Code, that lease alone would keep the worktree.
+    fn forget_sessions(&self) {
+        let _ = std::fs::remove_dir_all(self.machine().state_directory().join("leases"));
+    }
+
     fn launched_cleanups(&self) -> usize {
         self.machine()
             .systemd_calls()
@@ -258,10 +264,39 @@ fn should_keep_the_worktree_when_its_instance_was_started_since_the_refusal() {
     let path = sandbox.refused_because_locked("feat");
 
     let up = sandbox.main.run_in(&path, &["up"]);
+    sandbox.forget_sessions();
     sandbox.unlock(&path);
     sandbox.clean_up();
 
     assert_eq!(up.status, 0, "{}", up.stderr);
+    assert!(path.exists());
+}
+
+#[test]
+fn should_keep_the_worktree_when_its_instance_was_reset_since_the_refusal() {
+    let sandbox = sandbox();
+    let path = sandbox.refused_because_locked("feat");
+
+    let reset = sandbox.main.run_in(&path, &["reset"]);
+    sandbox.forget_sessions();
+    sandbox.unlock(&path);
+    sandbox.clean_up();
+
+    assert_eq!(reset.status, 0, "{}", reset.stderr);
+    assert!(path.exists());
+}
+
+#[test]
+fn should_keep_the_worktree_when_a_command_was_run_in_it_since_the_refusal() {
+    let sandbox = sandbox();
+    let path = sandbox.refused_because_locked("feat");
+
+    let run = sandbox.main.run_in(&path, &["run", "--", "true"]);
+    sandbox.forget_sessions();
+    sandbox.unlock(&path);
+    sandbox.clean_up();
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(path.exists());
 }
 

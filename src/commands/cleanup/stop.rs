@@ -29,7 +29,7 @@ pub fn stop_instance(instance: &InstanceRecord, machine: &Machine, units: &Syste
         );
         return;
     }
-    let runner = DockerRunner::from_environment();
+    let runner = DockerRunner::for_unattended();
     match stop_activity(units, &SystemProcesses, &runner, &instance.name) {
         Ok(()) => eprintln!(
             "ds: stopped {}, whose worktree is gone; its data is kept",

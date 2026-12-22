@@ -21,6 +21,7 @@ const UP_WAIT_TIMEOUT_SECONDS: &str = "120";
 const CONTAINERS_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTING_TIMEOUT: Duration = Duration::from_secs(30);
 const MODEL_TIMEOUT: Duration = Duration::from_secs(30);
+const UNATTENDED_REMOVAL_TIMEOUT: Duration = Duration::from_secs(120);
 const NOT_PUBLISHED: u16 = 0;
 const CONTAINER_LISTING_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.ID}}\t{{.Names}}";
 const VOLUME_PROJECT_FORMAT: &str = "{{.Label \"com.docker.compose.project\"}}";
@@ -281,6 +282,15 @@ impl DockerRunner {
             listing_timeout: runner.containers_timeout,
             removal_timeout: Some(runner.containers_timeout),
             ..runner
+        }
+    }
+
+    /// Like [`Self::from_environment`] for the cleanup, which nobody watches: a
+    /// Docker that never answers must not hold the lock of a worktree for ever.
+    pub fn for_unattended() -> Self {
+        Self {
+            removal_timeout: Some(UNATTENDED_REMOVAL_TIMEOUT),
+            ..Self::from_environment()
         }
     }
 
@@ -1106,6 +1116,20 @@ mod tests {
         };
 
         let error = runner.containers(&target(directory.path())).unwrap_err();
+
+        assert!(matches!(error, RunnerError::TimedOut { .. }));
+    }
+
+    #[test]
+    fn should_time_out_when_a_bounded_stop_never_answers() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = script(directory.path(), "exec sleep 5");
+        let runner = DockerRunner {
+            removal_timeout: Some(Duration::from_millis(100)),
+            ..DockerRunner::new(program)
+        };
+
+        let error = runner.stop_containers(&["a".to_owned()]).unwrap_err();
 
         assert!(matches!(error, RunnerError::TimedOut { .. }));
     }

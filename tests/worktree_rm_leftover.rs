@@ -296,6 +296,40 @@ fn should_refuse_a_leftover_where_a_program_runs() {
 }
 
 #[test]
+fn should_keep_a_leftover_written_to_while_its_instance_stops() {
+    let sandbox = sandbox();
+    let path = sandbox.created("feat");
+    let name = sandbox.instance_at(&path);
+    forget_and_empty(&sandbox.main, &path);
+    std::fs::write(path.join("previewed"), "kept").unwrap();
+    let (containers, volumes) = containers_and_volumes_of(&sandbox, &[&name]);
+    let id = sandbox.id_of(&path);
+    let late = path.join("shutdown.log");
+    sandbox.machine().clear_docker_log();
+
+    let run = sandbox.main.run_with(
+        &["worktree", "rm", "--id", &id, "--force", "--yes"],
+        &[
+            ("DOCKER_FAKE_CONTAINERS", containers.to_str().unwrap()),
+            ("DOCKER_FAKE_VOLUMES", volumes.to_str().unwrap()),
+            ("DOCKER_FAKE_STOP_WRITES", late.to_str().unwrap()),
+        ],
+    );
+
+    assert_eq!(run.status, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("as it was previewed"), "{}", run.stderr);
+    assert!(late.exists() && path.join("previewed").exists());
+    assert!(sandbox.machine().instance_names().contains(&name));
+    assert!(
+        sandbox
+            .machine()
+            .docker_log()
+            .iter()
+            .all(|call| !call.contains("volume rm")),
+    );
+}
+
+#[test]
 fn should_keep_the_data_when_the_folder_cannot_be_deleted() {
     let sandbox = sandbox();
     let path = sandbox.created("feat");

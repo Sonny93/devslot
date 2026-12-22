@@ -44,13 +44,33 @@ pub fn find(observed: &Observed) -> Vec<Candidate> {
         .iter()
         .filter(|kept| kept.is_awaiting_retry())
         .map(|kept| Candidate::Retry(kept.path.clone()));
-    let stops = observed
+    retries.chain(running_lost_instances(observed)).collect()
+}
+
+/// The instances without their worktree which still run. systemd is asked about
+/// all those without a container at once: `ds ls` comes here every few seconds.
+fn running_lost_instances(observed: &Observed) -> Vec<Candidate> {
+    let (with_containers, without_containers): (Vec<_>, Vec<_>) = observed
         .registry
         .instances
         .iter()
-        .filter(|instance| has_lost_its_worktree(instance) && is_running(observed, &instance.name))
-        .map(|instance| Candidate::Stop(Box::new(instance.clone())));
-    retries.chain(stops).collect()
+        .filter(|instance| has_lost_its_worktree(instance))
+        .partition(|instance| has_running_containers(observed, &instance.name));
+    let units: Vec<String> = without_containers
+        .iter()
+        .map(|instance| unit_name(&instance.name))
+        .collect();
+    let details = observed.units.details(&units).unwrap_or_default();
+    let with_running_app = without_containers
+        .into_iter()
+        .zip(details)
+        .filter(|(_, details)| details.state.is_running())
+        .map(|(instance, _)| instance);
+    with_containers
+        .into_iter()
+        .chain(with_running_app)
+        .map(|instance| Candidate::Stop(Box::new(instance.clone())))
+        .collect()
 }
 
 /// A linked worktree git cannot find any more: its folder is gone, or the
@@ -66,23 +86,19 @@ pub fn has_lost_its_worktree(instance: &InstanceRecord) -> bool {
         && (is_gone(&instance.path) || is_gone(&instance.path.join(GIT_ENTRY)))
 }
 
-fn is_running(observed: &Observed, name: &str) -> bool {
-    let has_running_containers = observed.listing.is_some_and(|listing| {
+fn has_running_containers(observed: &Observed, name: &str) -> bool {
+    observed.listing.is_some_and(|listing| {
         listing
             .running_services
             .get(name)
             .is_some_and(|services| !services.is_empty())
-    });
-    has_running_containers
-        || observed
-            .units
-            .state(&unit_name(name))
-            .is_ok_and(|state| state.is_running())
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_unit::testing::FakeUnits;
     use crate::commands::gone_instance::testing::record;
     use crate::registry::record::CheckoutOrigin;
 
@@ -107,6 +123,41 @@ mod tests {
             true
         )));
         assert!(has_lost_its_worktree(&instance_at(&without_git, true)));
+    }
+
+    #[test]
+    fn should_ask_systemd_once_about_every_lost_instance_and_stop_the_running_one() {
+        let parent = tempfile::tempdir().unwrap();
+        let up = InstanceRecord {
+            name: "app-up".to_owned(),
+            ..instance_at(&parent.path().join("up"), true)
+        };
+        let down = InstanceRecord {
+            name: "app-down".to_owned(),
+            ..instance_at(&parent.path().join("down"), true)
+        };
+        let registry = Registry {
+            instances: vec![up.clone(), down],
+            ..Registry::default()
+        };
+        let units = FakeUnits::default().with_running(&unit_name("app-up"));
+
+        let candidates = find(&Observed {
+            registry: &registry,
+            kept: &[],
+            listing: None,
+            units: &units,
+        });
+
+        assert_eq!(candidates, [Candidate::Stop(Box::new(up))]);
+        assert_eq!(
+            units.calls(),
+            [format!(
+                "details {} {}",
+                unit_name("app-up"),
+                unit_name("app-down")
+            )]
+        );
     }
 
     #[test]

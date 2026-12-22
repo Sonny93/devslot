@@ -362,6 +362,14 @@ impl LeftoverRemoval {
         if !is_unchanged {
             return self.refuse_changed(is_json);
         }
+        if current.instance.is_some() {
+            if let Err(message) = current.stop_instance() {
+                return report_failure(message, is_json);
+            }
+            if !current.is_still_as_examined(contents, is_forced) {
+                return self.refuse_changed(is_json);
+            }
+        }
         match current.delete(contents) {
             Ok(()) => {
                 eprintln!("ds: removed {}", self.path.display());
@@ -370,23 +378,32 @@ impl LeftoverRemoval {
                 }
                 Ok(exit_code::SUCCESS)
             }
-            Err(message) => {
-                eprintln!("ds: error: {message}");
-                if is_json {
-                    write_stdout(&failed_json(message))?;
-                }
-                Ok(exit_code::ERROR)
-            }
+            Err(message) => report_failure(message, is_json),
         }
     }
 
-    /// The app and the containers first, then the folder, then the data: a
-    /// folder that stays keeps the data of its instance.
+    fn stop_instance(&self) -> Result<(), String> {
+        let Some(instance) = &self.instance else {
+            return Ok(());
+        };
+        stop_activity(&self.units, &SystemProcesses, &self.runner, &instance.name)
+            .map_err(|error| format!("{}: {error}; nothing was deleted", instance.name))
+    }
+
+    /// Stopping takes seconds: whoever wrote in the folder, entered it or
+    /// mounted a disk in it meanwhile keeps it.
+    fn is_still_as_examined(&self, contents: &Contents, is_forced: bool) -> bool {
+        let examination = self.examine();
+        self.blockers(&examination, is_forced).is_empty()
+            && examination
+                .contents
+                .as_ref()
+                .is_ok_and(|now| now.digest == contents.digest)
+    }
+
+    /// The folder first, then the data, the instance being stopped: a folder
+    /// that stays keeps the data of its instance.
     fn delete(&self, contents: &Contents) -> Result<(), String> {
-        if let Some(instance) = &self.instance {
-            stop_activity(&self.units, &SystemProcesses, &self.runner, &instance.name)
-                .map_err(|error| format!("{}: {error}; nothing was deleted", instance.name))?;
-        }
         let removed = if contents.files == 0 {
             remove_empty_folders(contents)
         } else {
@@ -508,4 +525,12 @@ fn obstacle_blocker(obstacle: &Obstacle) -> Blocker {
         Obstacle::ForeignOwner(path) => Blocker::ForeignOwner { path: shown(path) },
         Obstacle::Unreadable(_) => Blocker::Unexamined,
     }
+}
+
+fn report_failure(message: String, is_json: bool) -> Result<u8, ToolError> {
+    eprintln!("ds: error: {message}");
+    if is_json {
+        write_stdout(&failed_json(message))?;
+    }
+    Ok(exit_code::ERROR)
 }

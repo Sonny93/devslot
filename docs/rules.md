@@ -112,7 +112,7 @@
 
 - A removal Claude Code asked for and that was refused is tried again once what refused it is gone: a program or a session in the worktree, a lock, unsaved work. Other refusals (git error, app that does not stop, and refusals noted by an earlier version) are not.
 - A retry runs every check of the first time and never forces. It refuses when there is uncommitted work, or a commit no branch carries. It keeps a branch that is not merged.
-- A retry is taken back by a session started, resumed or entered in the worktree, by a start of its instance, and by a commit, even the one that saves the work the removal was refused for, including while the retry runs. Only a new request removes the worktree after that.
+- A retry is taken back by a session started, resumed or entered in the worktree, by a start or a reset of its instance, by `ds run` in it, and by a commit, even the one that saves the work the removal was refused for, including while the retry runs. Only a new request removes the worktree after that.
 - The app and the containers of an instance whose worktree is gone are stopped: a registered linked worktree whose folder, or the `.git` of whose folder, is gone while the parent folder exists, with no program of somebody else in it. No data is deleted: volumes, database and registry entry stay. A main checkout is never concerned.
 
 ## The web interface

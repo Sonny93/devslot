@@ -570,7 +570,10 @@ fn remove_unconfirmed(
     waiting: Waiting,
 ) -> Result<(), RemovalFailure> {
     let prepared = prepare_removal(path)?;
-    let runner = DockerRunner::from_environment();
+    let runner = match requester {
+        Requester::Retry => DockerRunner::for_unattended(),
+        Requester::Terminal | Requester::Session { .. } => DockerRunner::from_environment(),
+    };
     let units = SystemdUserManager::new();
     let context = RemovalContext {
         runner: &runner,

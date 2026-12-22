@@ -20,6 +20,7 @@ use crate::docker::DockerCompose;
 use crate::effective_port::effective_ports;
 use crate::error::ToolError;
 use crate::global_config::GlobalConfig;
+use crate::kept_worktrees;
 use crate::port_check::busy_ports;
 use crate::port_probe::SystemPortProbe;
 use crate::registry::record::InstanceRecord;
@@ -46,6 +47,7 @@ pub fn run_reset(service: Option<&str>) -> Result<u8, ToolError> {
         return Ok(exit_code::ERROR);
     };
     session_leases::record_current_session(machine.paths.state_directory(), &checkout);
+    kept_worktrees::forget_worktree(machine.paths.state_directory(), &checkout.root);
     let context = load_instance_context(&checkout, instance)?;
     eprintln!(
         "ds: resetting the data of {} ({})",

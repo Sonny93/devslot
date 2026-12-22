@@ -33,7 +33,8 @@
 # when set, one line per container, `<project>` or `<project><TAB><service>`, else
 # nothing. It fails with the
 # same name as the other `docker ps` call, `docker_ps`.
-# `up`, `down`, `rm` and `volume rm` exit 0 after logging.
+# `up`, `down`, `rm` and `volume rm` exit 0 after logging. `docker stop` too,
+# writing the file $DOCKER_FAKE_STOP_WRITES when set.
 # When $DOCKER_FAKE_SLEEP is set (seconds, decimals allowed), every `config`
 # call sleeps that long before it answers.
 # `compose -p <name> ... config --format json` (without --no-env-resolution)
@@ -137,7 +138,12 @@ list_of_project() {
 }
 
 case "$subcommand" in
-  up | down | rm | "volume rm" | "docker stop") exit 0 ;;
+  up | down | rm | "volume rm") exit 0 ;;
+  "docker stop")
+    # What a container writes while it shuts down.
+    if [ -n "${DOCKER_FAKE_STOP_WRITES:-}" ]; then echo late >"$DOCKER_FAKE_STOP_WRITES"; fi
+    exit 0
+    ;;
   "docker rm" | "network rm")
     # Like the real docker, which prints what it removed.
     for removed in "$@"; do
