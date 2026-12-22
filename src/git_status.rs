@@ -25,12 +25,16 @@ const STATUS_ARGUMENTS: [&str; 5] = [
     "--ignore-submodules=none",
 ];
 
+/// How long the next git call may take; asked before each one, so that a
+/// deadline covers them all together.
+pub(crate) type Timeout<'a> = &'a dyn Fn() -> Result<Duration, CheckoutError>;
+
 /// The output of `git status --porcelain` in `worktree`. It shows untracked
 /// files and submodule changes whatever the configuration hides, and runs no
-/// filter of the repository. Each git call is killed after `timeout`.
+/// filter of the repository.
 pub(crate) fn porcelain_status(
     worktree: &Path,
-    timeout: Duration,
+    timeout: Timeout,
 ) -> Result<Vec<u8>, CheckoutError> {
     let mut arguments: Vec<String> = repository_filters(worktree, timeout)?
         .iter()
@@ -38,7 +42,7 @@ pub(crate) fn porcelain_status(
         .collect();
     arguments.extend(STATUS_ARGUMENTS.map(str::to_owned));
     let environment = [(EMPTY_VARIABLE, ""), (FALSE_VARIABLE, "false")];
-    let output = run_git_with_environment(worktree, arguments, &environment, timeout)?;
+    let output = run_git_with_environment(worktree, arguments, &environment, timeout()?)?;
     if !output.status.success() {
         return Err(git_failure("status", &output));
     }
@@ -57,7 +61,7 @@ fn overrides_of(filter: &str) -> [String; 3] {
 
 fn repository_filters(
     worktree: &Path,
-    timeout: Duration,
+    timeout: Timeout,
 ) -> Result<BTreeSet<String>, CheckoutError> {
     let mut filters = BTreeSet::new();
     let mut folders = vec![worktree.to_path_buf()];
@@ -68,7 +72,7 @@ fn repository_filters(
     Ok(filters)
 }
 
-fn own_filters_of(folder: &Path, timeout: Duration) -> Result<Vec<String>, CheckoutError> {
+fn own_filters_of(folder: &Path, timeout: Timeout) -> Result<Vec<String>, CheckoutError> {
     let arguments = [
         "config",
         "--show-scope",
@@ -78,7 +82,7 @@ fn own_filters_of(folder: &Path, timeout: Duration) -> Result<Vec<String>, Check
         "--get-regexp",
         FILTER_KEYS_PATTERN,
     ];
-    let output = run_git_within(folder, arguments, timeout)?;
+    let output = run_git_within(folder, arguments, timeout()?)?;
     if output.status.code() == Some(NO_MATCH_EXIT_CODE) {
         return Ok(Vec::new());
     }
@@ -105,11 +109,8 @@ fn filters_of_repository_scopes(listing: &[u8]) -> Vec<String> {
 
 /// The submodules git status would walk into: the gitlinks of the index whose
 /// folder holds a `.git`.
-fn populated_submodules_of(
-    folder: &Path,
-    timeout: Duration,
-) -> Result<Vec<PathBuf>, CheckoutError> {
-    let output = run_git_within(folder, ["ls-files", "--stage", "-z"], timeout)?;
+fn populated_submodules_of(folder: &Path, timeout: Timeout) -> Result<Vec<PathBuf>, CheckoutError> {
+    let output = run_git_within(folder, ["ls-files", "--stage", "-z"], timeout()?)?;
     if !output.status.success() {
         return Err(git_failure("ls-files", &output));
     }
@@ -137,7 +138,7 @@ mod tests {
 
     use super::*;
 
-    const TIMEOUT: Duration = Duration::from_secs(10);
+    const TIMEOUT: Timeout = &|| Ok(Duration::from_secs(10));
 
     fn git(directory: &Path, arguments: &[&str]) {
         let status = Command::new("git")

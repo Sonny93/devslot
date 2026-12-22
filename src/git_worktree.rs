@@ -352,9 +352,9 @@ pub fn uncommitted_change_count(
     worktree: &Path,
     deadline: Option<Deadline>,
 ) -> Result<usize, CheckoutError> {
-    let timeout = timeout_within(deadline, STATUS_TIMEOUT)?;
+    let timeout = || Ok(timeout_within(deadline, STATUS_TIMEOUT)?);
     let status =
-        porcelain_status(worktree, timeout).map_err(|error| timeout_as_budget(error, deadline))?;
+        porcelain_status(worktree, &timeout).map_err(|error| timeout_as_budget(error, deadline))?;
     Ok(status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
@@ -434,7 +434,7 @@ pub struct WorktreeStatus {
 
 /// The changed and the untracked files of `worktree`, counted apart.
 pub fn worktree_status(worktree: &Path) -> Result<WorktreeStatus, CheckoutError> {
-    let status = porcelain_status(worktree, STATUS_TIMEOUT)?;
+    let status = porcelain_status(worktree, &|| Ok(STATUS_TIMEOUT))?;
     let lines = status
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty());
