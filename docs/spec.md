@@ -48,7 +48,7 @@ All commands act on the instance of the current folder, except `ls` and `prune`,
 
 Exit codes: 0 success, 1 a refusal or an error in the project, 2 the tool itself failed or a usage error. `ds doctor` follows the grep and diff convention: 0 without error (warnings allowed), 1 with at least one error, 2 when the tool fails.
 
-**The `run` key only launches the app.** `ds` manages the compose services, so the key must not run `docker compose up` again. To keep your usual command, use `ds run -- <command>` or run it directly once the block is written.
+**The `run` key prepares and launches the app, not the services.** It takes a fresh checkout to the ready app (dependencies, migrations, seed, then the server) and can be replayed without losing data. `ds` manages the compose services, so the key must not run `docker compose up` again. To keep your usual command, use `ds run -- <command>` or run it directly once the block is written.
 
 Deleting an instance's data (`ds rm`, `ds reset` without a service, `ds prune`, the worktree removal) never goes through a compose model: containers, volumes and networks are listed by the label `com.docker.compose.project=<name from the registry>` and removed by id or name.
 
@@ -229,7 +229,7 @@ A `devslot.toml` at the repo root, optional, committed or not. A `devslot.local.
 
 ```toml
 # devslot.toml: everything is optional
-run = "node ace serve --hmr"   # app command started by ds up, in the background
+run = "node ace migration:run && exec node ace serve --hmr"   # prepares then starts the app; ds up runs it in the background
 
 [compose]
 file = "dev.compose.yml"       # otherwise detected

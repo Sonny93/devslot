@@ -21,6 +21,8 @@ const DOCKER_HELP: &str = "  DEVSLOT_DOCKER   The docker program to run instead 
 const XDG_HELP: &str = "  XDG_CONFIG_HOME  Where devslot/config.toml lives, default ~/.config
   XDG_STATE_HOME   Where devslot/registry.toml lives, default ~/.local/state";
 
+const RUN_KEY_HELP: &str = "The run key of devslot.toml takes a fresh checkout to the ready app (preparation, then server) and can be replayed without losing data. ds up leaves a running app as it is; ds restart replays run from the start.";
+
 fn help_with(codes: &str, environment_lines: &[&str]) -> String {
     format!(
         "Exit codes:\n{codes}\n\nEnvironment:\n{}",
@@ -61,9 +63,12 @@ fn run_help() -> String {
 }
 
 fn up_help() -> String {
-    help_with(
-        &describe_up_exit_codes(),
-        &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
+    format!(
+        "{RUN_KEY_HELP}\n\n{}",
+        help_with(
+            &describe_up_exit_codes(),
+            &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
+        )
     )
 }
 
@@ -75,9 +80,12 @@ fn ensure_help() -> String {
 }
 
 fn restart_help() -> String {
-    help_with(
-        &describe_restart_exit_codes(),
-        &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
+    format!(
+        "{RUN_KEY_HELP}\n\n{}",
+        help_with(
+            &describe_restart_exit_codes(),
+            &[NO_COLOR_HELP, DOCKER_HELP, XDG_HELP],
+        )
     )
 }
 

@@ -5,8 +5,9 @@ Reference of the configuration files of devslot. Priority: `devslot.local.toml`,
 `devslot.toml` at the repository root (committed or not), overridden on your machine by `devslot.local.toml` (ignored by git):
 
 ```toml
-# App command, started by ds up (not ds up --no-run) in the background after the services.
-run = "node ace serve --hmr"
+# Takes a fresh checkout to the ready app (dependencies, migrations, seed, then the server) and can be
+# replayed without losing data. Started by ds up (not ds up --no-run) in the background after the services.
+run = "pnpm install && node ace migration:run && exec node ace serve --hmr"
 
 [compose]
 file = "dev.compose.yml"   # otherwise detected

@@ -56,6 +56,7 @@ mod agent_rules_tests {
     const INSTANCE_OPTION: &str = "--instance";
     const UI_COMMAND: &str = "ds ui";
     const DESCRIBE_COMMAND: &str = "ds describe";
+    const RUN_CONTRACT: &str = "fresh checkout";
 
     fn readme_rules() -> &'static str {
         let from_heading = README
@@ -118,6 +119,14 @@ mod agent_rules_tests {
                 ("GUIDANCE", GUIDANCE),
             ],
             &[DISCARD_FLAG],
+        ));
+        problems.extend(missing(
+            &[
+                ("SKILL.md", SKILL),
+                ("the README rules for agents", readme_rules()),
+                ("GUIDANCE", GUIDANCE),
+            ],
+            &[RUN_CONTRACT],
         ));
         problems.extend(missing(
             &[

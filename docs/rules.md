@@ -33,6 +33,8 @@
 
 ## The app
 
+- `run` takes a fresh checkout to the ready app: dependencies, migrations, starting data, then the start. It can be replayed without losing data.
+- `ds up` does not start a running app again; `ds restart` replays the whole of `run`.
 - The app belongs to the instance, not to the session that started it: it survives the session, and `ds up` from another session finds it running.
 - Once `ds up` returned, nothing of devslot stays running but the optional web interface server (see below): the app runs in its own systemd user unit.
 - The tool versions of the app are those of the project's `mise.toml`, through the mise shims, whoever launched it: the `PATH` of the caller never reaches the app.

@@ -86,7 +86,7 @@ In a project that has a compose file for development:
 
 ```sh
 ds doctor    # review the project: what ds manages, what would break isolation
-ds up        # register this checkout, write the .env block, start the services (--no-run: skip the run key)
+ds up        # register this checkout, write the .env block, start the services, then the run key (--no-run: services only)
 ds info      # name, slot, host, ports and URLs of this instance (--json for scripts)
 ds rm        # delete the instance's data, remove the block, opt the checkout out
 ```
@@ -133,6 +133,7 @@ The plugin's skill gives Claude Code these rules. For other agents (Codex, Curso
 This repository runs several instances of its dev stack on one machine, one per checkout, through devslot (`ds`). Other agents work on the same machine.
 
 - `ds up` starts the services, then the app (the `run` key) in the background as a systemd unit, and returns: it waits for the web port to answer, up to 60 s, so give Bash an explicit timeout of 240000 ms; it exits 6 with the last log lines when the app fails to start. Start the services only with `ds up --no-run`. Read the app's output with `ds logs` (`-f` follows, `-n <lines>`), and apply a change of `devslot.toml`, `.env` or `[env]` with `ds restart`. When you hand the work back for review, leave the environment running. Run a command with the instance environment with `ds run -- <command>`.
+- `run` takes a fresh checkout to the ready app: it installs the dependencies, migrates, seeds, then starts the app, and it can be replayed without losing data. So start with `ds up`, not with these steps by hand. `ds up` leaves a running app as it is; `ds restart` replays `run` from the start. "still starting" (exit 0) is not a failure: a first start can take longer than 60 s, read `ds logs`. When the app fails because a step is missing from `run`, propose to add it to `devslot.toml` rather than doing it by hand each time.
 - Stop the app and the services with `ds down`: it stops the app's unit and every other process this instance started earlier, even in another turn, and keeps the data.
 - Read ports and URLs with `ds info --json`. Never guess or hardcode them: 3333, 5432 and 24678 are the defaults of other instances. When it has `app_url`, open that one (the instance's own host keeps cookies apart). When you give the user a URL of this instance, also give the `tunneler` command and link that `ds info --json` gives, when it has them (they open the instance from the user's computer). A service's own CLI runs with `ds run -- docker compose -f <dev compose> exec <service> <cli>`.
 - devslot never changes the project: when the app hardcodes a port or a URL or needs several processes, the project declares it in `devslot.toml` (`run`, `[ports] extra`, `[env]`, `[web] port`); `ds doctor` says what to change (see [Make a project work with devslot](https://github.com/Sonny93/devslot/blob/main/docs/project-setup.md)). Never work around it by running on the default ports.

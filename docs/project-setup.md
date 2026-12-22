@@ -97,9 +97,35 @@ APP_BASE_URL = "http://${DEVSLOT_HOST}:${WEB_PORT}"
 
 `ds info --json` then gives `app_url` (`http://<DEVSLOT_HOST>:<port>`), the address to open in a browser. `DEVSLOT_HOST` is `<name>.localhost`: Chrome and Firefox resolve it to loopback and treat it as secure. Tools that are not browsers need `nss-myhostname` or `systemd-resolved`, and it does not work from a device without a tunnel; through an SSH tunnel on the same port, the browser of the other computer opens `app_url` as is. Details: [Configuration](configuration.md#per-instance-host-and-web-port).
 
+## What `run` must do
+
+`run` takes a fresh checkout to the ready app: it installs the dependencies, migrates, seeds or imports the data the app needs, then starts the server. A new worktree has no `node_modules` and an empty database, and `ds up` is the only thing to type there.
+
+Chain the steps and `exec` the server last, so that it receives the stop signal in place of the shell:
+
+```toml
+run = "pnpm install && pnpm db:migrate && pnpm db:seed && exec pnpm dev"
+```
+
+A longer preparation fits in a script of the project, or in a recipe of its task runner (`just` is one example):
+
+```toml
+run = "./scripts/dev.sh"
+```
+
+```toml
+run = "just dev"
+```
+
+`run` is replayed: by `ds restart`, by `ds reset` when the app was running, and by `ds up` after the app stopped. `ds up` leaves a running app as it is. So every step must be safe to run again on a database that already holds data: apply the pending migrations, and make the seed and the imports skip what is already there.
+
+> **Warning:** a step that empties the database (`node ace migration:fresh`, `prisma migrate reset`, a `DROP`) deletes your data at every start of the app. To start over on purpose, use `ds reset`.
+
+`ds up` waits 60 s for the web port. A first start can take longer (installing, importing): it then says `still starting`, exits 0, and `ds logs -f` follows it.
+
 ## Several processes
 
-`run` is one command, started in a systemd unit: every process it starts stays in the cgroup of the unit, a detached one (`setsid`, `nohup ... &`, the pm2 daemon) included, and `ds down` stops them all. When the app needs several processes (API, queue worker, front), make `run` a single command that keeps them as children and stops them together, for example `concurrently -k "node ace serve" "node ace queue:work"`, or a script that traps the signal and waits: devslot does not restart a process that dies. Besides the unit, `ds down` stops the instance's other processes (same user, working directory inside the checkout, not `ds` or its ancestors, a listener on a registered port or `DEVSLOT_RUN=<name>` in the environment, which only what `ds run` and `ds up` start carry); a process that only has `DEVSLOT_INSTANCE` (an editor started from a shell that ran `ds env`) is listed, never stopped. A worktree removal stops the same processes plus the ones with `DEVSLOT_INSTANCE=<name>`. Anything started under `ds run` inherits `DEVSLOT_RUN`, a shell (`ds run -- zsh`), a tmux server first started from it, an editor, or the children of `ds run -- claude` included, so `ds down` stops them: do not start a shell, tmux or an editor through `ds run`; use the `.env` block or `eval "$(ds env)"` for that. A process that a command of yours detaches outside the unit (a shell of yours, not the `run` key) escapes both.
+`run` is one command line, started in a systemd unit: every process it starts stays in the cgroup of the unit, a detached one (`setsid`, `nohup ... &`, the pm2 daemon) included, and `ds down` stops them all. When the app needs several processes (API, queue worker, front), make `run` a single command that keeps them as children and stops them together, for example `concurrently -k "node ace serve" "node ace queue:work"`, or a script that traps the signal and waits: devslot does not restart a process that dies. Besides the unit, `ds down` stops the instance's other processes (same user, working directory inside the checkout, not `ds` or its ancestors, a listener on a registered port or `DEVSLOT_RUN=<name>` in the environment, which only what `ds run` and `ds up` start carry); a process that only has `DEVSLOT_INSTANCE` (an editor started from a shell that ran `ds env`) is listed, never stopped. A worktree removal stops the same processes plus the ones with `DEVSLOT_INSTANCE=<name>`. Anything started under `ds run` inherits `DEVSLOT_RUN`, a shell (`ds run -- zsh`), a tmux server first started from it, an editor, or the children of `ds run -- claude` included, so `ds down` stops them: do not start a shell, tmux or an editor through `ds run`; use the `.env` block or `eval "$(ds env)"` for that. A process that a command of yours detaches outside the unit (a shell of yours, not the `run` key) escapes both.
 
 ## Fixed OAuth callbacks
 
