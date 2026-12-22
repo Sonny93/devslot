@@ -26,7 +26,8 @@ use crate::git_remote::commit_id;
 use crate::git_worktree::{
     WorktreeGitError, base_config_key, branch_exists, commits_between, current_branch,
     fast_forward_branch, fast_forward_onto, is_ancestor, is_symbolic_reference, list_worktrees,
-    operation_in_progress, read_committed_file, read_config, short_commit, worktree_status,
+    operation_in_progress, read_committed_file, read_config, reference_exists, short_commit,
+    worktree_status,
 };
 use crate::project_config::{CONFIG_FILE, ProjectConfig};
 use crate::worktree_lock::{LockPurpose, WorktreeKey, WorktreeLock};
@@ -241,11 +242,15 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     let is_in_main = checkout.as_ref().is_some_and(|checkout| checkout.is_main);
     let plan = prepare_push_plan(&worktree, &target, is_in_main)?;
     let remembered = recall(&worktree.main_root, (&worktree.branch, &target))?;
-    let pending = pending_landing(
-        &worktree,
-        (&target_reference, landed_commit),
-        remembered.as_ref(),
-    )?;
+    let base = match &remembered {
+        Some(remembered) => remembered.base.clone(),
+        None => base_before_landing(&worktree, &target, &plan)?,
+    };
+    let pending = PendingLanding {
+        base,
+        commit: landed_commit,
+        target: target.clone(),
+    };
     let timeout = fast_forward_timeout(deadline)?;
     remember_or_warn(&worktree, Some(&pending));
     let landing = fast_forward(
@@ -276,18 +281,27 @@ fn land(onto: Option<&str>) -> Result<LandReport, LandFailure> {
     })
 }
 
-/// The landing about to happen. After a failed publication the base already
-/// holds the branch: the commit it was at before the first attempt is kept.
-fn pending_landing(
+/// How far the base was before this landing: the local target, or its
+/// remote-tracking branch when that one is further. A local base left behind
+/// would otherwise make a branch that holds nothing of this worktree look
+/// like it does, and it would be deleted on the remote.
+fn base_before_landing(
     worktree: &LinkedWorktree,
-    (target_reference, commit): (&str, String),
-    remembered: Option<&PendingLanding>,
-) -> Result<PendingLanding, LandFailure> {
-    let base = match remembered {
-        Some(remembered) => remembered.base.clone(),
-        None => commit_id(&worktree.root, target_reference)?,
+    target: &str,
+    plan: &PushPlan,
+) -> Result<String, LandFailure> {
+    let local = commit_id(&worktree.root, &format!("refs/heads/{target}"))?;
+    let PushPlan::Push { remote, .. } = plan else {
+        return Ok(local);
     };
-    Ok(PendingLanding { base, commit })
+    let tracking = format!("refs/remotes/{remote}/{target}");
+    if !reference_exists(&worktree.root, &tracking, None)? {
+        return Ok(local);
+    }
+    if !is_ancestor(&worktree.root, &local, &tracking)? {
+        return Ok(local);
+    }
+    Ok(commit_id(&worktree.root, &tracking)?)
 }
 
 /// Losing this memory only leaves a branch on the remote: never a reason to

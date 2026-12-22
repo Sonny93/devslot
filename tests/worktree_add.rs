@@ -126,6 +126,19 @@ fn should_record_nothing_and_say_so_when_the_remote_branch_has_no_local_branch()
 }
 
 #[test]
+fn should_warn_when_an_existing_branch_without_a_base_lacks_the_asked_start() {
+    let (sandbox, _) = sandbox_with_lot();
+    fetched_lot(&sandbox);
+    git_run(&sandbox.main_path(), &["branch", "-q", "-D", LOT]);
+    git_run(&sandbox.main_path(), &["branch", "feature"]);
+
+    let run = sandbox.add(&["feature", "--from", "origin/lot/x"]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("does not contain"), "{}", run.stderr);
+}
+
+#[test]
 fn should_record_the_given_base_when_it_differs_from_the_start() {
     let (sandbox, branch) = sandbox_with_lot();
 

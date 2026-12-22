@@ -335,6 +335,30 @@ fn should_refuse_to_push_when_the_target_did_not_receive_the_commit() {
 }
 
 #[test]
+fn should_keep_a_remote_branch_that_only_lags_behind_when_the_local_base_is_stale() {
+    let (sandbox, worktree) = sandbox_on_lot();
+    let remote = connect(&sandbox);
+    let stale = sandbox.commit_of(LOT);
+    commit_file(&worktree, "colleague.txt", "1\n");
+    let lagging = head(&worktree);
+    let feature = format!("{lagging}:refs/heads/feature");
+    git_run(&worktree, &["push", "-q", "origin", &feature]);
+    commit_file(&worktree, "upstream.txt", "2\n");
+    let upstream = format!("HEAD:refs/heads/{LOT}");
+    git_run(&worktree, &["push", "-q", "origin", &upstream]);
+    assert_eq!(sandbox.commit_of(LOT), stale);
+    commit_file(&worktree, "work.txt", "3\n");
+
+    let run = sandbox.land_in(&worktree, &[]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(
+        git_output(remote.path(), &["rev-parse", "feature"]),
+        lagging
+    );
+}
+
+#[test]
 fn should_publish_the_landing_when_git_dies_after_moving_the_base() {
     let (sandbox, worktree) = sandbox_on_lot();
     let remote = connect(&sandbox);

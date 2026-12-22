@@ -266,6 +266,7 @@ fn reuse_worktree(
     if !has_asked_base(&placement.main_root, request, deadline)? {
         record_base(&placement.main_root, request, deadline)?;
     }
+    warn_if_start_is_missing(&placement.main_root, request, deadline);
     Ok(path)
 }
 
@@ -281,6 +282,9 @@ fn create(
     add_worktree(main_root, &placement.target, &request.name, start, deadline)?;
     if !is_recorded {
         record_base(main_root, request, deadline)?;
+    }
+    if has_branch {
+        warn_if_start_is_missing(main_root, request, deadline);
     }
     Ok(canonical_path(&placement.target)?)
 }
@@ -310,6 +314,24 @@ fn has_asked_base(
         requested: describe_base(request.base.as_deref()),
     }
     .into())
+}
+
+/// With no base to compare, an existing branch of that name is accepted
+/// whatever it holds: say so when it does not contain the asked start.
+fn warn_if_start_is_missing(main_root: &Path, request: &Request, deadline: Deadline) {
+    if !request.is_base_asked || request.base.is_some() {
+        return;
+    }
+    let name = &request.name;
+    let branch = format!("refs/heads/{name}");
+    let range = (branch.as_str(), request.start.as_str());
+    if let Ok(0) = commits_between(main_root, range, Some(deadline)) {
+        return;
+    }
+    eprintln!(
+        "ds: warning: reusing the existing branch {name}, which does not contain {}",
+        request.start
+    );
 }
 
 fn describe_base(base: Option<&str>) -> String {

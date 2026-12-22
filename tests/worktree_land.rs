@@ -1225,3 +1225,27 @@ fn should_ignore_the_remembered_landing_when_its_commit_left_the_branch() {
     );
     assert_eq!(remote.branch_commit(FEATURE), behind);
 }
+
+#[test]
+fn should_keep_the_remote_branch_when_the_land_is_run_again_onto_another_target() {
+    let sandbox = sandbox();
+    let remote = sandbox.connect();
+    let main_path = sandbox.main_path();
+    let main_branch = sandbox.main_branch();
+    git_run(&main_path, &["branch", "lot/x"]);
+    commit_file(&main_path, "lagging.txt", "1\n");
+    push_branch_to(&main_path, "origin", FEATURE);
+    commit_file(&main_path, "newer.txt", "2\n");
+    let lagging = remote.branch_commit(FEATURE);
+    let worktree = sandbox.added(&[FEATURE, "--from", &main_branch, "--base", "lot/x"]);
+    commit_file(&worktree, "one.txt", "1\n");
+    remote.install_hook("pre-receive", "#!/bin/sh\nexit 1\n");
+    assert_eq!(sandbox.land_with_remote(&worktree).status, 3);
+    std::fs::remove_file(remote.path().join("hooks/pre-receive")).unwrap();
+    git_run(&main_path, &["merge", "-q", "--ff-only", "lot/x"]);
+
+    let run = sandbox.land_in(&worktree, &["--onto", &main_branch]);
+
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(remote.branch_commit(FEATURE), lagging);
+}

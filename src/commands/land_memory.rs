@@ -10,6 +10,7 @@ use crate::git_worktree::{is_ancestor, read_config, unset_config, write_config};
 
 const BASE_NAME: &str = "devslotLandBase";
 const COMMIT_NAME: &str = "devslotLandCommit";
+const TARGET_NAME: &str = "devslotLandTarget";
 const COMMIT_ID_LENGTHS: [usize; 2] = [40, 64];
 
 /// A landing whose remote branch is not settled yet.
@@ -19,6 +20,8 @@ pub struct PendingLanding {
     pub base: String,
     /// The commit that was landed.
     pub commit: String,
+    /// The branch it was landed onto.
+    pub target: String,
 }
 
 fn key(branch: &str, name: &str) -> String {
@@ -27,12 +30,16 @@ fn key(branch: &str, name: &str) -> String {
 
 /// The remembered landing of `branch`, only while the commit it landed is
 /// still in both `branch` and `target`: a rebase or a reset makes it stale.
+/// A landing onto another target says nothing about this one.
 pub fn recall(
     main_root: &Path,
     (branch, target): (&str, &str),
 ) -> Result<Option<PendingLanding>, CheckoutError> {
     let base = read_config(main_root, &key(branch, BASE_NAME))?;
     let commit = read_config(main_root, &key(branch, COMMIT_NAME))?;
+    if read_config(main_root, &key(branch, TARGET_NAME))?.as_deref() != Some(target) {
+        return Ok(None);
+    }
     let (Some(base), Some(commit)) = (base, commit) else {
         return Ok(None);
     };
@@ -45,7 +52,11 @@ pub fn recall(
             return Ok(None);
         }
     }
-    Ok(Some(PendingLanding { base, commit }))
+    Ok(Some(PendingLanding {
+        base,
+        commit,
+        target: target.to_owned(),
+    }))
 }
 
 fn is_commit_id(text: &str) -> bool {
@@ -60,8 +71,14 @@ pub fn remember(
 ) -> Result<(), CheckoutError> {
     let Some(landing) = landing else {
         unset_config(main_root, &key(branch, BASE_NAME))?;
-        return unset_config(main_root, &key(branch, COMMIT_NAME));
+        unset_config(main_root, &key(branch, COMMIT_NAME))?;
+        return unset_config(main_root, &key(branch, TARGET_NAME));
     };
+    write_config(
+        main_root,
+        (&key(branch, TARGET_NAME), &landing.target),
+        None,
+    )?;
     write_config(main_root, (&key(branch, BASE_NAME), &landing.base), None)?;
     write_config(
         main_root,
