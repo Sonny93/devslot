@@ -9,6 +9,7 @@ mod projects;
 mod walk;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -57,9 +58,19 @@ pub struct FoundCheckout {
     pub branch: Option<String>,
     /// The instance registered for it.
     pub instance: Option<String>,
-    /// For a broken link: the live worktree whose record it names, which
-    /// `git worktree repair` could take from it.
-    pub record_owner: Option<PathBuf>,
+    /// For a broken link only.
+    pub repair: Option<Repair>,
+}
+
+/// Whether `git worktree repair` may be proposed for a broken link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Repair {
+    /// Nothing shows that it could harm another worktree.
+    Safe,
+    /// It could take the record of this live worktree.
+    TakesRecordOf(PathBuf),
+    /// The `.git` file does not say which record git would take.
+    Unclear,
 }
 
 /// A repository, or a name that folders without repository share.
@@ -281,30 +292,25 @@ impl Found {
             projects.add_instance(instance, |path| self.name_of(path, scope));
         }
         let mut projects = projects.finish(setup_state);
+        let owners = self.record_owners();
         for checkout in projects
             .iter_mut()
             .flat_map(|project| &mut project.checkouts)
             .filter(|checkout| checkout.kind == CheckoutKind::BrokenLink)
         {
-            checkout.record_owner = self.record_owner_of(&checkout.path);
+            checkout.repair = Some(repair_of(&checkout.path, &owners));
         }
         projects
     }
 
-    /// The worktree that owns the record `folder` names, or one of the same
-    /// name in a repository found: a repair run there would repoint it.
-    fn record_owner_of(&self, folder: &Path) -> Option<PathBuf> {
-        let record = claimed_record_of(folder)?;
-        if let Some(owner) = worktree_of_admin(&record).filter(|owner| owner != folder) {
-            return Some(owner);
-        }
-        let record_name = record.file_name()?;
+    /// The worktree of each record name found in the repositories.
+    fn record_owners(&self) -> BTreeMap<&OsStr, &Path> {
         self.worktrees
             .iter()
-            .find(|(path, (_, admin_directory))| {
-                admin_directory.file_name() == Some(record_name) && path.as_path() != folder
+            .filter_map(|(path, (_, admin_directory))| {
+                Some((admin_directory.file_name()?, path.as_path()))
             })
-            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     /// Whether a checkout is inside `folder`.
@@ -349,6 +355,23 @@ impl Found {
 struct ProjectName {
     name: String,
     path: PathBuf,
+}
+
+/// A repair run for a repository repoints the record of that name: it must
+/// not be the one of another worktree, here or where the `.git` file points.
+fn repair_of(folder: &Path, owners: &BTreeMap<&OsStr, &Path>) -> Repair {
+    let Some(record) = claimed_record_of(folder) else {
+        return Repair::Unclear;
+    };
+    let pointed_owner = worktree_of_admin(&record).filter(|owner| owner != folder);
+    let found_owner = record
+        .file_name()
+        .and_then(|name| owners.get(name))
+        .filter(|owner| **owner != folder)
+        .map(|owner| owner.to_path_buf());
+    pointed_owner
+        .or(found_owner)
+        .map_or(Repair::Safe, Repair::TakesRecordOf)
 }
 
 #[cfg(test)]

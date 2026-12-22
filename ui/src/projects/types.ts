@@ -8,7 +8,9 @@ export type Checkout = {
 	path: string;
 	branch: string | null;
 	instance: string | null;
-	/** For a broken link: the worktree whose record a repair could take. */
+	/** For a broken link: whether a repair may be proposed. */
+	is_repairable?: boolean;
+	/** The worktree whose record a repair would take. */
 	record_owner?: string;
 };
 

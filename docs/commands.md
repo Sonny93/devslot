@@ -60,9 +60,9 @@ After the instances, `ds ls` lists the projects of the machine: the main checkou
 | `worktree` | A worktree of the repository, registered or not. The main checkout appears when it is an instance. |
 | `clone` | Another full repository with the same `origin`, lower in the tree. |
 | `leftover` | A folder of the worktrees root that git does not know. |
-| `broken link` | A folder whose repository cannot be found or read (moved, deleted, disk absent). It may hold work: try `git worktree repair <path>`. When the folder names the same record as another worktree (a copy of one, for instance), no repair is proposed: it could take that worktree's registration. |
+| `broken link` | A folder whose repository cannot be found or read (moved, deleted, disk absent). It may hold work: try `git worktree repair <path>`. No repair is proposed when the folder names the same record as another worktree (a copy of one, for instance), since it could take that worktree's registration, or when its `.git` file does not say plainly which record it names. |
 
-Devslot reads the parent of `[worktrees] root` three levels down, the root itself, and the repositories the registry or a worktree names, without running git. `--all` also names the repositories that have neither a state nor a folder to show. `--json` always gives all of them, in `projects` (`name`, `path`, `state`, `is_ambiguous`, `last_landing`, `checkouts` with `id`, `kind`, `path`, `branch`, `instance`, and `record_owner` for a broken link that gets no repair) with `projects_partial`. The rules are in [Business rules](rules.md#projects-in-the-listing).
+Devslot reads the parent of `[worktrees] root` three levels down, the root itself, and the repositories the registry or a worktree names, without running git. `--all` also names the repositories that have neither a state nor a folder to show. `--json` always gives all of them, in `projects` (`name`, `path`, `state`, `is_ambiguous`, `last_landing`, `checkouts` with `id`, `kind`, `path`, `branch`, `instance`, and for a broken link `is_repairable`, with `record_owner` when a repair would take that worktree's record) with `projects_partial`. The rules are in [Business rules](rules.md#projects-in-the-listing).
 
 ## Describing a worktree
 

@@ -1170,6 +1170,10 @@ msgstr "systemd is unreachable: nothing of {name} was removed"
 msgid "systemd is unreachable: nothing was done on {name}"
 msgstr "systemd is unreachable: nothing was done on {name}"
 
+#: ui/src/projects/broken_link_note.tsx
+msgid "The <0>.git</0> file of this folder does not say plainly which worktree it was, so no repair is offered. It may hold work in progress."
+msgstr "The <0>.git</0> file of this folder does not say plainly which worktree it was, so no repair is offered. It may hold work in progress."
+
 #: ui/src/actions/outcome.ts
 msgid "The app of {name} did not start"
 msgstr "The app of {name} did not start"

@@ -529,8 +529,10 @@ pub struct ListedCheckout {
     pub branch: Option<String>,
     /// The instance registered for it.
     pub instance: Option<String>,
-    /// For a broken link: the worktree whose record it names; no repair is
-    /// proposed then.
+    /// For a broken link: whether `git worktree repair` may be proposed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_repairable: Option<bool>,
+    /// The worktree whose record a repair would take, when that is why not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_owner: Option<String>,
 }

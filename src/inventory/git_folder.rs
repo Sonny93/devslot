@@ -172,13 +172,26 @@ fn is_record_of(admin_directory: &Path, common_directory: &Path) -> bool {
     })
 }
 
-/// The admin folder the `.git` of a linked worktree names, there or not.
+/// The record the `.git` of a linked worktree names, there or not, only when
+/// the file says nothing git could read differently: one line that ends in
+/// `worktrees/<name>`.
 pub(super) fn claimed_record_of(folder: &Path) -> Option<PathBuf> {
-    let entry = folder.join(GIT_ENTRY);
-    if !is_regular_file(&entry) {
+    let text = read_small_file(&folder.join(GIT_ENTRY), MAX_POINTER_BYTES)?;
+    let target = text
+        .trim_end_matches(['\n', '\r'])
+        .strip_prefix(POINTER_PREFIX)?
+        .strip_prefix(' ')?;
+    let is_one_plain_line =
+        !target.contains(['\n', '\r']) && target.trim() == target && !target.ends_with('/');
+    if !is_one_plain_line {
         return None;
     }
-    read_pointer(folder, &entry)
+    let record = folder.join(target);
+    let is_in_worktrees = record
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == WORKTREES_DIRECTORY);
+    (is_in_worktrees && record.file_name().is_some()).then_some(record)
 }
 
 /// An admin folder that does not exist: the folder is forgotten only when the

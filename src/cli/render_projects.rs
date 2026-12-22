@@ -110,6 +110,10 @@ fn render_repair(checkout: &ListedCheckout) -> String {
             visible(owner)
         );
     }
+    if checkout.is_repairable == Some(false) {
+        return "                 it may hold work; no repair: its .git file is unclear\n"
+            .to_owned();
+    }
     if has_hidden_character(&checkout.path) {
         return String::new();
     }
@@ -178,6 +182,7 @@ mod tests {
             path: path.to_owned(),
             branch: None,
             instance: None,
+            is_repairable: None,
             record_owner: None,
         }
     }
@@ -256,6 +261,7 @@ mod tests {
     fn should_offer_no_repair_that_could_take_the_record_of_another_worktree() {
         let projects = vec![ListedProject {
             checkouts: vec![ListedCheckout {
+                is_repairable: Some(false),
                 record_owner: Some("/code/.worktrees/app/feature".to_owned()),
                 ..checkout(CheckoutKind::BrokenLink, "/code/.worktrees/app/copy")
             }],

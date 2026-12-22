@@ -419,14 +419,14 @@ fn should_call_no_folder_a_leftover_when_the_bound_left_it_unread() {
     assert_eq!(machine.lines(&inventory), ["app (dev/app)"]);
 }
 
-/// The broken links found, each with the worktree whose record it names.
-fn broken_links(inventory: &Inventory) -> Vec<(PathBuf, Option<PathBuf>)> {
+/// The broken links found, each with what may mend it.
+fn broken_links(inventory: &Inventory) -> Vec<(PathBuf, Option<Repair>)> {
     inventory
         .projects
         .iter()
         .flat_map(|project| &project.checkouts)
         .filter(|checkout| checkout.kind == CheckoutKind::BrokenLink)
-        .map(|checkout| (checkout.path.clone(), checkout.record_owner.clone()))
+        .map(|checkout| (checkout.path.clone(), checkout.repair.clone()))
         .collect()
 }
 
@@ -440,7 +440,10 @@ fn should_name_the_worktree_a_copy_of_it_would_take_the_record_from() {
 
     let inventory = machine.inventory();
 
-    assert_eq!(broken_links(&inventory), [(copy, Some(original))]);
+    assert_eq!(
+        broken_links(&inventory),
+        [(copy, Some(Repair::TakesRecordOf(original)))]
+    );
 }
 
 #[test]
@@ -457,7 +460,10 @@ fn should_name_the_worktree_whose_record_shares_the_name_of_a_missing_one() {
 
     let inventory = machine.inventory();
 
-    assert_eq!(broken_links(&inventory), [(impostor, Some(original))]);
+    assert_eq!(
+        broken_links(&inventory),
+        [(impostor, Some(Repair::TakesRecordOf(original)))]
+    );
 }
 
 #[test]
@@ -470,7 +476,35 @@ fn should_name_no_owner_for_a_worktree_that_was_only_moved() {
 
     let inventory = machine.inventory();
 
-    assert_eq!(broken_links(&inventory), [(after, None)]);
+    assert_eq!(broken_links(&inventory), [(after, Some(Repair::Safe))]);
+}
+
+#[test]
+fn should_call_a_git_file_unclear_when_git_could_read_another_record_in_it() {
+    let machine = Machine::new();
+    let two_lines = machine.folder("dev/.worktrees/app/two-lines");
+    fs::write(
+        two_lines.join(".git"),
+        "gitdir: /nowhere/other\n/worktrees/feature\n",
+    )
+    .unwrap();
+    let too_long = machine.folder("dev/.worktrees/app/too-long");
+    let padding = "a/".repeat(3000);
+    fs::write(
+        too_long.join(".git"),
+        format!("gitdir: /{padding}worktrees/feature\n"),
+    )
+    .unwrap();
+
+    let inventory = machine.inventory();
+
+    assert_eq!(
+        broken_links(&inventory),
+        [
+            (too_long, Some(Repair::Unclear)),
+            (two_lines, Some(Repair::Unclear)),
+        ]
+    );
 }
 
 #[test]

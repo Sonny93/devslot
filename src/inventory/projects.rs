@@ -59,11 +59,16 @@ impl Projects {
         for original in &originals {
             self.add_project(original);
         }
+        // Reversed: of two originals of one name, the first one stays.
+        let original_of_name: BTreeMap<String, &Repository> = originals
+            .iter()
+            .rev()
+            .map(|original| (name_of(original), **original))
+            .collect();
         for clone in clones {
-            let original = originals
-                .iter()
-                .find(|original| name_of(original) == name_of(clone))
-                .or_else(|| originals.first());
+            let original = original_of_name
+                .get(&name_of(clone))
+                .or_else(|| originals.first().map(|original| &**original));
             if let Some(original) = original {
                 self.add_clone(&original.common_directory, clone);
             }
@@ -98,7 +103,7 @@ impl Projects {
                 path: clone.root.clone(),
                 branch: branch_of(&clone.common_directory),
                 instance: None,
-                record_owner: None,
+                repair: None,
             },
         );
     }
@@ -119,7 +124,7 @@ impl Projects {
                 path: path.to_path_buf(),
                 branch: branch_of(admin_directory),
                 instance: None,
-                record_owner: None,
+                repair: None,
             },
         );
     }
@@ -168,7 +173,7 @@ impl Projects {
                 path: path.clone(),
                 branch: branch_of(&repository.common_directory),
                 instance: Some(instance.name.clone()),
-                record_owner: None,
+                repair: None,
             },
             None => FoundCheckout {
                 instance: Some(instance.name.clone()),
@@ -262,7 +267,7 @@ fn stray_checkout(kind: CheckoutKind, path: &Path) -> FoundCheckout {
         path: path.to_path_buf(),
         branch: None,
         instance: None,
-        record_owner: None,
+        repair: None,
     }
 }
 

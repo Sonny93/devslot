@@ -5,7 +5,8 @@ use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::inventory::{
-    CheckoutKind, FoundProject, InventoryScope, KnownInstance, checkout_id, collect,
+    CheckoutKind, FoundCheckout, FoundProject, InventoryScope, KnownInstance, Repair, checkout_id,
+    collect,
 };
 use crate::kept_worktrees::utc_date;
 use crate::last_landing::{self, LastLanding};
@@ -50,20 +51,27 @@ fn listed_project(project: FoundProject, state_directory: &Path) -> ListedProjec
         state: project.state,
         is_ambiguous: project.is_ambiguous,
         last_landing,
-        checkouts: project
-            .checkouts
-            .into_iter()
-            .map(|checkout| ListedCheckout {
-                id: checkout_id(&checkout.path),
-                kind: checkout.kind,
-                path: checkout.path.display().to_string(),
-                branch: checkout.branch,
-                instance: checkout.instance,
-                record_owner: checkout
-                    .record_owner
-                    .map(|owner| owner.display().to_string()),
-            })
-            .collect(),
+        checkouts: project.checkouts.into_iter().map(listed_checkout).collect(),
+    }
+}
+
+fn listed_checkout(checkout: FoundCheckout) -> ListedCheckout {
+    let is_repairable = checkout
+        .repair
+        .as_ref()
+        .map(|repair| *repair == Repair::Safe);
+    let record_owner = match checkout.repair {
+        Some(Repair::TakesRecordOf(owner)) => Some(owner.display().to_string()),
+        Some(Repair::Safe | Repair::Unclear) | None => None,
+    };
+    ListedCheckout {
+        id: checkout_id(&checkout.path),
+        kind: checkout.kind,
+        path: checkout.path.display().to_string(),
+        branch: checkout.branch,
+        instance: checkout.instance,
+        is_repairable,
+        record_owner,
     }
 }
 
